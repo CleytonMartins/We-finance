@@ -196,6 +196,9 @@ const ROTAS_PUBLICAS = [
   "auth/redefinir-senha",
   "auth/reenviar-confirmacao",
   "auth/registrar",
+  // Coletor de violacoes CSP: recebe relatorios do navegador sem sessao e
+  // nao le nem escreve dado de casa (so registra a violacao).
+  "csp-report",
 ];
 
 // A matriz: rota de dados -> operacoes cobertas pelas sondas abaixo.

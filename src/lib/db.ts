@@ -32,6 +32,13 @@ export const sql: postgres.Sql =
     // espalhar. Foi exatamente o que aconteceu ao somar mais consultas
     // paralelas ao painel, e derrubou /api/dashboard com 500.
     prepare: false,
+    // Tamanho do pool por instancia. Sem a variavel, vale o padrao do
+    // postgres.js (10). DATABASE_POOL_MAX=1 e usado na validacao com
+    // banco descartavel de conexao unica (PGlite); em producao, quem
+    // limita conexoes de verdade e o pooler do Supabase.
+    max: process.env.DATABASE_POOL_MAX
+      ? Number(process.env.DATABASE_POOL_MAX)
+      : undefined,
   });
 if (!globalForDb._sql) globalForDb._sql = sql;
 
