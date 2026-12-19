@@ -1,4 +1,9 @@
-export { default } from "next-auth/middleware";
+import { withAuth } from "next-auth/middleware";
+
+// withAuth({}) devolve a funcao de middleware sem executar o handler;
+// withAuth() sem argumentos executaria handleMiddleware(undefined) na
+// importacao (next-auth 4.24.15) e derrubaria toda rota protegida.
+export default withAuth({});
 
 export const config = {
   matcher: [
