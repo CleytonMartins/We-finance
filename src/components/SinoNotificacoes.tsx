@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Money from "@/components/Money";
 import Link from "next/link";
-import { getJson } from "@/lib/http";
+import { getJson, postJson } from "@/lib/http";
 import { currency } from "@/lib/formato";
 
 type Bill = {
@@ -26,11 +26,11 @@ type AlertaFatura = {
   diasAteVencer: number;
 };
 
-// Conta "a avisar": nao paga este mes E (ja vencida OU vence em ate 3 dias).
+// Conta "a avisar": nao paga este mes E (ja vencida OU vence em ate 7 dias).
 function ehAlerta(b: Bill): boolean {
   if (b.pagoEsteMes) return false;
   if (b.vencido) return true;
-  return b.diasAteVencer !== null && b.diasAteVencer <= 3 && b.diasAteVencer >= 0;
+  return b.diasAteVencer !== null && b.diasAteVencer <= 7 && b.diasAteVencer >= 0;
 }
 
 function textoStatus(b: Bill): string {
@@ -43,12 +43,14 @@ export default function SinoNotificacoes() {
   const [alertas, setAlertas] = useState<Bill[]>([]);
   const [faturas, setFaturas] = useState<AlertaFatura[]>([]);
   const [aberto, setAberto] = useState(false);
+  const [pagando, setPagando] = useState<string|null>(null);
+  const [novidadesLidas, setNovidadesLidas] = useState(()=>typeof window!=="undefined"&&localStorage.getItem("wf_news")==="paridade-1");
 
   useEffect(() => {
     getJson<Bill[]>("/api/contas-a-pagar")
-      .then((bills) => setAlertas(bills.filter(ehAlerta)))
+      .then((bills) => setAlertas(bills.filter(ehAlerta).sort((a,b)=>(a.diasAteVencer??999)-(b.diasAteVencer??999))))
       .catch(() => setAlertas([])); // sino nunca quebra a navegacao
-    // Fatura de cartao vencida ou vencendo em ate 3 dias tambem avisa.
+    // Fatura de cartao vencida ou vencendo em ate 7 dias tambem avisa.
     getJson<{ cartoes: any[] }>("/api/cartoes")
       .then((r) => {
         const hoje = new Date();
@@ -60,7 +62,7 @@ export default function SinoNotificacoes() {
             if (!(f.restante > 0)) continue;
             const venc = new Date(`${f.vencimento}T12:00:00`);
             const dias = Math.round((venc.getTime() - hoje.getTime()) / 86_400_000);
-            if (dias <= 3) {
+            if (dias <= 7) {
               lista.push({
                 accountId: c.id,
                 cartao: c.name,
@@ -133,6 +135,7 @@ export default function SinoNotificacoes() {
                         <Money valor={b.amount} fluxo="saida" />
                       </span>
                     </Link>
+                    <button disabled={pagando===b.id} onClick={async()=>{setPagando(b.id);try{await postJson("/api/contas-a-pagar",{id:b.id,pagar:true});setAlertas(x=>x.filter(y=>y.id!==b.id));}finally{setPagando(null);}}} className="mx-4 mb-3 rounded-lg bg-pine px-3 py-1.5 text-xs font-semibold text-cream disabled:opacity-60">{pagando===b.id?"Pagando...":"Pagar agora"}</button>
                   </li>
                 ))}
                 {faturas.map((f) => (
@@ -160,6 +163,12 @@ export default function SinoNotificacoes() {
                 ))}
               </ul>
             )}
+            <div className="border-t border-pine/8 px-4 py-3">
+              <p className="eyebrow">✨ Novas atualizações {!novidadesLidas && <span className="ml-1 inline-block h-2 w-2 rounded-full bg-honey"/>}</p>
+              <button className="mt-1 text-left text-sm text-ink/80" onClick={()=>{localStorage.setItem("wf_news","paridade-1");setNovidadesLidas(true);}}>
+                Lançamento rápido no + das contas e cartões, 4 tipos no Lançar e vencimentos de 7 dias aqui no sininho.
+              </button>
+            </div>
             <Link
               href="/a-pagar"
               onClick={() => setAberto(false)}

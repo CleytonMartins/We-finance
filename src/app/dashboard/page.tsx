@@ -234,15 +234,16 @@ function Lado({
   );
 }
 
-function MetricCard(props: { label: string; value: number; detail?: string; fluxo?: Fluxo }) {
+function MetricCard(props: { label: string; value: number; detail?: string; fluxo?: Fluxo; href?: string }) {
   return (
-    <div className="card p-5">
+    <Link href={props.href ?? "/extrato"} className="card block p-5 transition-colors hover:bg-pine/[0.03]" aria-label={`${props.label}: ver composição`}>
       <p className="eyebrow">{props.label}</p>
       <p className="mt-2 font-serif text-3xl">
         <Money valor={props.value} fluxo={props.fluxo ?? "auto"} />
       </p>
       {props.detail && <p className="mt-1 text-xs text-sage">{props.detail}</p>}
-    </div>
+      <p className="mt-2 text-xs font-semibold text-honey-deep">Ver composição ›</p>
+    </Link>
   );
 }
 
@@ -453,9 +454,10 @@ export default function DashboardPage() {
                   lugares para a mesma pergunta. Ficaram os tres numeros que
                   fecham a conta: entrou − saiu = sobra. */}
               <section className="grid gap-4 sm:grid-cols-3">
-                <MetricCard label="Entrou" value={casal?.entrou ?? 0} detail="Tudo que chegou no mês" fluxo="entrada" />
-                <MetricCard label="Saiu" value={casal?.saiu ?? 0} detail="Contas fixas, parcelas e gastos" fluxo="saida" />
+                <MetricCard href={`/extrato?mes=${mes}`} label="Entrou" value={casal?.entrou ?? 0} detail="Tudo que chegou no mês" fluxo="entrada" />
+                <MetricCard href={`/extrato?mes=${mes}`} label="Saiu" value={casal?.saiu ?? 0} detail="Contas fixas, parcelas e gastos" fluxo="saida" />
                 <MetricCard
+                  href={`/extrato?mes=${mes}`}
                   label="Resultado do mês"
                   value={casal?.sobra ?? 0}
                   detail="Entrou − saiu − guardado (só a sua parte; pendente não entra)"

@@ -11,6 +11,7 @@ import CartaoVisual, { type CartaoResumo } from "@/components/CartaoVisual";
 import { lerValorBR } from "@/lib/rules";
 import { formatDateBR } from "@/lib/formato";
 import Money from "@/components/Money";
+import LancamentoForm from "@/components/LancamentoForm";
 
 type Transferencia = {
   groupId: string;
@@ -88,6 +89,8 @@ export default function ContasPage() {
   const [editandoTransf, setEditandoTransf] = useState<TransferenciaEditavel | null>(null);
   const [ajustando, setAjustando] = useState<Account | null>(null);
   const [novoSaldoTexto, setNovoSaldoTexto] = useState("");
+  const [lancandoEm, setLancandoEm] = useState<Account | null>(null);
+  const [aviso, setAviso] = useState("");
 
   function editar(a: Account) {
     setEditandoId(a.id);
@@ -385,6 +388,8 @@ export default function ContasPage() {
             </div>
             <div className="grid gap-6 lg:grid-cols-2">
               {cartoes.map((c) => (
+                <div key={c.id} className="relative">
+                <button type="button" aria-label={`Lançar rápido no cartão ${c.name}`} title="Lançamento rápido" onClick={()=>{const a=accounts.find(x=>x.id===c.id); if(a) setLancandoEm(a);}} className="absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-cream/25 text-lg font-medium text-cream backdrop-blur-sm">+</span></button>
                 <CartaoVisual
                   key={c.id}
                   cartao={c}
@@ -395,11 +400,22 @@ export default function ContasPage() {
                     if (conta) editar(conta);
                   }}
                 />
+                </div>
               ))}
             </div>
           </section>
         )}
 
+        {aviso && <p className="rounded-xl bg-pine/10 px-4 py-3 text-sm font-medium text-pine">{aviso}</p>}
+        <section className="space-y-3"><h2 className="font-serif text-2xl text-ink">Contas</h2>
+          <div className="grid gap-3 sm:grid-cols-2">{accounts.filter(a=>a.type!=="CARTAO").map(a=>(
+            <div key={a.id} className="card relative p-4">
+              <button type="button" aria-label={`Lançar rápido em ${a.name}`} title="Lançamento rápido" onClick={()=>setLancandoEm(a)} className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg font-medium text-pine">+</span></button>
+              <p className="pr-10 text-sm text-sage">{a.name}{a.entity?` · ${a.entity.name}`:""}</p>
+              <p className="mt-1 font-serif text-2xl text-ink"><Money valor={a.balance} fluxo="auto"/></p>
+              <p className="text-xs text-sage">saldo atual</p>
+            </div>))}</div>
+        </section>
         {/* No celular a tabela rola na horizontal em vez de espremer as colunas. */}
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[600px] text-sm">
@@ -591,6 +607,14 @@ export default function ContasPage() {
           </div>
         </section>
       </main>
+      {lancandoEm && (
+        <div className="fixed inset-0 z-[70] bg-ink/45" role="dialog" aria-modal="true" aria-label={`Lançamento rápido em ${lancandoEm.name}`} onClick={()=>setLancandoEm(null)}>
+          <div className="absolute inset-x-0 bottom-0 max-h-[92dvh] overflow-y-auto rounded-t-3xl bg-ivory px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 sm:inset-x-auto sm:right-6 sm:top-16 sm:bottom-6 sm:w-[480px] sm:rounded-3xl" onClick={e=>e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between"><div><p className="eyebrow">Lançamento rápido</p><h2 className="font-serif text-2xl text-ink">{lancandoEm.name}</h2></div>
+            <button type="button" aria-label="Fechar" onClick={()=>setLancandoEm(null)} className="flex h-11 w-11 items-center justify-center rounded-full bg-pine/[0.07] text-xl">×</button></div>
+            <LancamentoForm contaInicialId={lancandoEm.id} aoSalvar={async(m)=>{setLancandoEm(null);setAviso(m);await load();setTimeout(()=>setAviso(""),3000);}}/>
+          </div>
+        </div>)}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { SkeletonLinha } from "@/components/Skeleton";
 import { signOut, useSession } from "next-auth/react";
 import { getJson, postJson, deleteJson, deleteJsonComCorpo, mensagemDeErro } from "@/lib/http";
 import Modal from "@/components/Modal";
+import { definirPin, ativarFaceId } from "@/components/TravaApp";
 
 type PreviewExclusao = {
   casa: { nome: string };
@@ -195,6 +196,14 @@ export default function CasaPage() {
       <NavBar />
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
         <h1 className="font-serif text-3xl text-ink">Minha casa</h1>
+        <details className="card group p-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium text-ink">PIN e Face ID<span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg">+</span></summary>
+          <p className="mt-2 text-sm text-sage">Trava neste aparelho, por cima do login. O PIN fica só aqui.</p>
+          <form className="mt-3 flex flex-wrap gap-2" onSubmit={async(e)=>{e.preventDefault();const pin=new FormData(e.currentTarget).get("pin") as string;if(pin?.length>=4){await definirPin(pin);alert("PIN definido ✓");}}}>
+            <input name="pin" inputMode="numeric" type="password" minLength={4} maxLength={6} placeholder="PIN de 4 a 6 dígitos" className="input w-52" aria-label="Novo PIN"/>
+            <button className="btn-primary">Definir PIN</button>
+            <button type="button" className="btn-ghost" onClick={async()=>{try{await ativarFaceId();alert("Face ID ativado ✓");}catch{alert("Não deu para ativar neste aparelho.");}}}>Ativar Face ID</button>
+            <button type="button" className="btn-ghost" onClick={()=>{localStorage.removeItem("wf_pin");localStorage.removeItem("wf_cred");alert("Trava removida.");}}>Remover trava</button>
+          </form></details>
         <ErroBanner mensagem={erro} />
 
         {carregando && (
@@ -207,8 +216,7 @@ export default function CasaPage() {
 
         {casa && (
           <>
-            <section className="card p-5">
-              <h2 className="font-medium text-ink">Quem já está aqui</h2>
+            <details className="card group p-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium text-ink">Quem já está aqui<span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg group-open:hidden">+</span><span className="hidden h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg group-open:flex">−</span></summary>
               <ul className="mt-3 divide-y divide-pine/8">
                 {casa.membros.map((m) => {
                   const souOwner = casa.membros.some((x) => x.id === meuId && x.role === "owner");
@@ -236,10 +244,9 @@ export default function CasaPage() {
                   );
                 })}
               </ul>
-            </section>
+            </details>
 
-            <section className="card p-5">
-              <h2 className="font-medium text-ink">Convidar a outra pessoa</h2>
+            <details className="card group p-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium text-ink">Convidar a outra pessoa<span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg group-open:hidden">+</span><span className="hidden h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg group-open:flex">−</span></summary>
 
               {casa.vagas === 0 ? (
                 <p className="mt-2 text-sm text-sage">
@@ -285,10 +292,9 @@ export default function CasaPage() {
               <p className="mt-1 text-xs text-sage">
                 Use se o link foi parar no lugar errado. O anterior deixa de valer na hora.
               </p>
-            </section>
+            </details>
 
-            <section className="card p-5">
-              <h2 className="font-medium text-ink">Chave Pix do acerto</h2>
+            <details className="card group p-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium text-ink">Chave Pix do acerto<span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg group-open:hidden">+</span><span className="hidden h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg group-open:flex">−</span></summary>
               <p className="mt-1 text-sm text-sage">
                 É a chave que entra na mensagem de acerto em Dividir gastos, quando você marca
                 "incluir Pix". Fica guardada só na sua casa.
@@ -305,10 +311,9 @@ export default function CasaPage() {
                   {salvandoPix ? "Salvando..." : pixSalva ? "Salva ✓" : "Salvar chave"}
                 </button>
               </form>
-            </section>
+            </details>
 
-            <section className="card p-5">
-              <h2 className="font-medium text-ink">Seus dados</h2>
+            <details className="card group p-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium text-ink">Seus dados<span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg group-open:hidden">+</span><span className="hidden h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg group-open:flex">−</span></summary>
               <p className="mt-1 text-sm text-sage">
                 Os dados são de vocês. Pode levar embora ou apagar quando quiser.
               </p>
@@ -341,7 +346,7 @@ export default function CasaPage() {
                   </p>
                 )}
               </div>
-            </section>
+            </details>
           </>
         )}
 
