@@ -27,6 +27,7 @@ export default function AcoesDaLinha({
   consequencia,
   ocupado = false,
   rotuloEditar = "Editar",
+  icones = false,
 }: {
   aoEditar?: () => void;
   /** Apaga e, se a API devolveu, retorna o exclusaoId do Desfazer. */
@@ -38,6 +39,8 @@ export default function AcoesDaLinha({
   consequencia?: string;
   ocupado?: boolean;
   rotuloEditar?: string;
+  /** Grade compacta (Extrato): lapis/lixeira com area de toque, sem texto. */
+  icones?: boolean;
 }) {
   const [confirmando, setConfirmando] = useState(false);
   const [apagando, setApagando] = useState(false);
@@ -58,19 +61,35 @@ export default function AcoesDaLinha({
   const [pergunta, ...resto] = texto.split("\n\n");
 
   return (
-    <span className="flex items-center justify-end gap-3 whitespace-nowrap">
+    <span className={`flex items-center justify-end whitespace-nowrap ${icones ? "gap-1" : "gap-3"}`}>
       {aoEditar && (
-        <button onClick={aoEditar} disabled={ocupado} className="link-honey disabled:opacity-50">
-          {rotuloEditar}
+        <button
+          onClick={aoEditar}
+          disabled={ocupado}
+          aria-label={icones ? `${rotuloEditar} ${nome}` : undefined}
+          title={icones ? rotuloEditar : undefined}
+          className={icones
+            ? "flex h-9 w-9 items-center justify-center rounded-full text-sage transition-colors hover:bg-pine/6 hover:text-pine disabled:opacity-50"
+            : "link-honey disabled:opacity-50"}
+        >
+          {icones ? (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /></svg>
+          ) : rotuloEditar}
         </button>
       )}
       {aoApagar && (
         <button
           onClick={() => setConfirmando(true)}
           disabled={ocupado}
-          className="text-sage transition-colors hover:text-clay disabled:opacity-50"
+          aria-label={icones ? `Apagar ${nome}` : undefined}
+          title={icones ? "Apagar" : undefined}
+          className={icones
+            ? "flex h-9 w-9 items-center justify-center rounded-full text-sage transition-colors hover:bg-clay/10 hover:text-clay disabled:opacity-50"
+            : "text-sage transition-colors hover:text-clay disabled:opacity-50"}
         >
-          Apagar
+          {icones ? (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /></svg>
+          ) : "Apagar"}
         </button>
       )}
       <Modal

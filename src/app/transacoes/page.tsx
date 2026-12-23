@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import NavBar from "@/components/NavBar";
@@ -579,132 +579,125 @@ function TransacoesLista() {
           </form>
         )}
 
-        <div className="card overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead className="bg-pine/[0.04] text-left text-sage">
-              <tr>
-                <th className="px-4 py-2">{tr("comum.data")}</th>
-                <th className="px-4 py-2">{tr("comum.descricao")}</th>
-                <th className="px-4 py-2">{tr("comum.conta")}</th>
-                <th className="px-4 py-2">{tr("extrato.entidade")}</th>
-                <th className="px-4 py-2">{tr("comum.categoria")}</th>
-                <th className="px-4 py-2 text-right">{tr("comum.valor")}</th>
-                <th className="px-4 py-2 text-right">{tr("comum.acoes")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {transacoesPorDia.map((grupo) => (
-                <Fragment key={grupo.chave}>
-                  <tr className="border-t border-pine/8 bg-pine/[0.03]">
-                    <td colSpan={7} className="px-4 pb-1 pt-3">
-                      <span className="eyebrow">{grupo.rotulo}</span>
-                    </td>
-                  </tr>
-                  {grupo.itens.map((t) => (
-                <tr key={t.id} className="border-t border-pine/8">
-                  <td className="px-4 py-2 text-sage">{formatDateBR(t.date)}</td>
-                  <td className="px-4 py-2">
-                    {t.description}
-                    {t.installmentTotal && t.installmentTotal > 1 && (
-                      <span className="ml-2 chip bg-pine/8 text-pine/70">
-                        {t.installmentNumber}/{t.installmentTotal}
-                      </span>
-                    )}
-                    {t.type === "transfer" && (
-                      <span className="ml-2 chip bg-honey/15 text-honey-deep">
-                        {t.transferDirection === "saida" ? tr("extrato.transferenciaSaiu") : tr("extrato.transferenciaEntrou")}
-                      </span>
-                    )}
-                    {t.type === "estorno" && (
-                      <span className="ml-2 chip bg-pine/8 text-pine/80">
-                        {tr("extrato.estornoChip")}
-                      </span>
-                    )}
-                    {t.divisoes && t.divisoes.length > 0 && (
-                      <Link href="/dividir" className="ml-2 chip bg-pine/8 text-pine/70">
-                        {tr("extrato.divididoCom", { pessoas: t.divisoes.map((d) => d.pessoa).join(", ") })}
-                      </Link>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-sage">{t.account?.name}</td>
-                  <td className="px-4 py-2 text-sage">{t.account?.entity?.name || "-"}</td>
-                  <td className="px-4 py-2 text-sage">
-                    {t.type === "transfer"
-                      ? tr("lancar.transferencia")
-                      : t.category
-                      ? `${t.category.icon} ${t.category.name}`
-                      : "-"}
-                  </td>
-                  <td
-                    className={`px-4 py-2 text-right font-medium ${
-                      t.type === "transfer"
-                        ? "text-honey-deep"
-                        : t.amount < 0
-                        ? "text-clay"
-                        : "text-pine-600"
-                    }`}
+        {/* Grade fixa espelho Meu Controle: descricao/meta no centro
+            (minmax 0, quebra so entre palavras), valor e acoes sempre
+            a direita. Nada de tabela larga sobrepondo campo no celular. */}
+        <div className="card overflow-hidden text-sm">
+          {transacoesPorDia.map((grupo) => (
+            <section key={grupo.chave}>
+              <h2 className="border-t border-pine/8 bg-pine/[0.03] px-4 pb-1 pt-3">
+                <span className="eyebrow">{grupo.rotulo}</span>
+              </h2>
+              <div className="divide-y divide-pine/8">
+                {grupo.itens.map((t) => (
+                  <article
+                    key={t.id}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3"
                   >
-                    <Money valor={t.amount} fluxo="auto" />
-                  </td>
-                  <td className="px-4 py-2 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      {t.type === "expense" && t.account?.type === "CARTAO" && (
-                        <button
-                          onClick={() => {
-                            setEstornando(t);
-                            setEstornoForm({ valor: String(Math.abs(t.amount)), data: dataDeHojeSP() });
-                            setErro("");
-                          }}
-                          className="btn-ghost text-xs"
-                        >
-                          {tr("extrato.estornar")}
-                        </button>
+                    <div className="min-w-0">
+                      <p className="break-normal font-medium leading-snug text-ink [hyphens:none]">
+                        {t.description}
+                        {t.installmentTotal && t.installmentTotal > 1 && (
+                          <span className="ml-2 chip bg-pine/8 text-pine/70">
+                            {t.installmentNumber}/{t.installmentTotal}
+                          </span>
+                        )}
+                      </p>
+                      <p className="mt-0.5 break-normal text-xs leading-relaxed text-sage [hyphens:none]">
+                        {formatDateBR(t.date)}
+                        {t.account?.name ? ` · ${t.account.name}` : ""}
+                        {t.account?.entity?.name ? ` · ${t.account.entity.name}` : ""}
+                        {" · "}
+                        {t.type === "transfer"
+                          ? tr("lancar.transferencia")
+                          : t.category
+                          ? `${t.category.icon} ${t.category.name}`
+                          : "-"}
+                      </p>
+                      {(t.type === "transfer" || t.type === "estorno" || (t.divisoes && t.divisoes.length > 0)) && (
+                        <p className="mt-1.5 flex flex-wrap gap-1.5">
+                          {t.type === "transfer" && (
+                            <span className="chip bg-honey/15 text-honey-deep">
+                              {t.transferDirection === "saida" ? tr("extrato.transferenciaSaiu") : tr("extrato.transferenciaEntrou")}
+                            </span>
+                          )}
+                          {t.type === "estorno" && (
+                            <span className="chip bg-pine/8 text-pine/80">{tr("extrato.estornoChip")}</span>
+                          )}
+                          {t.divisoes && t.divisoes.length > 0 && (
+                            <Link href="/dividir" className="chip bg-pine/8 text-pine/70">
+                              {tr("extrato.divididoCom", { pessoas: t.divisoes.map((d) => d.pessoa).join(", ") })}
+                            </Link>
+                          )}
+                        </p>
                       )}
-                      <AcoesDaLinha
-                      tipo={t.type === "transfer" ? "a transferência" : t.type === "estorno" ? "o estorno" : "o lançamento"}
-                      nome={t.description}
-                      consequencia={
-                        t.type === "transfer"
-                          ? "Os dois lados da transferência serão apagados e os saldos voltam."
-                          : t.type === "estorno"
-                          ? "A fatura volta a cobrar este valor e o acerto volta ao combinado original."
-                          : t.installmentTotal && t.installmentTotal > 1
-                          ? `É a parcela ${t.installmentNumber}/${t.installmentTotal}. Só ela será apagada — para apagar as futuras, use A pagar.`
-                          : "O saldo da conta volta ao que era antes."
-                      }
-                      ocupado={apagandoId === t.id}
-                      aoEditar={() =>
-                        t.type === "transfer"
-                          ? window.location.assign("/contas#transferencias")
-                          : t.type === "estorno"
-                          ? setErro("Estorno não se edita: apague e registre de novo se o valor estiver errado.")
-                          : startEdit(t)
-                      }
-                      aoApagar={() => apagar(t)}
-                      />
                     </div>
-                  </td>
-                </tr>
-                  ))}
-                </Fragment>
-              ))}
-              {carregando &&
-                Array.from({ length: 6 }, (_, i) => (
-                  <tr key={i} className="border-t border-pine/8">
-                    <td colSpan={7} className="px-4 py-2">
-                      <SkeletonLinha className="h-6 w-full" />
-                    </td>
-                  </tr>
+                    <div className="flex shrink-0 flex-col items-end gap-0.5">
+                      <span
+                        className={`whitespace-nowrap text-right font-semibold tabular-nums ${
+                          t.type === "transfer"
+                            ? "text-honey-deep"
+                            : t.amount < 0
+                            ? "text-clay"
+                            : "text-pine-600"
+                        }`}
+                      >
+                        <Money valor={t.amount} fluxo="auto" />
+                      </span>
+                      <div className="flex items-center justify-end">
+                        {t.type === "expense" && t.account?.type === "CARTAO" && (
+                          <button
+                            onClick={() => {
+                              setEstornando(t);
+                              setEstornoForm({ valor: String(Math.abs(t.amount)), data: dataDeHojeSP() });
+                              setErro("");
+                            }}
+                            aria-label={`${tr("extrato.estornar")} ${t.description}`}
+                            title={tr("extrato.estornar")}
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-sage transition-colors hover:bg-pine/6 hover:text-pine"
+                          >
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5A5.5 5.5 0 0 1 20 14.5 5.5 5.5 0 0 1 14.5 20H11" /></svg>
+                          </button>
+                        )}
+                        <AcoesDaLinha
+                          icones
+                          tipo={t.type === "transfer" ? "a transferência" : t.type === "estorno" ? "o estorno" : "o lançamento"}
+                          nome={t.description}
+                          consequencia={
+                            t.type === "transfer"
+                              ? "Os dois lados da transferência serão apagados e os saldos voltam."
+                              : t.type === "estorno"
+                              ? "A fatura volta a cobrar este valor e o acerto volta ao combinado original."
+                              : t.installmentTotal && t.installmentTotal > 1
+                              ? `É a parcela ${t.installmentNumber}/${t.installmentTotal}. Só ela será apagada — para apagar as futuras, use A pagar.`
+                              : "O saldo da conta volta ao que era antes."
+                          }
+                          ocupado={apagandoId === t.id}
+                          aoEditar={() =>
+                            t.type === "transfer"
+                              ? window.location.assign("/contas#transferencias")
+                              : t.type === "estorno"
+                              ? setErro("Estorno não se edita: apague e registre de novo se o valor estiver errado.")
+                              : startEdit(t)
+                          }
+                          aoApagar={() => apagar(t)}
+                        />
+                      </div>
+                    </div>
+                  </article>
                 ))}
-              {!carregando && transactions.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-sage">
-                    {tr("extrato.nenhumaTransacao")}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+              </div>
+            </section>
+          ))}
+          {carregando &&
+            Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="border-t border-pine/8 px-4 py-3">
+                <SkeletonLinha className="h-6 w-full" />
+              </div>
+            ))}
+          {!carregando && transactions.length === 0 && (
+            <p className="px-4 py-6 text-center text-sage">{tr("extrato.nenhumaTransacao")}</p>
+          )}
         </div>
 
         {!carregando && transactions.length > 0 && (
