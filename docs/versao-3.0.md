@@ -88,7 +88,7 @@ Casa e divisões (Casa/Pessoal/PJ), colaboração com convite, isolamento entre 
 
 ## Usuário de teste (Gabriel)
 
-Casa separada **Casa de teste do Gabriel (3.0)**, 100% fictícia, criada pela migration `0040_usuario_teste_gabriel_3_0.sql` sem tocar em nenhuma casa real. A credencial temporária **não** mora neste documento nem no repositório: ela é repassada separadamente e o app pede a troca no primeiro acesso.
+Casa separada **Casa de teste do Gabriel (3.0)**, 100% fictícia, criada pela migration `0040_usuario_teste_gabriel_3_0.sql` sem tocar em nenhuma casa real. O acesso é por **link de convite único e expirável** (migration `0041_convite_gabriel_3_0.sql`, só o hash do token no banco, válido até 30/12/2026 às 02h30): o Gabriel abre o link, define a própria senha e a senha temporária/atual deixa de valer na hora (sessões anteriores também caem). Nem o link nem senha alguma moram neste documento ou no repositório.
 
 Massa de dados para testar todas as simulações: divisões Casa/Pessoal/PJ; contas corrente, carteira e PJ; cofrinho CDI 110% com lotes e rendimento; dois cartões com limite, fechamento/vencimento, fatura paga, fatura aberta, compra parcelada 6x e estorno; fixas de receita (salário), despesa em conta e despesa em cartão; transferência feita e programada com prévia de saldos; despesa dividida pendente e acertada, com contato de WhatsApp/Pix fictício para o Acerto; metas com aportes; limites por categoria; regra de categorização; lançamento importado (CSV) para conferir dedup; extrato/PDF gerável a partir dos dados.
 
