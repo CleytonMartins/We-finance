@@ -631,87 +631,130 @@ export default function ContasPage() {
             </FolhaDetalhe>
           )}
 
+          {/* Mesma grade fixa do Extrato: rota/meta no centro (minmax 0,
+              quebra so entre palavras), valor e icones sempre a direita.
+              Nada de flex-wrap empurrando campo sobre campo no celular. */}
           {programadas.filter((p) => p.status === "pendente").length > 0 && (
-            <div className="card p-4">
-              <h3 className="font-medium text-ink">{t("contas.programadas")}</h3>
-              <ul className="mt-2 divide-y divide-pine/8">
+            <div className="card overflow-hidden">
+              <h3 className="px-4 pb-1 pt-4 font-medium text-ink">{t("contas.programadas")}</h3>
+              <div className="divide-y divide-pine/8 text-sm">
                 {programadas
                   .filter((p) => p.status === "pendente")
                   .map((p) => (
-                    <li key={p.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
-                      <button
-                        type="button"
-                        onClick={() => setDetalheProgramada(p)}
-                        aria-label={`Ver detalhe da transferência programada de ${p.deConta ?? ""} para ${p.paraConta ?? ""}`}
-                        className="-mx-1 flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
-                      >
-                      <span className="text-sage">{formatDateBR(p.dataProgramada)}</span>
-                      <span className="min-w-0 flex-1">
-                        {p.deConta} → {p.paraConta}
-                        <span className="ml-2 chip bg-honey/15 text-honey-deep">{t("contas.programada")}</span>
-                      </span>
-                      <span className="font-medium">
-                        <Money valor={p.valor} fluxo="neutro" semCor />
-                      </span>
-                      </button>
-                      <button
-                        onClick={() => cancelarProgramada(p)}
-                        disabled={ocupado === p.id}
-                        className="btn-ghost px-2 py-1 text-xs text-clay disabled:opacity-60"
-                      >
-                        {t("comum.cancelar")}
-                      </button>
-                    </li>
+                    <article
+                      key={p.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Ver detalhe da transferência programada de ${p.deConta ?? ""} para ${p.paraConta ?? ""}`}
+                      onClick={() => setDetalheProgramada(p)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setDetalheProgramada(p);
+                        }
+                      }}
+                      className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+                    >
+                      <div className="min-w-0">
+                        <p className="break-normal font-medium leading-snug text-ink [hyphens:none]">
+                          {p.deConta} → {p.paraConta}
+                        </p>
+                        <p className="mt-0.5 break-normal text-xs leading-relaxed text-sage [hyphens:none]">
+                          {formatDateBR(p.dataProgramada)}
+                          {p.descricao ? ` · ${p.descricao}` : ""}
+                        </p>
+                        <p className="mt-1.5">
+                          <span className="chip bg-honey/15 text-honey-deep">{t("contas.programada")}</span>
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-0.5">
+                        <span className="whitespace-nowrap text-right font-semibold tabular-nums text-ink">
+                          <Money valor={p.valor} fluxo="neutro" semCor />
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            cancelarProgramada(p);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          disabled={ocupado === p.id}
+                          data-motivo-sem-acao="Aguarde um instante: esta transferência já está sendo atualizada."
+                          aria-label={`${t("comum.cancelar")} transferência programada de ${p.deConta ?? ""} para ${p.paraConta ?? ""}`}
+                          title={t("comum.cancelar")}
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-sage transition-colors hover:bg-clay/10 hover:text-clay disabled:opacity-50"
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /></svg>
+                        </button>
+                      </div>
+                    </article>
                   ))}
-              </ul>
+              </div>
             </div>
           )}
 
-          <div className="card p-4">
+          <div className="card overflow-hidden">
             {transferencias.length === 0 ? (
-              <p className="py-2 text-center text-sm text-sage">{t("contas.nenhumaTransferencia")}</p>
+              <p className="px-4 py-6 text-center text-sm text-sage">{t("contas.nenhumaTransferencia")}</p>
             ) : (
-              <ul className="divide-y divide-pine/8">
+              <div className="divide-y divide-pine/8 text-sm">
                 {transferencias.map((tr) => (
-                  <li key={tr.groupId} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
-                    <button
-                      type="button"
-                      onClick={() => setDetalheTransf(tr)}
-                      aria-label={`Ver detalhe da transferência de ${tr.deConta ?? ""} para ${tr.paraConta ?? ""}`}
-                      className="-mx-1 flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
-                    >
-                    <span className="text-sage">{formatDateBR(tr.data)}</span>
-                    <span className="min-w-0 flex-1">
-                      {tr.deConta} → {tr.paraConta}
-                      {tr.descricao !== "Transferência" && (
-                        <span className="ml-2 text-xs text-sage">{tr.descricao}</span>
-                      )}
-                    </span>
-                    <span className="font-medium">
-                      <Money valor={tr.valor} fluxo="neutro" semCor />
-                    </span>
-                    </button>
-                    <AcoesDaLinha
-                      tipo="a transferência"
-                      nome={`${tr.deConta} → ${tr.paraConta}`}
-                      consequencia="Os dois lados serão apagados e os saldos voltam ao que eram."
-                      ocupado={ocupado === tr.groupId}
-                      aoEditar={() => {
-                        setTransferindoDe(null);
-                        setEditandoTransf({
-                          groupId: tr.groupId,
-                          deContaId: tr.deContaId,
-                          paraContaId: tr.paraContaId,
-                          valor: tr.valor,
-                          data: tr.data,
-                          descricao: tr.descricao,
-                        });
-                      }}
-                      aoApagar={() => apagarTransferencia(tr)}
-                    />
-                  </li>
+                  <article
+                    key={tr.groupId}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Ver detalhe da transferência de ${tr.deConta ?? ""} para ${tr.paraConta ?? ""}`}
+                    onClick={() => setDetalheTransf(tr)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setDetalheTransf(tr);
+                      }
+                    }}
+                    className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+                  >
+                    <div className="min-w-0">
+                      <p className="break-normal font-medium leading-snug text-ink [hyphens:none]">
+                        {tr.deConta} → {tr.paraConta}
+                      </p>
+                      <p className="mt-0.5 break-normal text-xs leading-relaxed text-sage [hyphens:none]">
+                        {formatDateBR(tr.data)}
+                        {tr.descricao !== "Transferência" ? ` · ${tr.descricao}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-0.5">
+                      <span className="whitespace-nowrap text-right font-semibold tabular-nums text-ink">
+                        <Money valor={tr.valor} fluxo="neutro" semCor />
+                      </span>
+                      <div
+                        className="flex items-center justify-end"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <AcoesDaLinha
+                          icones
+                          tipo="a transferência"
+                          nome={`${tr.deConta} → ${tr.paraConta}`}
+                          consequencia="Os dois lados serão apagados e os saldos voltam ao que eram."
+                          ocupado={ocupado === tr.groupId}
+                          aoEditar={() => {
+                            setTransferindoDe(null);
+                            setEditandoTransf({
+                              groupId: tr.groupId,
+                              deContaId: tr.deContaId,
+                              paraContaId: tr.paraContaId,
+                              valor: tr.valor,
+                              data: tr.data,
+                              descricao: tr.descricao,
+                            });
+                          }}
+                          aoApagar={() => apagarTransferencia(tr)}
+                        />
+                      </div>
+                    </div>
+                  </article>
                 ))}
-              </ul>
+              </div>
             )}
           </div>
         </section>
