@@ -66,6 +66,7 @@ export default function AcoesDaLinha({
         <button
           onClick={aoEditar}
           disabled={ocupado}
+          data-motivo-sem-acao="Aguarde um instante: esta linha já está sendo atualizada."
           aria-label={icones ? `${rotuloEditar} ${nome}` : undefined}
           title={icones ? rotuloEditar : undefined}
           className={icones
@@ -81,6 +82,7 @@ export default function AcoesDaLinha({
         <button
           onClick={() => setConfirmando(true)}
           disabled={ocupado}
+          data-motivo-sem-acao="Aguarde um instante: esta linha já está sendo atualizada."
           aria-label={icones ? `Apagar ${nome}` : undefined}
           title={icones ? "Apagar" : undefined}
           className={icones

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import CampoMoeda from "./CampoMoeda";
 import { getJson, postJson, patchJson, mensagemDeErro } from "@/lib/http";
 import { dataDeHojeSP, lerValorBR } from "@/lib/rules";
 import { dataTransferenciaAntesDoVencimento } from "@/lib/divisao";
@@ -172,13 +173,11 @@ export default function TransferirForm({
         </div>
         <div className="space-y-1.5">
           <label htmlFor="valorTransf" className="eyebrow">Valor</label>
-          <input
+          <CampoMoeda
             id="valorTransf"
             required
-            inputMode="decimal"
-            placeholder="0,00"
-            value={form.valor}
-            onChange={(e) => setForm({ ...form, valor: e.target.value })}
+            valor={form.valor}
+            aoMudar={(v) => setForm({ ...form, valor: v })}
             className="input"
           />
         </div>

@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { formatarDinheiro } from "@/lib/dinheiro";
+import CampoMoeda from "./CampoMoeda";
 import ErroBanner from "./ErroBanner";
 import DivisaoForm, { payloadDivisao, type ParticipanteForm } from "./DivisaoForm";
 import { postJson, mensagemDeErro } from "@/lib/http";
@@ -200,7 +202,7 @@ export default function CapturaRapida({
   const resumoEntendi = useMemo(() => {
     if (!previa) return "";
     const partes: string[] = [ROTULO_TIPO[form.tipo]];
-    if (totalCents > 0) partes.push(`de ${(totalCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`);
+    if (totalCents > 0) partes.push(`de ${formatarDinheiro(totalCents / 100, "neutro")}`);
     if (form.descricao) partes.push(`“${form.descricao}”`);
     partes.push(`em ${formatDateBR(form.data)}`);
     const conta = contas.find((c) => c.id === form.accountId);
@@ -375,12 +377,11 @@ export default function CapturaRapida({
               </select>
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="cap-valor" className="eyebrow">Valor (R$)</label>
-              <input
+              <label htmlFor="cap-valor" className="eyebrow">Valor</label>
+              <CampoMoeda
                 id="cap-valor"
-                inputMode="decimal"
-                value={form.valor}
-                onChange={(e) => setForm({ ...form, valor: e.target.value })}
+                valor={form.valor}
+                aoMudar={(v) => setForm({ ...form, valor: v })}
                 className="input"
               />
             </div>
@@ -531,7 +532,7 @@ export default function CapturaRapida({
                   <p className="text-xs text-sage">
                     {form.parcelas}x de <Money valor={parcelasPrevia[0] / 100} fluxo="neutro" semCor />
                     {parcelasPrevia[parcelasPrevia.length - 1] !== parcelasPrevia[0] &&
-                      ` (última de ${(parcelasPrevia[parcelasPrevia.length - 1] / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })})`}
+                      ` (última de ${formatarDinheiro(parcelasPrevia[parcelasPrevia.length - 1] / 100, "neutro")})`}
                   </p>
                 )}
               </div>

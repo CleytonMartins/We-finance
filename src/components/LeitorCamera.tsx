@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import CampoMoeda from "./CampoMoeda";
 import ErroBanner from "./ErroBanner";
 import { postJson, mensagemDeErro } from "@/lib/http";
 import { dataDeHojeSP, lerValorBR } from "@/lib/rules";
@@ -425,12 +426,11 @@ export default function LeitorCamera({
           {parcelas.map((p, i) => (
             <div key={p.codigoBarras} className="flex flex-wrap items-center gap-2 rounded-xl bg-pine/[0.04] px-3 py-2 text-sm">
               <span className="font-semibold text-ink">{p.numero}</span>
-              <input
+              <CampoMoeda
                 aria-label={`Valor da parcela ${p.numero}`}
-                inputMode="decimal"
-                value={paraTextoValor(p.valorCents)}
-                onChange={(e) => {
-                  const v = lerValorBR(e.target.value);
+                valor={p.valorCents == null ? "" : (p.valorCents / 100).toFixed(2)}
+                aoMudar={(texto) => {
+                  const v = lerValorBR(texto);
                   setParcelas(parcelas.map((x, j) => (j === i ? { ...x, valorCents: v != null ? Math.round(v * 100) : null } : x)));
                 }}
                 className="input w-28"
@@ -471,12 +471,11 @@ export default function LeitorCamera({
           <div className="grid gap-3 sm:grid-cols-2">
             {modo !== "carne" && (
               <div className="space-y-1.5">
-                <label htmlFor="leitor-valor" className="eyebrow">Valor (R$)</label>
-                <input
+                <label htmlFor="leitor-valor" className="eyebrow">Valor</label>
+                <CampoMoeda
                   id="leitor-valor"
-                  inputMode="decimal"
-                  value={form.valor}
-                  onChange={(e) => setForm({ ...form, valor: e.target.value })}
+                  valor={form.valor}
+                  aoMudar={(v) => setForm({ ...form, valor: v })}
                   className="input"
                 />
               </div>

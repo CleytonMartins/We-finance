@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import CampoMoeda from "@/components/CampoMoeda";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
 import { getJson, postJson, deleteJson, mensagemDeErro } from "@/lib/http";
@@ -411,12 +412,11 @@ export default function ContasPage() {
                 </option>
               ))}
             </select>
-            <input
+            <CampoMoeda
               placeholder={t("contas.saldoInicial")}
-              type="number"
-              step="0.01"
-              value={form.balance}
-              onChange={(e) => setForm({ ...form, balance: e.target.value })}
+              permitirNegativo
+              valor={form.balance}
+              aoMudar={(v) => setForm({ ...form, balance: v })}
               className="input"
             />
             {form.type === "CARTAO" && (
@@ -427,11 +427,9 @@ export default function ContasPage() {
                 </p>
                 <label className="text-sm">
                   <span className="mb-1 block text-sage">{t("contas.limiteCartao")}</span>
-                  <input
-                    placeholder={t("contas.ex5000")}
-                    inputMode="decimal"
-                    value={form.cardLimit}
-                    onChange={(e) => setForm({ ...form, cardLimit: e.target.value })}
+                  <CampoMoeda
+                    valor={form.cardLimit}
+                    aoMudar={(v) => setForm({ ...form, cardLimit: v })}
                     className="input w-full"
                   />
                 </label>
@@ -760,10 +758,10 @@ export default function ContasPage() {
         </p>
         <label className="mt-4 block text-sm">
           <span className="mb-1 block text-sage">Saldo certo</span>
-          <input
-            value={novoSaldoTexto}
-            onChange={(e) => setNovoSaldoTexto(e.target.value)}
-            inputMode="decimal"
+          <CampoMoeda
+            valor={novoSaldoTexto}
+            aoMudar={setNovoSaldoTexto}
+            permitirNegativo
             className="input w-full"
           />
         </label>

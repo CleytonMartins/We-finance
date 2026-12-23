@@ -11,6 +11,7 @@
 // Status gravado a mao vira mentira no dia seguinte.
 
 import { Suspense, useCallback, useEffect, useState } from "react";
+import CampoMoeda from "@/components/CampoMoeda";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
 import Money from "@/components/Money";
@@ -19,7 +20,7 @@ import { deleteJson, getJson, postJson, mensagemDeErro } from "@/lib/http";
 import Modal from "@/components/Modal";
 import { avisarApagado } from "@/components/AvisoDesfazer";
 import { formatDateBR, nomesMeses, rotuloMesCurto } from "@/lib/formato";
-import { addMonthKey, dataDeHojeSP, mesDeHojeSP } from "@/lib/rules";
+import { addMonthKey, dataDeHojeSP, lerValorBR, mesDeHojeSP } from "@/lib/rules";
 import { divisaoPadraoFixa } from "@/lib/divisoes";
 
 type Status = "pago" | "atrasado" | "em_aberto";
@@ -174,7 +175,7 @@ function ContasAPagar() {
         id: item.id,
         escopo: edicao.escopo,
         description: edicao.description,
-        amount: parseFloat(edicao.amount.replace(",", ".")),
+        amount: lerValorBR(edicao.amount) ?? 0,
       });
       setEditandoItem(null);
       await carregar(mes);
@@ -491,12 +492,9 @@ function ContasAPagar() {
               className="input w-full"
               aria-label="Descrição"
             />
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={edicao.amount}
-              onChange={(e) => setEdicao({ ...edicao, amount: e.target.value })}
+            <CampoMoeda
+              valor={edicao.amount}
+              aoMudar={(v) => setEdicao({ ...edicao, amount: v })}
               className="input w-full"
               aria-label="Valor"
             />
@@ -768,7 +766,7 @@ function Recorrencias({ aoMudar }: { aoMudar: () => void }) {
       categoryId: f.categoryId || null,
       name: f.name,
       // Tipo define o sinal: magnitude sempre positiva (salario receita +).
-      amount: Math.abs(parseFloat(f.amount.replace(",", "."))),
+      amount: Math.abs(lerValorBR(f.amount) ?? 0),
       dueDay: parseInt(f.dueDay, 10),
       inicio: f.inicio || null,
       fim: f.fim || null,
@@ -883,8 +881,8 @@ function Recorrencias({ aoMudar }: { aoMudar: () => void }) {
         <option value="">Sem categoria</option>
         {categorias.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
-      <input required type="number" step="0.01" min="0" placeholder="Valor" value={form.amount}
-        onChange={(e) => setForm({ ...form, amount: e.target.value })} className="input" />
+      <CampoMoeda required placeholder="Valor" valor={form.amount}
+        aoMudar={(v) => setForm({ ...form, amount: v })} className="input" />
       <input required type="number" min="1" max="31" placeholder="Dia" value={form.dueDay}
         onChange={(e) => setForm({ ...form, dueDay: e.target.value })} className="input" />
       <label className="text-xs text-sage">

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import CampoMoeda from "@/components/CampoMoeda";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import NavBar from "@/components/NavBar";
@@ -21,6 +22,7 @@ import {
 import { SkeletonLinha } from "@/components/Skeleton";
 import { faturaDoLancamento, previaParcelasCartao } from "@/lib/cartao";
 import AcoesDaLinha from "@/components/AcoesDaLinha";
+import { avisarSemAcao } from "@/components/AvisoSemAcao";
 import Money from "@/components/Money";
 import DivisaoForm, { payloadDivisao, type ParticipanteForm } from "@/components/DivisaoForm";
 import { agruparLancamentosPorDia } from "@/lib/inicio";
@@ -337,10 +339,9 @@ function TransacoesLista() {
             </p>
             <label className="text-sm">
               <span className="mb-1 block text-sage">{tr("extrato.valorDevolvido")}</span>
-              <input
-                value={estornoForm.valor}
-                onChange={(e) => setEstornoForm({ ...estornoForm, valor: e.target.value })}
-                inputMode="decimal"
+              <CampoMoeda
+                valor={estornoForm.valor}
+                aoMudar={(v) => setEstornoForm({ ...estornoForm, valor: v })}
                 className="input w-full"
               />
             </label>
@@ -455,9 +456,9 @@ function TransacoesLista() {
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               className="input sm:col-span-2"
             />
-            <input
+            <CampoMoeda
               required
-              inputMode="decimal"
+              permitirNegativo
               placeholder={
                 editingId || parcelas <= 1
                   ? tr("extrato.valorNegativoGasto")
@@ -465,8 +466,8 @@ function TransacoesLista() {
                   ? tr("extrato.valorTotalCompra")
                   : tr("lancar.valorCadaParcela")
               }
-              value={form.amount}
-              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              valor={form.amount}
+              aoMudar={(v) => setForm({ ...form, amount: v })}
               className="input"
             />
             {!editingId && (
@@ -645,6 +646,20 @@ function TransacoesLista() {
                         <Money valor={t.amount} fluxo="auto" />
                       </span>
                       <div className="flex items-center justify-end">
+                        {t.type === "estorno" && (
+                          <button
+                            onClick={() =>
+                              avisarSemAcao(
+                                "Isso já é o estorno — o dinheiro já voltou para a fatura. Para desfazer, apague esta linha."
+                              )
+                            }
+                            aria-label={`Estornar ${t.description}`}
+                            title={tr("extrato.estornar")}
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-sage transition-colors hover:bg-pine/6 hover:text-pine"
+                          >
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5A5.5 5.5 0 0 1 20 14.5 5.5 5.5 0 0 1 14.5 20H11" /></svg>
+                          </button>
+                        )}
                         {t.type === "expense" && t.account?.type === "CARTAO" && (
                           <button
                             onClick={() => {
@@ -675,9 +690,14 @@ function TransacoesLista() {
                           ocupado={apagandoId === t.id}
                           aoEditar={() =>
                             t.type === "transfer"
-                              ? window.location.assign("/contas#transferencias")
+                              ? avisarSemAcao(
+                                  "Isso é uma transferência (pagamento de fatura entra aqui): ela se edita em Contas e cartões, na lista de transferências, para os dois lados continuarem batendo.",
+                                  { href: "/contas#transferencias", rotulo: "Ir para transferências" }
+                                )
                               : t.type === "estorno"
-                              ? setErro("Estorno não se edita: apague e registre de novo se o valor estiver errado.")
+                              ? avisarSemAcao(
+                                  "Estorno não se edita: apague e registre de novo se o valor estiver errado."
+                                )
                               : startEdit(t)
                           }
                           aoApagar={() => apagar(t)}

@@ -12,7 +12,6 @@ import ImportarModelo from "./ImportarModelo";
 
 type Account = { id: string; name: string; entity?: { name: string } | null };
 
-const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const NADA = "-1"; // "sem coluna" nos selects de mapeamento
 
 export default function ImportarPage() {

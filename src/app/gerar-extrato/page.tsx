@@ -390,14 +390,18 @@ function GerarExtrato() {
               <a
                 href={faltaEscolha ? undefined : `/api/extrato/exportar?formato=pdf&${qs}`}
                 aria-disabled={faltaEscolha}
-                className={`btn-primary text-sm ${faltaEscolha ? "pointer-events-none opacity-50" : ""}`}
+                data-motivo-sem-acao={faltaEscolha ? "Faça a escolha acima primeiro (conta, cartão, fatura ou divisão); aí o PDF libera." : undefined}
+                tabIndex={faltaEscolha ? 0 : undefined}
+                className={`btn-primary text-sm ${faltaEscolha ? "opacity-50" : ""}`}
               >
                 Baixar PDF
               </a>
               <a
                 href={faltaEscolha ? undefined : `/api/extrato/exportar?formato=csv&${qs}`}
                 aria-disabled={faltaEscolha}
-                className={`btn-ghost text-sm ${faltaEscolha ? "pointer-events-none opacity-50" : ""}`}
+                data-motivo-sem-acao={faltaEscolha ? "Faça a escolha acima primeiro (conta, cartão, fatura ou divisão); aí o arquivo libera." : undefined}
+                tabIndex={faltaEscolha ? 0 : undefined}
+                className={`btn-ghost text-sm ${faltaEscolha ? "opacity-50" : ""}`}
               >
                 Baixar CSV
               </a>
@@ -406,7 +410,9 @@ function GerarExtrato() {
                 target="_blank"
                 rel="noreferrer"
                 aria-disabled={faltaEscolha}
-                className={`btn-ghost text-sm ${faltaEscolha ? "pointer-events-none opacity-50" : ""}`}
+                data-motivo-sem-acao={faltaEscolha ? "Faça a escolha acima primeiro (conta, cartão, fatura ou divisão); aí o arquivo libera." : undefined}
+                tabIndex={faltaEscolha ? 0 : undefined}
+                className={`btn-ghost text-sm ${faltaEscolha ? "opacity-50" : ""}`}
               >
                 Abrir para imprimir
               </a>

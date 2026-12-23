@@ -3,6 +3,7 @@ import { Instrument_Serif, Hanken_Grotesk } from "next/font/google";
 import "./globals.css";
 import Providers from "./providers";
 import RegistrarSW from "@/components/RegistrarSW";
+import AvisoSemAcao from "@/components/AvisoSemAcao";
 
 // Serifa editorial: assina a marca e veste os numeros (dinheiro como manchete).
 const serif = Instrument_Serif({
@@ -63,6 +64,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-dvh bg-ivory text-ink antialiased">
         <Providers>{children}</Providers>
         <RegistrarSW />
+        <AvisoSemAcao />
       </body>
     </html>
   );

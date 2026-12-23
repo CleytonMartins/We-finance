@@ -22,6 +22,8 @@
 // Valores em reais circulam como number apenas na BORDA (API -> tela). Toda
 // conta que importa acontece em centavos inteiros no banco ou em rules.ts.
 
+import { lerValorBR } from "./rules";
+
 export type Fluxo =
   | "entrada" // dinheiro que chega: positivo, verde
   | "saida" // dinheiro que sai: negativo, vermelho
@@ -64,4 +66,65 @@ export function corDoFluxo(valor: number, fluxo: Fluxo = "auto"): string {
   const v = valorComFluxo(valor, fluxo);
   if (v === 0) return "text-ink";
   return v < 0 ? "text-clay" : "text-pine-600";
+}
+
+// ---------------------------------------------------------------------------
+// Campo de valor: mascara em centavos na moeda ESCOLHIDA, sem converter.
+//
+// O valor guardado nao muda quando a pessoa troca a moeda - so o simbolo
+// e o formato mudam (R$ 1.500,50 vira $1,500.50 com o mesmo numero).
+// Digitar anda pelos centavos: 1 -> 0,01, 12 -> 0,12, 123 -> 1,23.
+// Colar "1.500,50" ou "1500.50" cai no mesmo valor, porque a mascara
+// le so os digitos como centavos.
+// ---------------------------------------------------------------------------
+
+export function simboloMoedaAtual(): string {
+  return (
+    fmt()
+      .formatToParts(0)
+      .find((p) => p.type === "currency")?.value ?? "R$"
+  );
+}
+
+/** Formata centavos inteiros como o campo mostra: simbolo + agrupado + 2 casas. */
+export function formatarCentavosCampo(
+  centavos: number,
+  moeda: string = moedaAtual(),
+  idioma: string = idiomaAtual()
+): string {
+  const f = new Intl.NumberFormat(idioma, { style: "currency", currency: moeda });
+  const v = centavos / 100;
+  if (v < 0) return `${MENOS}${f.format(Math.abs(v))}`;
+  return f.format(v);
+}
+
+/**
+ * Le o texto cru do campo (o que a pessoa digitou/colou, ja com simbolo
+ * e separadores da mascara) e devolve centavos inteiros, ou null se
+ * nao ha digito nenhum (campo vazio).
+ */
+export function centavosDoTextoCampo(
+  texto: string,
+  permitirNegativo = false
+): number | null {
+  const digitos = texto.replace(/\D/g, "");
+  if (!digitos) return null;
+  const centavos = Number(digitos.replace(/^0+(?=\d)/, ""));
+  if (!Number.isFinite(centavos)) return null;
+  const negativo = permitirNegativo && /[-−]/.test(texto);
+  return negativo ? -centavos : centavos;
+}
+
+/** Valor canonico do estado ("4145.56") -> texto formatado do campo. */
+export function textoCampoMoeda(valorCanonico: string | number): string {
+  if (valorCanonico === "" || valorCanonico == null) return "";
+  const n = typeof valorCanonico === "number" ? valorCanonico : lerValorBR(valorCanonico);
+  if (n == null || !Number.isFinite(n)) return "";
+  return formatarCentavosCampo(Math.round(n * 100));
+}
+
+/** Centavos -> valor canonico do estado ("4145.56"), que os parsers ja leem. */
+export function canonicoDosCentavos(centavos: number | null): string {
+  if (centavos == null) return "";
+  return (centavos / 100).toFixed(2);
 }
