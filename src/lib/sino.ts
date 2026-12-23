@@ -11,6 +11,10 @@ export type ContaAlerta = {
   diasAteVencer: number | null;
   entity?: { name: string } | null;
   tipo?: string | null;
+  /** Conta onde a fixa cai; CARTAO nunca alerta item solto (vai na fatura). */
+  conta?: { type?: string | null } | null;
+  /** Molde sem origem: onde a geracao cai (fallback da API). */
+  contaFallback?: { type?: string | null } | null;
   // Vigencia (quando a API manda): fixa futura/pre-D0, pausada ou
   // encerrada nunca alerta como vencida.
   ativa?: boolean;
@@ -46,6 +50,9 @@ export const JANELA_SINO_DIAS = 7;
 /** Conta entra no sino: nao paga E (vencida OU vence em 0..7 dias). */
 export function contaEhAlerta(b: ContaAlerta, mesAtualArg?: unknown): boolean {
   if (b.tipo === "receita") return false;
+  // Regra: fixa atrelada a cartao nao e' conta a pagar solta; todo
+  // lancamento de cartao entra na fatura, e o sino alerta a fatura.
+  if ((b.conta ?? b.contaFallback)?.type === "CARTAO") return false;
   if (b.pagoEsteMes) return false;
   if (b.ativa === false || b.estado === "pausada" || b.estado === "encerrada") return false;
   const agora = new Date();
@@ -81,6 +88,7 @@ export function faturasAlerta(
       restante: number;
       /** Restante sem legado importado futuro/pre-D0 (limpeza via restore). */
       restanteReal?: number;
+      status?: string;
       vencimento: string;
       mesFatura: string;
     }>;
@@ -95,6 +103,9 @@ export function faturasAlerta(
       // Legado importado nao alerta como vencida: vale o restante real.
       const restanteReal = f.restanteReal ?? f.restante;
       if (!(restanteReal > 0)) continue;
+      // Sino so fatura fechada/vencendo: aberta/futura ainda comprando
+      // nao alerta (sem status no payload, vale a janela de dias).
+      if (f.status && !["fechada", "vencida", "parcial"].includes(f.status)) continue;
       const dias = Math.round(
         (new Date(`${f.vencimento}T12:00:00Z`).getTime() - hoje) / 86_400_000,
       );

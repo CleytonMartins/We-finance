@@ -126,6 +126,20 @@ describe("legado importado futuro/pré-D0 nunca vira vencida", () => {
     expect(ehLegadoImportado({ ...base, data: "2027-02-05", parcelaTotal: 3 }, "2026-11")).toBe(false);
     expect(ehLegadoImportado({ data: "2026-10-05", fingerprint: null }, "2026-11")).toBe(false); // manual
     expect(ehLegadoImportado({ ...base, data: "2026-12-05" }, "2026-11")).toBe(false); // importado normal
+    // Item futuro da fatura ABERTA na importacao (fecha 18, vence 25;
+    // importado 22/12, item de 10/01 cai na aberta de janeiro): a
+    // conversao preserva de proposito, nao e' legado. O de 23/01 cai
+    // na fatura de fevereiro e continua legado.
+    const cartao = { diaFechamento: 18, diaVencimento: 25 };
+    expect(
+      ehLegadoImportado({ ...base, criadoEm: "2026-12-22", data: "2027-01-10", billId: "b1", ...cartao }, "2026-11")
+    ).toBe(false);
+    expect(
+      ehLegadoImportado({ ...base, criadoEm: "2026-12-22", data: "2026-12-23", billId: "b1", ...cartao }, "2026-11")
+    ).toBe(false);
+    expect(
+      ehLegadoImportado({ ...base, criadoEm: "2026-12-22", data: "2027-01-23", billId: "b1", ...cartao }, "2026-11")
+    ).toBe(true);
     // Ocorrência gerada antes do molde começar a gerar também é legado.
     expect(
       ehLegadoImportado(

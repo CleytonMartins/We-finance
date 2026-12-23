@@ -3261,6 +3261,19 @@ export async function gerarContasFixasDoMes(
              coalesce(e.consumir_limite, true)
       FROM elegiveis e
       WHERE e.conta_destino IS NOT NULL
+        -- Dedup por competencia, nao so pelo indice unico: ocorrencia
+        -- importada antecipada (Meli+ de dezembro datada 28/11, paga)
+        -- ja e' a ocorrencia do mes - gerar outra somava +9,90 nas
+        -- despesas e chamava a fixa paga de vencida no sino. O
+        -- fingerprint importado carrega a competencia no sufixo
+        -- (mc-lanc-...|2026-12) mesmo quando occurrence_month ainda
+        -- nao foi reconciliado na linha antiga.
+        AND NOT EXISTS (
+          SELECT 1 FROM transactions t
+          WHERE t.bill_id = e.id
+            AND (coalesce(t.occurrence_month, substr(t.date, 1, 7)) = ${month}
+                 OR t.fingerprint LIKE '%|' || ${month})
+        )
       ON CONFLICT DO NOTHING
       RETURNING account_id, amount_cents, type
     ),
@@ -3333,7 +3346,6 @@ export async function contasAPagarDoMes(
   const cartoesConfigurados = await sql`
     SELECT id FROM accounts
     WHERE household_id = ${householdId} AND type = 'CARTAO'
-      AND closing_day IS NOT NULL AND due_day IS NOT NULL
   `;
   const contasComFatura = new Set([
     ...faturasDoMes.map((f) => f.accountId as string),
@@ -4019,7 +4031,13 @@ export async function dashboardMonth(householdId: string, month: string, userId?
   // ele e' pedido aqui ou em A pagar, que gera por conta propria.
   // Mes passado nao gera nada: o que aconteceu ja esta no ledger.
   const mesHoje = mesDeHojeSP();
-  if (month >= mesHoje) await gerarContasFixasDoMes(householdId, month);
+  if (month >= mesHoje) {
+    await gerarContasFixasDoMes(householdId, month);
+    // Fixa de cartao do mes seguinte pode cair na fatura ABERTA atual
+    // (fecha em janeiro): sem gerar, a fatura aberta zera/subestima e
+    // o disponivel infla. Gera tambem o seguinte (idempotente).
+    if (month === mesHoje) await gerarContasFixasDoMes(householdId, addMonthKey(month, 1));
+  }
   // Uma onda paralela so, e so com o que a tela Inicio mostra.
   // Sairam daqui (Inicio espelho Meu Controle, sem grafico/tabela):
   // categorias, metas, bills, evolucao/projecao e compromissos
@@ -4298,7 +4316,12 @@ async function shapeBill(
   );
   const statusBase = billStatus(row.due_day, row.last_paid_at, hoje);
   const pagoEsteMes = statusBase.pagoEsteMes || (extras?.ocorrenciaPagaMes?.has(row.id) ?? false);
-  const statusMes = !vigente
+  // Fixa de cartao nao e' conta a pagar solta: entra na fatura, e quem
+  // vence e' a fatura (fechada/vencendo). Nunca vencida item a item,
+  // paga ou nao - senao o sino cobra Google Drive/Meli+ ja na fatura.
+  const contaEfetiva = conta ?? (!row.account_id ? extras?.fallback?.get(row.id) ?? null : null);
+  const ehCartao = contaEfetiva?.type === "CARTAO";
+  const statusMes = !vigente || ehCartao
     ? { pagoEsteMes, vencido: false, diasAteVencer: null, vencimentoISO: statusBase.vencimentoISO }
     : pagoEsteMes
       ? { ...statusBase, pagoEsteMes: true, vencido: false, diasAteVencer: null }
@@ -4350,12 +4373,16 @@ async function extrasBills(householdId: string, rows: Row[]) {
         JOIN bills b ON b.id = t.bill_id
         WHERE b.household_id = ${householdId}
         GROUP BY t.bill_id`,
-    // Ocorrencia do mes ja paga (inclusive importada): o sino nao pode
-    // chamar de vencida so porque last_paid_at veio vazio da importacao.
+    // Ocorrencia do mes ja paga (inclusive importada antecipada, com
+    // data no mes anterior): o sino nao pode chamar de vencida so
+    // porque last_paid_at veio vazio da importacao. Competencia vale
+    // occurrence_month ou o sufixo do fingerprint importado
+    // (mc-lanc-...|2026-12) quando a linha antiga ainda nao reconciliou.
     sql`SELECT DISTINCT t.bill_id FROM transactions t
         JOIN bills b ON b.id = t.bill_id
         WHERE b.household_id = ${householdId} AND t.paid_at IS NOT NULL
-          AND coalesce(t.occurrence_month, substr(t.date, 1, 7)) = ${mesAtual}`,
+          AND (coalesce(t.occurrence_month, substr(t.date, 1, 7)) = ${mesAtual}
+               OR t.fingerprint LIKE '%|' || ${mesAtual})`,
   ]);
   const contas = new Map(contasRows.map((c) => [c.id as string, c]));
   const categorias = new Map(categoriasRows.map((c) => [c.id as string, c]));
@@ -4798,6 +4825,7 @@ async function lancamentosDosCartoes(accountIds: string[], executor: typeof sql 
            t.installment_number, t.installment_total, t.estorno_of_id,
            t.fingerprint, t.created_at, t.bill_id, t.occurrence_month,
            t.installment_group_id, b.gerar_a_partir_de AS bill_gerar,
+           a.closing_day, a.due_day,
            h.inicio_controle AS d0,
            c.name AS categoria_nome, c.icon AS categoria_icone
     FROM transactions t
@@ -4841,6 +4869,8 @@ async function lancamentosDosCartoes(accountIds: string[], executor: typeof sql 
         occurrenceMonth: r.occurrence_month ?? null,
         gerarAPartirDe: r.bill_gerar ?? null,
         installmentGroupId: r.installment_group_id ?? null,
+        diaFechamento: r.closing_day ?? null,
+        diaVencimento: r.due_day ?? null,
       },
       r.d0 ?? null
     ),
@@ -5085,6 +5115,8 @@ export async function alertasDeFatura(householdId: string): Promise<Row[]> {
       // como vencida (quem limpa e' o restore ao reimportar).
       const restanteReal = f.restanteReal ?? f.restante;
       if (restanteReal <= 0) continue;
+      // Sino so fatura fechada/vencendo, nunca aberta/futura.
+      if (f.status && !["fechada", "vencida", "parcial"].includes(f.status)) continue;
       const dias = Math.round(
         (new Date(`${f.vencimento}T12:00:00Z`).getTime() - new Date(`${hoje}T12:00:00Z`).getTime()) / 86_400_000
       );

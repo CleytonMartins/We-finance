@@ -157,14 +157,20 @@ async function carregarEstado(
 
   const billIds = relevantes.get("contasAPagar")!;
   const fixasMesesExistentes = new Map<string, string>();
+  const fixasMesesGeradas = new Set<string>();
   if (billIds.length > 0) {
     const linhas = await tx`
-      SELECT t.id, t.bill_id, coalesce(t.occurrence_month, substr(t.date, 1, 7)) AS mes FROM transactions t
+      SELECT t.id, t.bill_id, t.fingerprint,
+             coalesce(t.occurrence_month, substr(t.date, 1, 7)) AS mes FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.household_id = ${householdId} AND t.bill_id = ANY(${billIds})
     `;
     for (const l of linhas) {
-      fixasMesesExistentes.set(`${l.bill_id}|${l.mes}`, l.id as string);
+      const chave = `${l.bill_id}|${l.mes}`;
+      fixasMesesExistentes.set(chave, l.id as string);
+      // Gerada/manual (sem fingerprint mc-*): a ocorrencia importada
+      // da mesma competencia vence essa duplicada no plano.
+      if (!String(l.fingerprint ?? "").startsWith("mc-")) fixasMesesGeradas.add(chave);
     }
   }
 
@@ -206,6 +212,7 @@ async function carregarEstado(
     })),
     fingerprintsExistentes,
     fixasMesesExistentes,
+    fixasMesesGeradas,
     orcamentosExistentes: orcamentos.map(
       (o) => `${o.entity_id}|${o.category_id}|${o.month}|${o.year}`
     ),
@@ -322,6 +329,42 @@ async function executarPlano(
   }
 }
 
+// Gerada duplicando ocorrencia importada da mesma competencia
+// (Meli+ de dezembro datada 28/11 e paga; a geracao criou 12/12 nao
+// paga: despesas +9,90 e fixa paga vencida no sino). Apaga a gerada
+// ANTES do plano/insercao/atualizacao da importada: depois, o update
+// de occurrence_month da importada colidia com o unique
+// (bill_id, competencia) da gerada e a transacao inteira caia em 409,
+// mantendo a duplicada. So linha nao-importada (fingerprint sem mc-*)
+// de fixa mc-* cuja competencia veio neste backup; manual de outra
+// fixa/competencia fica. Mesma transacao: se o restore falhar, volta.
+async function apagarGeradasDuplicadasMc(tx: Tx, householdId: string, backup: BackupValidado) {
+  const pares = backup.secoes.transacoes
+    .filter(
+      (t) =>
+        String(t.id).startsWith("mc-lanc-") &&
+        String(t.bill_id ?? "").startsWith("mc-fixa-") &&
+        typeof (t.occurrence_month ?? t.date) === "string"
+    )
+    .map((t) => ({
+      billId: idRemapeado(householdId, "contasAPagar", String(t.bill_id)),
+      mes: String(t.occurrence_month ?? t.date).slice(0, 7),
+      id: idRemapeado(householdId, "transacoes", String(t.id)),
+    }))
+    .filter((p) => /^\d{4}-\d{2}$/.test(p.mes));
+  if (pares.length === 0) return;
+  await tx`
+    DELETE FROM transactions t
+    USING accounts a,
+          unnest(${pares.map((p) => p.billId)}::text[],
+                 ${pares.map((p) => p.mes)}::text[]) AS v(bill_id, mes)
+    WHERE a.id = t.account_id AND a.household_id = ${householdId}
+      AND t.bill_id = v.bill_id
+      AND coalesce(t.occurrence_month, substr(t.date, 1, 7)) = v.mes
+      AND coalesce(t.fingerprint, '') NOT LIKE 'mc-%'
+      AND t.id <> ALL(${pares.map((p) => p.id)})`;
+}
+
 export async function restaurarBackup(
   householdId: string,
   userId: string,
@@ -338,6 +381,7 @@ export async function restaurarBackup(
         await tx`UPDATE households SET inicio_controle = ${backup.inicioControle}
                  WHERE id = ${householdId}`;
       }
+      await apagarGeradasDuplicadasMc(tx, householdId, backup);
       const estado = await carregarEstado(tx, householdId, userId, backup);
       const plano = planejarRestauracao(backup, estado, nowIso());
       await executarPlano(tx, householdId, plano);
@@ -507,6 +551,14 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
   // Futuros/pre-D0 da primeira importacao e ocorrencias geradas alem do
   // mes seguinte: so linha de fixa importada (bill_id) ou parcela
   // pre-D0; lancamento manual e parcela de cartao futura ficam.
+  // O corte futuro e' por COMPETENCIA alem do mes seguinte, nao
+  // "data > hoje": item da fatura aberta pode ter data futura (fixa de
+  // janeiro na fatura que fecha em janeiro) e a ocorrencia ja gerada
+  // dela era apagada aqui - fatura aberta zerada na reimportacao.
+  // Importado alem da fatura aberta continua saindo pela lista
+  // deterministica removerTransacoesMc, acima.
+  const [anoHoje, mesHoje] = hoje.slice(0, 7).split("-").map(Number);
+  const mesSeguinte = `${anoHoje + Math.floor(mesHoje / 12)}-${String((mesHoje % 12) + 1).padStart(2, "0")}`;
   await tx`
     DELETE FROM transactions t
     WHERE t.account_id = ANY(${contaIds})
@@ -514,7 +566,7 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
       AND (
         (t.bill_id = ANY(${fixaIds}) AND (
           (${d0}::text IS NOT NULL AND coalesce(t.occurrence_month, substr(t.date,1,7)) < ${d0})
-          OR t.date > ${hoje}
+          OR coalesce(t.occurrence_month, substr(t.date,1,7)) > ${mesSeguinte}
         ))
         OR (${d0}::text IS NOT NULL AND t.installment_group_id IS NOT NULL AND t.date < ${d0 + "-01"})
       )

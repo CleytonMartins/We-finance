@@ -92,6 +92,41 @@ describe("sino - so vencidos e proximos 7 dias reais", () => {
     });
   });
 
+  it("fixa de cartao nunca alerta item solto, paga ou nao; vai na fatura", () => {
+    const cartao = { type: "CARTAO" };
+    // Paga na fatura (Google Drive/Meli+) e nao paga ainda na aberta
+    // (Hermanos/Apple): nenhuma vira vencida/proxima no sino.
+    expect(contaEhAlerta(conta({ name: "Google Drive", conta: cartao, pagoEsteMes: true, vencido: true, diasAteVencer: -13 }))).toBe(false);
+    expect(contaEhAlerta(conta({ name: "Meli +", conta: cartao, vencido: true, diasAteVencer: -11 }))).toBe(false);
+    expect(contaEhAlerta(conta({ name: "Vivo", conta: cartao, diasAteVencer: 0 }))).toBe(false);
+    // Molde sem origem caindo em cartao pelo fallback idem.
+    expect(contaEhAlerta(conta({ conta: null, contaFallback: cartao, vencido: true }))).toBe(false);
+    // Conta nao-cartao vencida continua alertando.
+    expect(contaEhAlerta(conta({ conta: { type: "CORRENTE" }, vencido: true, diasAteVencer: -1 }))).toBe(true);
+    expect(
+      agruparSino([conta({ conta: cartao, vencido: true, diasAteVencer: -5 })], []),
+    ).toEqual([]);
+  });
+
+  it("fatura aberta/futura nao alerta; so fechada, parcial ou vencida", () => {
+    const cartoes = [
+      {
+        id: "a",
+        name: "Cartao A",
+        configurado: true,
+        faturas: [
+          { restante: 10, status: "aberta", vencimento: "2026-12-25", mesFatura: "2026-12" },
+          { restante: 20, status: "futura", vencimento: "2026-12-25", mesFatura: "2026-12" },
+          { restante: 30, status: "paga", vencimento: "2026-12-25", mesFatura: "2026-12" },
+          { restante: 40, status: "fechada", vencimento: "2026-12-25", mesFatura: "2026-12" },
+          { restante: 50, status: "parcial", vencimento: "2026-12-20", mesFatura: "2026-12" },
+          { restante: 60, status: "vencida", vencimento: "2026-12-19", mesFatura: "2026-12" },
+        ],
+      },
+    ];
+    expect(faturasAlerta(cartoes, "2026-12-23").map((f) => f.valor)).toEqual([60, 50, 40]);
+  });
+
   it("salario/receita nunca alerta como a pagar", () => {
     expect(contaEhAlerta(conta({ name: "Salário", tipo: "receita", amount: -4145.56, vencido: true }))).toBe(false);
     expect(agruparSino([conta({ tipo: "receita", vencido: true })], [])).toEqual([]);

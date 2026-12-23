@@ -375,6 +375,53 @@ describe("planejarRestauracao - dedup e conflitos", () => {
     expect(plano.secoes.orcamentos.jaExiste).toBe(1);
   });
 
+  it("ocorrencia importada antecipada vence a gerada duplicada do mes", () => {
+    // Meli+ de dezembro datada 28/11 e paga; a geracao ja criou a de
+    // 12/12 nao paga (despesas +9,90, fixa paga vencida no sino). A
+    // importada entra e a gerada sai na mesma transacao do restore -
+    // ignorar a importada mantinha a duplicada.
+    const bruto = backupBruto() as any;
+    bruto.contasAPagar[0].id = "mc-fixa-meli";
+    bruto.transacoes[0] = {
+      ...bruto.transacoes[0],
+      id: "mc-lanc-gmeli|2026-12",
+      description: "Meli +",
+      amount_cents: "990",
+      date: "2026-11-28",
+      due_date: null,
+      paid_at: "2026-12-16",
+      source: "recurring",
+      fingerprint: "mc-lanc-gmeli|2026-12",
+      bill_id: "mc-fixa-meli",
+      occurrence_month: "2026-12",
+    };
+    const backup = validarBackup(bruto);
+    const chave = `${idRemapeado(CASA_ATUAL, "contasAPagar", "mc-fixa-meli")}|2026-12`;
+    const plano = planejarRestauracao(
+      backup,
+      estadoBase({
+        fixasMesesExistentes: new Map([[chave, "gerada-duplicada"]]),
+        fixasMesesGeradas: new Set([chave]),
+      }),
+      AGORA
+    );
+    expect(plano.secoes.transacoes.motivos["fixa-ja-gerada-no-mes"]).toBeUndefined();
+    const meli = linhaDoPlano(plano, "transacoes", "mc-lanc-gmeli|2026-12")!;
+    expect(meli).toMatchObject({
+      amount_cents: "990",
+      date: "2026-11-28",
+      paid_at: "2026-12-16",
+      occurrence_month: "2026-12",
+    });
+    // Sem a marca de gerada (existente tambem importada), nao duplica.
+    const plano2 = planejarRestauracao(
+      backup,
+      estadoBase({ fixasMesesExistentes: new Map([[chave, "importada-existente"]]) }),
+      AGORA
+    );
+    expect(plano2.secoes.transacoes.motivos["fixa-ja-gerada-no-mes"]).toBe(1);
+  });
+
   it("linha com pai ausente e ignorada sem derrubar o resto", () => {
     const bruto = backupBruto() as any;
     bruto.transacoes[0].account_id = "conta-que-nao-veio";

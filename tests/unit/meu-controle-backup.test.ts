@@ -77,6 +77,12 @@ describe("paridade calculos importacao real", () => {
         { id: "nov", data: "2026-11-15", tipo: "D", cat: "Moradia", desc: "IPTU (10/10)", valor: 156, conta: "c1", pago: true, rec: "r1" },
         { id: "sal", data: "2026-12-30", tipo: "R", cat: "Salário", desc: "Salário - D30", valor: 4145.56, conta: "c1", pago: false, rec: "r2" },
         { id: "fixaFut", data: "2027-01-23", tipo: "D", cat: "Assinaturas", desc: "Vivo", valor: 30, conta: "c2", pago: false, rec: "r3", consumirLimite: false },
+        // Fatura aberta em 22/12 (fecha 18/01, vence 25/01): fixa de
+        // 23/12 e de 10/01 e compra manual de 28/12 tem data futura,
+        // mas sao itens dela - preservar, senao a fatura aberta zera.
+        { id: "fixaAberta", data: "2026-12-23", tipo: "D", cat: "Assinaturas", desc: "Vivo", valor: 30, conta: "c2", pago: false, rec: "r3", consumirLimite: false },
+        { id: "fixaAbertaJan", data: "2027-01-10", tipo: "D", cat: "Assinaturas", desc: "Cloud", valor: 24.99, conta: "c2", pago: false, rec: "r5", consumirLimite: false },
+        { id: "manualAberta", data: "2026-12-28", tipo: "D", cat: "Lazer", desc: "Ingresso", valor: 80, conta: "c2", pago: false },
         { id: "parcFut", data: "2027-01-12", tipo: "D", cat: "Lazer", desc: "PS5 (3/12)", valor: 141.62, conta: "c2", pago: false, grp: "g1" },
         { id: "cursoAgo", data: "2026-08-05", tipo: "D", cat: "Educação", desc: "Curso (1/12)", valor: 389, conta: "c2", pago: true, rec: "r4" },
       ],
@@ -85,6 +91,7 @@ describe("paridade calculos importacao real", () => {
         { id: "r2", tipo: "R", desc: "Salário - D30", cat: "Salário", valor: 4145.56, dia: 30, conta: "c1", inicio: "2026-11", parcelas: 0 },
         { id: "r3", tipo: "D", desc: "Vivo", cat: "Assinaturas", valor: 30, dia: 23, conta: "c2", inicio: "2026-11", parcelas: 0, consumirLimite: false },
         { id: "r4", tipo: "D", desc: "Curso", cat: "Educação", valor: 389, dia: 5, conta: "c2", inicio: "2026-08", parcelas: 12 },
+        { id: "r5", tipo: "D", desc: "Cloud", cat: "Assinaturas", valor: 24.99, dia: 10, conta: "c2", inicio: "2026-12", parcelas: 0, consumirLimite: false },
       ],
       metas: [], pag: [], orc: {},
     },
@@ -98,6 +105,11 @@ describe("paridade calculos importacao real", () => {
     expect(ids).not.toContain("mc-lanc-cursoAgo"); // antes da trava
     expect(ids).toContain("mc-lanc-nov");
     expect(ids).toContain("mc-lanc-parcFut");
+    // Fatura aberta preservada mesmo com data futura; a de 23/01 cai
+    // na fatura de fevereiro (futura) e continua fora.
+    expect(ids).toContain("mc-lanc-fixaAberta");
+    expect(ids).toContain("mc-lanc-fixaAbertaJan");
+    expect(ids).toContain("mc-lanc-manualAberta");
     const iptu = c.contasAPagar.find((x: any) => x.name === "IPTU");
     expect(iptu).toMatchObject({ fim: "2026-11", gerar_a_partir_de: "2026-11" });
     const vivo = c.contasAPagar.find((x: any) => x.name === "Vivo");
@@ -109,6 +121,9 @@ describe("paridade calculos importacao real", () => {
     expect(c.removerTransacoesMc).toContain("mc-lanc-fixaFut");
     expect(c.removerTransacoesMc).not.toContain("mc-lanc-nov");
     expect(c.removerTransacoesMc).not.toContain("mc-lanc-parcFut");
+    expect(c.removerTransacoesMc).not.toContain("mc-lanc-fixaAberta");
+    expect(c.removerTransacoesMc).not.toContain("mc-lanc-fixaAbertaJan");
+    expect(c.removerTransacoesMc).not.toContain("mc-lanc-manualAberta");
     expect(validarBackup(b2).removerTransacoesMc).toContain("mc-lanc-sal");
   });
 });
@@ -137,5 +152,37 @@ describe("@regression restore backup 2026-12-23", () => {
     expect(casts.length).toBeGreaterThan(0);
     expect(codigo).not.toMatch(/\$\{lote\.map\([^}]*\)\}::boolean\[\]/);
     expect([...codigo.matchAll(/tx\.array\(lote\.map/g)]).toHaveLength(casts.length);
+  });
+
+  it("reconciliacao nao apaga ocorrencia da fatura aberta (data futura)", () => {
+    // O DELETE de futuros cortava por t.date > hoje e apagava a
+    // ocorrencia ja gerada da fatura aberta (fixa de janeiro), zerando
+    // a fatura na reimportacao. O corte e' competencia alem do mes
+    // seguinte; importado alem da aberta sai por removerTransacoesMc.
+    const fonte = readFileSync(join(process.cwd(), "src", "lib", "backupRestoreDb.ts"), "utf8");
+    expect(fonte).toContain("coalesce(t.occurrence_month, substr(t.date,1,7)) > ${mesSeguinte}");
+    expect(fonte).not.toContain("OR t.date > ${hoje}");
+  });
+
+  it("gerada duplicada sai antes do plano e geracao respeita competencia", () => {
+    // Meli+ dez/28-11 paga + gerada 12/12 nao paga = despesas +9,90 e
+    // sino vencida. A limpeza da gerada tem que rodar antes de
+    // carregarEstado/planejar/inserir (depois, o update de
+    // occurrence_month colidia com o unique e o restore caia em 409),
+    // e a geracao nao pode criar ocorrencia cuja competencia ja
+    // existe importada antecipada.
+    const db = readFileSync(join(process.cwd(), "src", "lib", "backupRestoreDb.ts"), "utf8");
+    const restaurar = db.slice(db.indexOf("export async function restaurarBackup"));
+    expect(restaurar.indexOf("apagarGeradasDuplicadasMc(tx")).toBeGreaterThan(-1);
+    expect(restaurar.indexOf("apagarGeradasDuplicadasMc(tx")).toBeLessThan(
+      restaurar.indexOf("carregarEstado(tx")
+    );
+    const repo = readFileSync(join(process.cwd(), "src", "lib", "repo.ts"), "utf8");
+    const gerar = repo.slice(
+      repo.indexOf("export async function gerarContasFixasDoMes"),
+      repo.indexOf("export type FiltroContas")
+    );
+    expect(gerar).toContain("NOT EXISTS");
+    expect(gerar).toContain("t.fingerprint LIKE '%|' || ${month}");
   });
 });
