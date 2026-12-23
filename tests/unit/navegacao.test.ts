@@ -31,6 +31,7 @@ describe("navegacao - abas do celular", () => {
     expect(hrefs).toContain("/casa-e-pessoas");
     expect(hrefs).toContain("/minha-casa");
     expect(hrefs).toContain("/a-pagar");
+    expect(hrefs).toContain("/recorrencias");
   });
 
   it("sidebar tem todas as telas do Mais mais as abas, sem duplicar", () => {
@@ -64,6 +65,13 @@ describe("navegacao - busca do Mais", () => {
     const achados = filtrarGruposNav(GRUPOS_MAIS, "pix", pt);
     expect(achados.flatMap((g) => g.itens.map((i) => i.href))).toContain("/minha-casa");
     expect(filtrarGruposNav(GRUPOS_MAIS, "xyzzy", pt)).toEqual([]);
+  });
+
+  it("acha recorrencias por sinonimo (fixa, salario, assinatura)", () => {
+    for (const termo of ["recorrencia", "fixa", "salario", "assinatura"]) {
+      const achados = filtrarGruposNav(GRUPOS_MAIS, termo, pt);
+      expect(achados.flatMap((g) => g.itens.map((i) => i.href))).toContain("/recorrencias");
+    }
   });
 
   it("busca vazia devolve todos os grupos", () => {

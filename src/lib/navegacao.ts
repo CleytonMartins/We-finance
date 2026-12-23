@@ -16,6 +16,7 @@ export type NomeIconeNav =
   | "contas"
   | "mais"
   | "aPagar"
+  | "recorrencias"
   | "dividir"
   | "limites"
   | "metas"
@@ -31,6 +32,8 @@ export type ItemNav = {
   label: ChaveI18n;
   desc: ChaveI18n;
   icone: NomeIconeNav;
+  /** Sinônimos para a busca do Mais (não aparecem na tela). */
+  busca?: string;
 };
 
 export type GrupoNav = { titulo: ChaveI18n; itens: ItemNav[] };
@@ -66,6 +69,13 @@ const A_PAGAR: ItemNav = {
   desc: "nav.aPagarDesc",
   icone: "aPagar",
 };
+const RECORRENCIAS: ItemNav = {
+  href: "/recorrencias",
+  label: "nav.recorrencias",
+  desc: "nav.recorrenciasDesc",
+  icone: "recorrencias",
+  busca: "recorrencia recorrencias fixa fixas salario assinatura aluguel mensalidade repetir repete todo mes recurring fixed salary subscription",
+};
 const DIVIDIR: ItemNav = {
   href: "/dividir",
   label: "nav.dividirGastos",
@@ -91,7 +101,7 @@ export const ROTAS_PREFETCH_IDLE: string[] = [
 
 /** "Mais" do celular: agrupado, sem repetir o que ja esta nas abas. */
 export const GRUPOS_MAIS: GrupoNav[] = [
-  { titulo: "nav.grupoDiaADia", itens: [A_PAGAR, DIVIDIR] },
+  { titulo: "nav.grupoDiaADia", itens: [A_PAGAR, RECORRENCIAS, DIVIDIR] },
   {
     titulo: "nav.grupoPlanejamento",
     itens: [
@@ -151,7 +161,7 @@ export const GRUPOS_MAIS: GrupoNav[] = [
 export const GRUPOS_SIDEBAR: GrupoNav[] = [
   {
     titulo: "nav.grupoDiaADia",
-    itens: [ITEM_INICIO, ITEM_EXTRATO, ITEM_CONTAS, A_PAGAR, DIVIDIR],
+    itens: [ITEM_INICIO, ITEM_EXTRATO, ITEM_CONTAS, A_PAGAR, RECORRENCIAS, DIVIDIR],
   },
   ...GRUPOS_MAIS.slice(1),
 ];
@@ -178,7 +188,7 @@ export function filtrarGruposNav(
     .map((grupo) => ({
       ...grupo,
       itens: grupo.itens.filter((item) =>
-        normalizarBusca(`${texto(item.label)} ${texto(item.desc)}`).includes(busca),
+        normalizarBusca(`${texto(item.label)} ${texto(item.desc)} ${item.busca ?? ""}`).includes(busca),
       ),
     }))
     .filter((grupo) => grupo.itens.length > 0);

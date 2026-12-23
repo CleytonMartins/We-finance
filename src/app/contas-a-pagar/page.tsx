@@ -11,6 +11,8 @@
 // Status gravado a mao vira mentira no dia seguinte.
 
 import { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import CampoMoeda from "@/components/CampoMoeda";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
@@ -97,6 +99,8 @@ function tituloMes(chave: string) {
 }
 
 function ContasAPagar() {
+  const pathname = usePathname();
+  const focoRecorrencias = pathname === "/recorrencias";
   const [mes, setMes] = useState(mesDeHojeSP);
   const [dados, setDados] = useState<Dados | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -253,12 +257,23 @@ function ContasAPagar() {
     <div>
       <NavBar />
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-        <div>
-          <h1 className="font-serif text-3xl text-ink">A pagar</h1>
-          <p className="mt-1 text-sm text-sage">
-            Tudo que sai neste mês: contas fixas, parcelas, empréstimos e gastos avulsos.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="font-serif text-3xl text-ink">{focoRecorrencias ? "Recorrências / fixas" : "A pagar"}</h1>
+            <p className="mt-1 text-sm text-sage">
+              {focoRecorrencias
+                ? "Os cadastros que se repetem todo mês: salário, aluguel, assinaturas e outras despesas e receitas fixas."
+                : "Tudo que sai neste mês: recorrências/fixas, parcelas, empréstimos e gastos avulsos."}
+            </p>
+          </div>
+          {!focoRecorrencias && (
+            <Link href="/recorrencias" className="btn-primary shrink-0 text-sm">
+              🔁 Recorrências / fixas cadastradas
+            </Link>
+          )}
         </div>
+
+        {focoRecorrencias && <Recorrencias aoMudar={() => carregar(mes)} abrirInicial />}
 
         <ErroBanner mensagem={erro} />
 
@@ -802,7 +817,7 @@ function ContasAPagar() {
 // As RECORRENCIAS sao o molde: cada uma vira um lancamento por mes na lista de
 // cima. Editar aqui muda os meses que ainda nao foram gerados; o que ja virou
 // lancamento se edita na propria lista.
-function Recorrencias({ aoMudar }: { aoMudar: () => void }) {
+function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; abrirInicial?: boolean }) {
   type ContaRef = { id: string; name: string; type: string };
   type Bill = {
     id: string;
@@ -833,7 +848,7 @@ function Recorrencias({ aoMudar }: { aoMudar: () => void }) {
   const [entidades, setEntidades] = useState<Entity[]>([]);
   const [contas, setContas] = useState<Conta[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
-  const [aberto, setAberto] = useState(false);
+  const [aberto, setAberto] = useState(abrirInicial);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   const formVazio = {
@@ -870,9 +885,11 @@ function Recorrencias({ aoMudar }: { aoMudar: () => void }) {
     }
   }, []);
 
+  // Carrega sempre: o cabecalho mostra quantas recorrencias existem mesmo
+  // com a secao recolhida, para a pessoa saber que o cadastro esta aqui.
   useEffect(() => {
-    if (aberto) carregar();
-  }, [aberto, carregar]);
+    carregar();
+  }, [carregar]);
 
   // Formulario novo ja abre na divisao Casa (Fatia 6), com a primeira
   // conta dela pre-selecionada - visivel e trocavel, nunca trava.
@@ -1037,9 +1054,23 @@ function Recorrencias({ aoMudar }: { aoMudar: () => void }) {
   );
 
   return (
-    <section className="space-y-3">
-      <button onClick={() => setAberto((v) => !v)} aria-expanded={aberto} className="eyebrow flex items-center gap-1.5">
-        Contas fixas e receitas que se repetem {aberto ? "▲" : "▼"}
+    <section id="recorrencias" className="scroll-mt-24 space-y-3">
+      <button
+        onClick={() => setAberto((v) => !v)}
+        aria-expanded={aberto}
+        className="card flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-pine/[0.03]"
+      >
+        <span>
+          <span className="block font-serif text-xl text-ink">
+            🔁 Recorrências / fixas cadastradas{bills.length > 0 ? ` (${bills.length})` : ""}
+          </span>
+          <span className="mt-0.5 block text-sm text-sage">
+            Despesas e receitas que se repetem todo mês — salário, aluguel, assinaturas. Toque para {aberto ? "ocultar" : "ver, editar ou cadastrar"}.
+          </span>
+        </span>
+        <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pine/8 text-lg font-semibold text-pine">
+          {aberto ? "−" : "+"}
+        </span>
       </button>
 
       {aberto && (
