@@ -11,6 +11,7 @@ import Modal from "@/components/Modal";
 import { avisarApagado } from "@/components/AvisoDesfazer";
 import { avisarSemAcao } from "@/components/AvisoSemAcao";
 import { FolhaItem } from "@/components/DetalheLancamento";
+import { apagarLancamento } from "@/lib/apagarLancamento";
 import { formatDateBR, nomesMeses } from "@/lib/formato";
 import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
 import { idiomaAtual, moedaAtual } from "@/lib/dinheiro";
@@ -24,6 +25,7 @@ import {
 
 type Item = {
   id: string;
+  transactionId: string;
   pessoa: string;
   descricao: string;
   data: string;
@@ -160,6 +162,54 @@ function DividirConteudo() {
       avisarApagado(r.exclusaoId);
       await load();
       setErro("");
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  const [excluindoLancamento, setExcluindoLancamento] = useState<Item | null>(null);
+  const [excluindoAcerto, setExcluindoAcerto] = useState<Item | null>(null);
+  const [desfazerAcerto, setDesfazerAcerto] = useState<Item | null>(null);
+
+  // Excluir o lançamento dividido inteiro: sai do extrato/fatura e do
+  // acerto de todas as pessoas; Desfazer pelo retrato da API.
+  async function confirmarExcluirLancamento() {
+    const item = excluindoLancamento;
+    if (!item) return;
+    setOcupado(item.id);
+    try {
+      const exclusaoId = await apagarLancamento({
+        id: item.transactionId,
+        description: item.descricao,
+        amount: item.direcao === "a_receber" ? -item.total : item.total,
+        date: item.data,
+        type: item.direcao === "a_receber" ? "expense" : "income",
+        installmentNumber: item.parcela ?? null,
+        installmentTotal: item.parcelaTotal ?? null,
+      });
+      setExcluindoLancamento(null);
+      if (exclusaoId !== null) avisarApagado(exclusaoId);
+      await load();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  // Excluir o acerto/pagamento: volta a pendente e recalcula o saldo;
+  // Desfazer marca acertado de novo.
+  async function confirmarExcluirAcerto() {
+    const item = excluindoAcerto;
+    if (!item) return;
+    setOcupado(item.id);
+    try {
+      await postJson("/api/dividir", { ids: [item.id], month: mes, acertado: false });
+      setExcluindoAcerto(null);
+      setDesfazerAcerto(item);
+      await load();
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {
@@ -439,6 +489,22 @@ function DividirConteudo() {
                             >
                               Tirar da divisão
                             </button>
+                            {item.status === "acertado" && (
+                              <button
+                                onClick={() => setExcluindoAcerto(item)}
+                                disabled={ocupado === item.id}
+                                className="btn-ghost text-xs text-clay disabled:opacity-60"
+                              >
+                                Excluir acerto
+                              </button>
+                            )}
+                            <button
+                              onClick={() => setExcluindoLancamento(item)}
+                              disabled={ocupado === item.id}
+                              className="btn-ghost text-xs text-clay disabled:opacity-60"
+                            >
+                              Excluir lançamento
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -608,6 +674,24 @@ function DividirConteudo() {
                 >
                   Tirar da divisão
                 </button>
+                {detalheItem.status === "acertado" && (
+                  <button
+                    type="button"
+                    className="btn-ghost text-clay disabled:opacity-60"
+                    disabled={ocupado === detalheItem.id}
+                    onClick={() => { setExcluindoAcerto(detalheItem); setDetalheItem(null); }}
+                  >
+                    Excluir acerto/pagamento
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-ghost text-clay disabled:opacity-60"
+                  disabled={ocupado === detalheItem.id}
+                  onClick={() => { setExcluindoLancamento(detalheItem); setDetalheItem(null); }}
+                >
+                  Excluir lançamento
+                </button>
               </>
             }
           />
@@ -639,6 +723,57 @@ function DividirConteudo() {
             </button>
           </div>
         </Modal>
+
+        <Modal
+          aberto={excluindoLancamento !== null}
+          titulo={`Excluir o lançamento "${excluindoLancamento?.descricao ?? ""}"?`}
+          aoFechar={() => !ocupado && setExcluindoLancamento(null)}
+        >
+          <p className="text-sm text-ink/80">
+            Apaga o gasto inteiro: sai do extrato, da fatura e do acerto de todas as
+            pessoas, e os saldos recalculam. Dá para desfazer logo em seguida.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <button onClick={() => setExcluindoLancamento(null)} disabled={ocupado !== null} className="btn-ghost text-sm disabled:opacity-60">Não excluir</button>
+            <button onClick={confirmarExcluirLancamento} disabled={ocupado !== null} className="btn-primary text-sm disabled:opacity-60">
+              {ocupado ? "Excluindo..." : "Excluir lançamento"}
+            </button>
+          </div>
+        </Modal>
+
+        <Modal
+          aberto={excluindoAcerto !== null}
+          titulo={`Excluir o acerto com ${excluindoAcerto?.pessoa ?? ""}?`}
+          aoFechar={() => !ocupado && setExcluindoAcerto(null)}
+        >
+          <p className="text-sm text-ink/80">
+            O pagamento/acerto de "{excluindoAcerto?.descricao}" é desfeito: a parte volta
+            a ficar pendente e o saldo do mês recalcula. Dá para desfazer logo em seguida.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <button onClick={() => setExcluindoAcerto(null)} disabled={ocupado !== null} className="btn-ghost text-sm disabled:opacity-60">Não excluir</button>
+            <button onClick={confirmarExcluirAcerto} disabled={ocupado !== null} className="btn-primary text-sm disabled:opacity-60">
+              {ocupado ? "Excluindo..." : "Excluir acerto"}
+            </button>
+          </div>
+        </Modal>
+
+        {desfazerAcerto && (
+          <div role="status" className="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-xl bg-ink px-4 py-3 text-sm text-white shadow-xl">
+            <span>Acerto excluído; voltou a pendente.</span>
+            <button
+              className="font-medium text-honey underline underline-offset-2"
+              onClick={async () => {
+                const item = desfazerAcerto;
+                setDesfazerAcerto(null);
+                await marcar({ ids: [item.id] }, true);
+              }}
+            >
+              Desfazer
+            </button>
+            <button onClick={() => setDesfazerAcerto(null)} aria-label="Fechar aviso" className="text-white/70 hover:text-white">×</button>
+          </div>
+        )}
       </main>
     </div>
   );
