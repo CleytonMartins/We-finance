@@ -13,6 +13,7 @@ import CampoMoeda from "@/components/CampoMoeda";
 import ErroBanner from "@/components/ErroBanner";
 import TransferirForm, { type TransferenciaEditavel } from "@/components/TransferirForm";
 import OpcoesContasAgrupadas from "@/components/OpcoesContas";
+import NovaCategoriaRapida from "@/components/NovaCategoriaRapida";
 import { getJson, postJson, mensagemDeErro } from "@/lib/http";
 import { lerValorBR } from "@/lib/rules";
 import { ehPagamentoDeFatura, type LancamentoDetalheDados } from "@/lib/detalheLancamento";
@@ -219,6 +220,15 @@ export default function EditarLancamentoFolha({
                 </option>
               ))}
             </select>
+            <span className="mt-1.5 flex">
+              <NovaCategoriaRapida
+                isIncome={receita}
+                aoCriar={(c) => {
+                  setCategorias((cs) => (cs.some((x) => x.id === c.id) ? cs : [...cs, c]));
+                  setForm((f) => ({ ...f, categoryId: c.id }));
+                }}
+              />
+            </span>
           </label>
           {l.installmentTotal != null && l.installmentTotal > 1 && (
             <p className="text-xs text-sage lg:col-span-2">
