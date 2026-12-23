@@ -104,6 +104,7 @@ import {
   clampMesD0,
   valorComSinalDoTipo,
 } from "./inicioControle";
+import { contadorRecorrencia } from "./contadorRecorrencia";
 import {
   detectarParesNoArquivo,
   normalizarNome,
@@ -4323,14 +4324,6 @@ export async function deleteGoalContribution(
 
 // ---------- Bills (contas a pagar / lembretes) ----------
 
-// Meses entre dois 'YYYY-MM' inclusive; null quando falta um dos lados.
-function mesesEntre(inicio: string | null, fim: string | null): number | null {
-  if (!inicio || !fim) return null;
-  const [ai, mi] = inicio.split("-").map(Number);
-  const [af, mf] = fim.split("-").map(Number);
-  return (af - ai) * 12 + (mf - mi) + 1;
-}
-
 async function shapeBill(
   row: Row,
   hoje = new Date(),
@@ -4339,6 +4332,7 @@ async function shapeBill(
     contas?: Map<string, Row>;
     categorias?: Map<string, Row>;
     geradas?: Map<string, number>;
+    pagasRegistradas?: Map<string, number>;
     fallback?: Map<string, Row>;
     /** Bills cuja ocorrencia do mes atual ja esta paga (importada ou nao). */
     ocorrenciaPagaMes?: Set<string>;
@@ -4347,7 +4341,6 @@ async function shapeBill(
   const conta = row.account_id ? extras?.contas?.get(row.account_id) ?? null : null;
   const categoria = row.category_id ? extras?.categorias?.get(row.category_id) ?? null : null;
   const geradas = extras?.geradas?.get(row.id) ?? 0;
-  const parcelasTotal = mesesEntre(row.inicio ?? null, row.fim ?? null);
   const mesAtual = dataDeHojeSP(hoje).slice(0, 7);
   const estado = !row.ativa
     ? "pausada"
@@ -4368,6 +4361,17 @@ async function shapeBill(
   );
   const statusBase = billStatus(row.due_day, row.last_paid_at, hoje);
   const pagoEsteMes = statusBase.pagoEsteMes || (extras?.ocorrenciaPagaMes?.has(row.id) ?? false);
+  // Contador de parcelas: meses decorridos desde o inicio (+ ja pagas
+  // antes do cadastro), nao so as ocorrencias geradas aqui - quem
+  // importou/cadastrou no meio do contrato ja pagou as anteriores.
+  const contador = contadorRecorrencia({
+    inicio: row.inicio ?? null,
+    fim: row.fim ?? null,
+    mesAtual,
+    pagoEsteMes,
+    parcelasPagasAntes: row.parcelas_pagas_antes ?? 0,
+    ocorrenciasPagas: extras?.pagasRegistradas?.get(row.id) ?? 0,
+  });
   // Fixa de cartao nao e' conta a pagar solta: entra na fatura, e quem
   // vence e' a fatura (fechada/vencendo). Nunca vencida item a item,
   // paga ou nao - senao o sino cobra Google Drive/Meli+ ja na fatura.
@@ -4405,8 +4409,10 @@ async function shapeBill(
     estado,
     gerarAPartirDe: row.gerar_a_partir_de ?? null,
     parcelasGeradas: geradas,
-    parcelasTotal,
-    parcelasFaltam: parcelasTotal === null ? null : Math.max(0, parcelasTotal - geradas),
+    parcelasPagas: contador.pagas,
+    parcelasPagasAntes: Number(row.parcelas_pagas_antes ?? 0),
+    parcelasTotal: contador.total,
+    parcelasFaltam: contador.faltam,
     lastPaidAt: row.last_paid_at,
     ...statusMes,
     entity: mapa ? daMapa(mapa, row.entity_id) : await entidadeResumo(row.entity_id),
@@ -4415,7 +4421,7 @@ async function shapeBill(
 
 async function extrasBills(householdId: string, rows: Row[]) {
   const mesAtual = mesDeHojeSP();
-  const [contasRows, categoriasRows, geradasRows, pagasRows] = await Promise.all([
+  const [contasRows, categoriasRows, geradasRows, pagasRows, pagasRegistradasRows] = await Promise.all([
     sql`SELECT id, name, type, entity_id, created_at FROM accounts
         WHERE household_id = ${householdId} AND archived = false ORDER BY created_at ASC`,
     sql`SELECT id, name, icon FROM categories WHERE household_id = ${householdId} OR household_id IS NULL`,
@@ -4435,6 +4441,14 @@ async function extrasBills(householdId: string, rows: Row[]) {
         WHERE b.household_id = ${householdId} AND t.paid_at IS NOT NULL
           AND (coalesce(t.occurrence_month, substr(t.date, 1, 7)) = ${mesAtual}
                OR t.fingerprint LIKE '%|' || ${mesAtual})`,
+    // Ocorrencias pagas registradas (meses distintos), para o contador
+    // de parcelas nao ficar atras de um pre-pagamento.
+    sql`SELECT t.bill_id,
+               count(DISTINCT coalesce(t.occurrence_month, substr(t.date, 1, 7)))::int AS n
+        FROM transactions t
+        JOIN bills b ON b.id = t.bill_id
+        WHERE b.household_id = ${householdId} AND t.paid_at IS NOT NULL
+        GROUP BY t.bill_id`,
   ]);
   const contas = new Map(contasRows.map((c) => [c.id as string, c]));
   const categorias = new Map(categoriasRows.map((c) => [c.id as string, c]));
@@ -4449,7 +4463,8 @@ async function extrasBills(householdId: string, rows: Row[]) {
     const alvo = daDivisao ?? contasRows[0];
     if (alvo) fallback.set(r.id, alvo);
   }
-  return { contas, categorias, geradas, fallback, ocorrenciaPagaMes };
+  const pagasRegistradas = new Map(pagasRegistradasRows.map((g) => [g.bill_id as string, Number(g.n)]));
+  return { contas, categorias, geradas, pagasRegistradas, fallback, ocorrenciaPagaMes };
 }
 
 export async function listBills(householdId: string): Promise<Row[]> {
@@ -4489,6 +4504,14 @@ async function validarOrigemFixa(
   }
 }
 
+function validarParcelasPagasAntes(valor: unknown): number {
+  const n = valor === undefined || valor === null ? 0 : Number(valor);
+  if (!Number.isInteger(n) || n < 0 || n > 600) {
+    throw new ApiError("Informe quantas parcelas já foram pagas antes do início (0 a 600).", 400, "VALIDACAO");
+  }
+  return n;
+}
+
 export async function createBill(householdId: string, b: {
   entityId: string;
   name: string;
@@ -4501,6 +4524,7 @@ export async function createBill(householdId: string, b: {
   inicio?: string | null;
   fim?: string | null;
   ativa?: boolean;
+  parcelasPagasAntes?: number;
 }): Promise<Row> {
   await assertEntityInHousehold(householdId, b.entityId);
   const tipo = b.tipo ?? "despesa";
@@ -4509,12 +4533,13 @@ export async function createBill(householdId: string, b: {
   if (b.inicio && b.fim && b.fim < b.inicio) {
     throw new ApiError("O mês de fim é anterior ao de início.", 400, "VALIDACAO");
   }
+  const parcelasPagasAntes = validarParcelasPagasAntes(b.parcelasPagasAntes);
   const id = newId();
   const inicio = b.inicio ?? mesDeHojeSP();
   // Gera a partir do D0 se o inicio e' anterior a trava.
   const gerarAPartirDe = clampMesD0(inicio, await inicioControleDaCasa(householdId));
-  await sql`INSERT INTO bills (id, household_id, entity_id, name, amount, due_day, recurring, tipo, account_id, category_id, inicio, fim, ativa, gerar_a_partir_de, created_at)
-    VALUES (${id}, ${householdId}, ${b.entityId}, ${b.name}, ${toCents(Math.abs(b.amount))}, ${b.dueDay}, ${b.recurring !== false}, ${tipo}, ${b.accountId ?? null}, ${b.categoryId ?? null}, ${inicio}, ${b.fim ?? null}, ${b.ativa !== false}, ${gerarAPartirDe}, ${nowIso()})`;
+  await sql`INSERT INTO bills (id, household_id, entity_id, name, amount, due_day, recurring, tipo, account_id, category_id, inicio, fim, ativa, gerar_a_partir_de, parcelas_pagas_antes, created_at)
+    VALUES (${id}, ${householdId}, ${b.entityId}, ${b.name}, ${toCents(Math.abs(b.amount))}, ${b.dueDay}, ${b.recurring !== false}, ${tipo}, ${b.accountId ?? null}, ${b.categoryId ?? null}, ${inicio}, ${b.fim ?? null}, ${b.ativa !== false}, ${gerarAPartirDe}, ${parcelasPagasAntes}, ${nowIso()})`;
   const [row] = await sql`SELECT * FROM bills WHERE id = ${id}`;
   const extras = await extrasBills(householdId, [row]);
   return shapeBill(row, new Date(), undefined, extras);
@@ -4559,7 +4584,11 @@ export async function updateBill(householdId: string, id: string, patch: Row): P
         ? cur.last_paid_at
         : patch.lastPaidAt,
   };
-  await sql`UPDATE bills SET name = ${next.name}, amount = ${next.amount}, due_day = ${next.dueDay}, recurring = ${next.recurring}, tipo = ${tipo}, account_id = ${accountId ?? null}, category_id = ${next.categoryId ?? null}, inicio = ${inicio ?? null}, fim = ${fim ?? null}, ativa = ${ativa}, gerar_a_partir_de = ${gerarAPartirDe ?? null}, last_paid_at = ${next.lastPaidAt} WHERE id = ${id}`;
+  const parcelasPagasAntes =
+    patch.parcelasPagasAntes === undefined
+      ? Number(cur.parcelas_pagas_antes ?? 0)
+      : validarParcelasPagasAntes(patch.parcelasPagasAntes);
+  await sql`UPDATE bills SET name = ${next.name}, amount = ${next.amount}, due_day = ${next.dueDay}, recurring = ${next.recurring}, tipo = ${tipo}, account_id = ${accountId ?? null}, category_id = ${next.categoryId ?? null}, inicio = ${inicio ?? null}, fim = ${fim ?? null}, ativa = ${ativa}, gerar_a_partir_de = ${gerarAPartirDe ?? null}, parcelas_pagas_antes = ${parcelasPagasAntes}, last_paid_at = ${next.lastPaidAt} WHERE id = ${id}`;
   const [row] = await sql`SELECT * FROM bills WHERE id = ${id}`;
   const extras = await extrasBills(householdId, [row]);
   return shapeBill(row, new Date(), undefined, extras);
