@@ -58,6 +58,12 @@ import {
   vencimentoNoMes,
 } from "./contasAPagar";
 import { ApiError } from "./errors";
+import {
+  TIPO_BANCO_DO_FILTRO,
+  normalizarTextoBusca,
+  type StatusFiltroExtrato,
+  type TipoFiltroExtrato,
+} from "./filtrosExtrato";
 import { currency } from "./formato";
 import {
   detectarCandidatosReparo,
@@ -1768,6 +1774,7 @@ async function shapeTransaction(row: Row): Promise<Row> {
     transferGroupId: row.transfer_group_id ?? null,
     transferDirection: row.transfer_direction ?? null,
     estornoOfId: row.estorno_of_id ?? null,
+    paidAt: row.paid_at ?? null,
     date: row.date,
     isManual: row.is_manual,
     source: row.source,
@@ -1794,6 +1801,7 @@ function shapeJoinedTransaction(r: Row): Row {
     transferGroupId: r.transfer_group_id ?? null,
     transferDirection: r.transfer_direction ?? null,
     estornoOfId: r.estorno_of_id ?? null,
+    paidAt: r.paid_at ?? null,
     date: r.date,
     isManual: r.is_manual,
     source: r.source,
@@ -1824,7 +1832,7 @@ function shapeJoinedTransaction(r: Row): Row {
   };
 }
 
-export async function listTransactions(householdId: string, filters: {
+export type FiltrosListagemTransacoes = {
   entityId?: string | null;
   accountId?: string | null;
   categoryId?: string | null;
@@ -1834,7 +1842,102 @@ export async function listTransactions(householdId: string, filters: {
   // Inicio nao mostra divisao nos ultimos lancamentos: pula a segunda
   // consulta (splits da pagina) nessa tela.
   semDivisoes?: boolean;
-}): Promise<Row[]> {
+  // Busca/filtros do Extrato (Pacote 2): o recorte acontece AQUI, antes
+  // da paginacao, para a busca achar lancamento antigo e o total do
+  // recorte bater com todas as linhas que casam, nao so com a pagina.
+  busca?: string | null;
+  tipo?: TipoFiltroExtrato | null;
+  status?: StatusFiltroExtrato | null;
+  valorMinCents?: number | null;
+  valorMaxCents?: number | null;
+};
+
+// Condicoes do recorte, compartilhadas pela lista e pelo resumo
+// agregado: total e linhas falam exatamente do mesmo conjunto.
+// Busca sem acento via translate() (sem depender da extensao unaccent):
+// descricao, conta, divisao (entidade), categoria e pessoa da divisao.
+function condicoesTransacoes(householdId: string, filters: FiltrosListagemTransacoes) {
+  const palavras = normalizarTextoBusca(filters.busca ?? "")
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => `%${w.replace(/[%_\\]/g, "\\$&")}%`);
+  const semAcento = (coluna: string) =>
+    `translate(lower(coalesce(${coluna}, '')), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')`;
+  const alvoBusca = sql.unsafe(
+    `(${semAcento("t.description")} || ' ' || ${semAcento("a.name")} || ' ' || ${semAcento("e.name")} || ' ' || ${semAcento("c.name")} || ' ' || coalesce((SELECT string_agg(${semAcento("ts.person_name")}, ' ') FROM transaction_splits ts WHERE ts.transaction_id = t.id), ''))`
+  );
+  // Pendente = despesa/receita em conta comum sem paid_at (ver
+  // lancamentoPendente em filtrosExtrato.ts; compra no cartao nao e'
+  // pendente aqui, pendente e' a fatura).
+  const pendente = sql`(t.type IN ('expense', 'income') AND a.type <> 'CARTAO' AND t.paid_at IS NULL)`;
+  return sql`
+    a.household_id = ${householdId}
+    ${filters.accountId ? sql`AND t.account_id = ${filters.accountId}` : sql``}
+    ${filters.categoryId ? sql`AND t.category_id = ${filters.categoryId}` : sql``}
+    ${filters.entityId ? sql`AND a.entity_id = ${filters.entityId}` : sql``}
+    ${filters.month ? sql`AND substr(t.date, 1, 7) = ${filters.month}` : sql``}
+    ${filters.tipo ? sql`AND t.type = ${TIPO_BANCO_DO_FILTRO[filters.tipo]}` : sql``}
+    ${filters.status === "pendente" ? sql`AND ${pendente}` : sql``}
+    ${filters.status === "pago" ? sql`AND NOT ${pendente}` : sql``}
+    ${filters.valorMinCents != null ? sql`AND t.amount_cents >= ${filters.valorMinCents}` : sql``}
+    ${filters.valorMaxCents != null ? sql`AND t.amount_cents <= ${filters.valorMaxCents}` : sql``}
+    ${palavras.map((w) => sql`AND ${alvoBusca} LIKE ${w} ESCAPE '\\'`).reduce((acc, c) => sql`${acc} ${c}`, sql``)}
+  `;
+}
+
+const JOINS_TRANSACOES = `
+    FROM transactions t
+    JOIN accounts a ON a.id = t.account_id
+    LEFT JOIN entities e ON e.id = a.entity_id
+    LEFT JOIN categories c ON c.id = t.category_id
+    LEFT JOIN users u ON u.id = t.created_by_id
+`;
+
+/**
+ * Totais do recorte inteiro (nao so da pagina carregada), em centavos:
+ * mesma regra de totaisDoRecorte (filtrosExtrato.ts). E' o numero que a
+ * tela mostra como "total do recorte" conferindo com a lista filtrada.
+ */
+export async function resumirTransacoes(
+  householdId: string,
+  filters: FiltrosListagemTransacoes
+): Promise<{
+  quantidade: number;
+  entrouCents: number;
+  saiuCents: number;
+  resultadoCents: number;
+  somaCents: number;
+}> {
+  const [r] = await sql`
+    SELECT
+      count(*)::int AS quantidade,
+      coalesce(sum(t.amount_cents) FILTER (WHERE t.type = 'income'), 0)::bigint AS entrou,
+      (coalesce(sum(t.amount_cents) FILTER (WHERE t.type = 'expense'), 0)
+        - coalesce(sum(t.amount_cents) FILTER (WHERE t.type = 'estorno'), 0))::bigint AS saiu,
+      coalesce(sum(CASE
+        WHEN t.type = 'transfer' THEN (CASE WHEN t.transfer_direction = 'saida' THEN -t.amount_cents ELSE t.amount_cents END)
+        WHEN t.type = 'ajuste' THEN (CASE WHEN t.transfer_direction = 'saida' THEN -t.amount_cents ELSE t.amount_cents END)
+        WHEN t.type = 'expense' THEN -t.amount_cents
+        ELSE t.amount_cents
+      END), 0)::bigint AS soma
+    ${sql.unsafe(JOINS_TRANSACOES)}
+    WHERE ${condicoesTransacoes(householdId, filters)}
+  `;
+  const entrouCents = Number(r?.entrou ?? 0);
+  const saiuCents = Number(r?.saiu ?? 0);
+  return {
+    quantidade: Number(r?.quantidade ?? 0),
+    entrouCents,
+    saiuCents,
+    resultadoCents: entrouCents - saiuCents,
+    somaCents: Number(r?.soma ?? 0),
+  };
+}
+
+export async function listTransactions(
+  householdId: string,
+  filters: FiltrosListagemTransacoes
+): Promise<Row[]> {
   const pedido = Number(filters.limit);
   const limit = Number.isFinite(pedido) ? Math.min(Math.max(Math.trunc(pedido), 1), 2000) : 300;
   const pulo = Number(filters.offset);
@@ -1850,16 +1953,8 @@ export async function listTransactions(householdId: string, filters: {
            e.id AS e_id, e.name AS e_name, e.type AS e_type, e.color AS e_color,
            c.id AS c_id, c.name AS c_name, c.icon AS c_icon, c.is_income AS c_is_income,
            u.id AS u_id, u.name AS u_name
-    FROM transactions t
-    JOIN accounts a ON a.id = t.account_id
-    LEFT JOIN entities e ON e.id = a.entity_id
-    LEFT JOIN categories c ON c.id = t.category_id
-    LEFT JOIN users u ON u.id = t.created_by_id
-    WHERE a.household_id = ${householdId}
-      ${filters.accountId ? sql`AND t.account_id = ${filters.accountId}` : sql``}
-      ${filters.categoryId ? sql`AND t.category_id = ${filters.categoryId}` : sql``}
-      ${filters.entityId ? sql`AND a.entity_id = ${filters.entityId}` : sql``}
-      ${filters.month ? sql`AND substr(t.date, 1, 7) = ${filters.month}` : sql``}
+    ${sql.unsafe(JOINS_TRANSACOES)}
+    WHERE ${condicoesTransacoes(householdId, filters)}
     -- Ordena pelos mais recentes, mas mantem as parcelas de uma mesma compra
     -- JUNTAS (na data da 1a parcela) e em ordem CRESCENTE (1/N, 2/N, ...).
     ORDER BY

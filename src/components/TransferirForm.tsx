@@ -67,6 +67,8 @@ export default function TransferirForm({
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [bills, setBills] = useState<Bill[]>([]);
+  const [erroBills, setErroBills] = useState("");
+  const [tentativaBills, setTentativaBills] = useState(0);
   const [form, setForm] = useState({
     deContaId: editando?.deContaId ?? deContaIdInicial,
     paraContaId: editando?.paraContaId ?? "",
@@ -81,9 +83,16 @@ export default function TransferirForm({
   useEffect(() => {
     if (editando) return;
     getJson<Bill[]>("/api/contas-a-pagar")
-      .then((r) => setBills(Array.isArray(r) ? r : []))
-      .catch(() => setBills([]));
-  }, [editando]);
+      .then((r) => {
+        setBills(Array.isArray(r) ? r : []);
+        setErroBills("");
+      })
+      .catch((e) =>
+        setErroBills(
+          `Não consegui carregar as contas fixas para programar (${mensagemDeErro(e)}). Isso não quer dizer que não haja nenhuma.`
+        )
+      );
+  }, [editando, tentativaBills]);
 
   const billEscolhida = bills.find((b) => b.id === form.billId);
   const dataProgramada =
@@ -164,6 +173,14 @@ export default function TransferirForm({
   return (
     <form onSubmit={handleSubmit} className="card space-y-4 p-5">
       <ErroBanner mensagem={erro} />
+      {erroBills && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-clay/25 bg-clay/8 px-4 py-3 text-sm text-clay">
+          <span>⚠ {erroBills}</span>
+          <button type="button" onClick={() => setTentativaBills((n) => n + 1)} className="font-semibold underline underline-offset-2">
+            Tentar de novo
+          </button>
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <label htmlFor="deConta" className="eyebrow">Sai de</label>

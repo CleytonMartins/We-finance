@@ -12,6 +12,8 @@ import { avisarApagado } from "@/components/AvisoDesfazer";
 import { avisarSemAcao } from "@/components/AvisoSemAcao";
 import { FolhaItem } from "@/components/DetalheLancamento";
 import CadastrarPixInline from "@/components/CadastrarPixInline";
+import FolhaDetalhe from "@/components/FolhaDetalhe";
+import { EstadoCarregando, EstadoErro } from "@/components/EstadoLista";
 import { apagarLancamento } from "@/lib/apagarLancamento";
 import { formatDateBR, nomesMeses } from "@/lib/formato";
 import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
@@ -98,6 +100,8 @@ function DividirConteudo() {
   const [pessoas, setPessoas] = useState<Pessoa[]>([]);
   const [pixKey, setPixKey] = useState<string | null>(null);
   const [erro, setErro] = useState("");
+  const [erroLista, setErroLista] = useState("");
+  const [jaCarregou, setJaCarregou] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [mensagem, setMensagem] = useState<{
@@ -122,11 +126,14 @@ function DividirConteudo() {
       );
       setPessoas(r.pessoas ?? []);
       setPixKey(r.pixKey ?? null);
-      setErro("");
+      setErroLista("");
     } catch (e) {
-      setErro(mensagemDeErro(e));
+      // Falha nao vira "nenhum gasto dividido" nem zera os totais:
+      // mantem o que ja estava e mostra o erro com tentar de novo.
+      setErroLista(mensagemDeErro(e));
     } finally {
       setCarregando(false);
+      setJaCarregou(true);
     }
   }
 
@@ -317,6 +324,46 @@ function DividirConteudo() {
     }
   }
 
+  function acoesItem(item: Item) {
+    return (
+      <>
+        <button onClick={() => abrirMensagemItem(item)} className="btn-ghost text-xs">
+          Avisar
+        </button>
+        <button
+          onClick={() => marcar({ ids: [item.id] }, item.status !== "acertado")}
+          disabled={ocupado === item.id}
+          className="btn-ghost text-xs disabled:opacity-60"
+        >
+          {item.status === "acertado" ? "Reabrir" : "Acertado"}
+        </button>
+        <button
+          onClick={() => setTirandoItem(item)}
+          disabled={ocupado === item.id}
+          className="btn-ghost text-xs text-clay disabled:opacity-60"
+        >
+          Tirar da divisão
+        </button>
+        {item.status === "acertado" && (
+          <button
+            onClick={() => setExcluindoAcerto(item)}
+            disabled={ocupado === item.id}
+            className="btn-ghost text-xs text-clay disabled:opacity-60"
+          >
+            Excluir acerto
+          </button>
+        )}
+        <button
+          onClick={() => setExcluindoLancamento(item)}
+          disabled={ocupado === item.id}
+          className="btn-ghost text-xs text-clay disabled:opacity-60"
+        >
+          Excluir lançamento
+        </button>
+      </>
+    );
+  }
+
   const totalReceber = pessoas.reduce((s, p) => s + p.aReceber, 0);
   const totalPagar = pessoas.reduce((s, p) => s + p.aPagar, 0);
 
@@ -349,7 +396,7 @@ function DividirConteudo() {
           )}
         </section>
 
-        {!carregando && pessoas.length > 0 && (
+        {!carregando && !erroLista && pessoas.length > 0 && (
           <section className="grid gap-3 sm:grid-cols-3 xl:grid-cols-4">
             <div className="card p-4">
               <p className="eyebrow">A receber</p>
@@ -366,9 +413,34 @@ function DividirConteudo() {
           </section>
         )}
 
-        {carregando && <p className="text-sm text-sage">Carregando o acerto...</p>}
+        {carregando && !jaCarregou && (
+          <div className="card">
+            <EstadoCarregando rotulo="Carregando o acerto…" />
+          </div>
+        )}
+        {carregando && jaCarregou && (
+          <p className="text-sm text-sage" aria-live="polite">Atualizando o acerto…</p>
+        )}
 
-        {!carregando && pessoas.length === 0 && (
+        {!carregando && erroLista && pessoas.length === 0 && (
+          <div className="card">
+            <EstadoErro
+              titulo="Não consegui carregar o acerto."
+              mensagem={erroLista}
+              aoTentarDeNovo={load}
+            />
+          </div>
+        )}
+        {erroLista && pessoas.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-clay/25 bg-clay/8 px-4 py-2.5 text-sm text-clay">
+            <span>⚠ Não consegui atualizar o acerto ({erroLista}). Mostrando o que já estava aqui.</span>
+            <button type="button" onClick={load} className="font-semibold underline underline-offset-2">
+              Tentar de novo
+            </button>
+          </div>
+        )}
+
+        {!carregando && !erroLista && pessoas.length === 0 && (
           <section className="card p-6 text-center">
             <p className="font-medium text-ink">Nenhum gasto dividido em {tituloMes(mes)}.</p>
             <p className="mt-1 text-sm text-sage">
@@ -428,7 +500,9 @@ function DividirConteudo() {
                   )}
                 </div>
               </div>
-              <div className="overflow-x-auto">
+              {/* Desktop: tabela larga de sempre. Celular: cards abaixo,
+                  como em A pagar — tabela de 640px cortava e sobrepunha. */}
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full min-w-[640px] text-sm">
                   <thead className="bg-pine/[0.04] text-left text-sage">
                     <tr>
@@ -469,60 +543,71 @@ function DividirConteudo() {
                           )}
                         </td>
                         <td className="px-4 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex justify-end gap-2">
-                            <button
-                              onClick={() => abrirMensagemItem(item)}
-                              className="btn-ghost text-xs"
-                            >
-                              Avisar
-                            </button>
-                            <button
-                              onClick={() => marcar({ ids: [item.id] }, item.status !== "acertado")}
-                              disabled={ocupado === item.id}
-                              className="btn-ghost text-xs disabled:opacity-60"
-                            >
-                              {item.status === "acertado" ? "Reabrir" : "Acertado"}
-                            </button>
-                            <button
-                              onClick={() => setTirandoItem(item)}
-                              disabled={ocupado === item.id}
-                              className="btn-ghost text-xs text-clay disabled:opacity-60"
-                            >
-                              Tirar da divisão
-                            </button>
-                            {item.status === "acertado" && (
-                              <button
-                                onClick={() => setExcluindoAcerto(item)}
-                                disabled={ocupado === item.id}
-                                className="btn-ghost text-xs text-clay disabled:opacity-60"
-                              >
-                                Excluir acerto
-                              </button>
-                            )}
-                            <button
-                              onClick={() => setExcluindoLancamento(item)}
-                              disabled={ocupado === item.id}
-                              className="btn-ghost text-xs text-clay disabled:opacity-60"
-                            >
-                              Excluir lançamento
-                            </button>
-                          </div>
+                          <div className="flex flex-wrap justify-end gap-2">{acoesItem(item)}</div>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              <div className="space-y-2 p-3 md:hidden">
+                {p.itens.map((item) => (
+                  <article
+                    key={item.id}
+                    onClick={() => setDetalheItem(item)}
+                    className={`card cursor-pointer p-3 ${item.status === "acertado" ? "opacity-70" : ""}`}
+                  >
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+                      <div className="min-w-0">
+                        <p className="break-words font-medium leading-snug text-ink">
+                          {item.descricao}
+                          {item.parcelaTotal && item.parcelaTotal > 1 && (
+                            <span className="ml-2 chip bg-pine/8 text-pine/70">
+                              {item.parcela}/{item.parcelaTotal}
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-1 text-xs text-sage">
+                          {formatDateBR(item.data)} ·{" "}
+                          {item.direcao === "a_receber" ? "a receber" : "a pagar"} · total{" "}
+                          <Money valor={item.total} fluxo="neutro" semCor />
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-xs text-sage">Parte</p>
+                        <p className="font-semibold text-ink">
+                          <Money valor={item.parte} fluxo="neutro" semCor />
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-2">
+                      {item.status === "acertado" ? (
+                        <span className="chip bg-pine/10 text-pine">acertado</span>
+                      ) : (
+                        <span className="chip bg-honey/15 text-honey-deep">pendente</span>
+                      )}
+                    </div>
+                    <div
+                      className="mt-2 flex flex-wrap gap-2 border-t border-pine/8 pt-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {acoesItem(item)}
+                    </div>
+                  </article>
+                ))}
+              </div>
             </section>
           );
         })}
 
         {mensagem && (
-          <section className="card space-y-3 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-serif text-xl text-ink">Mensagem para {mensagem.pessoa}</h2>
-              <button onClick={() => setMensagem(null)} className="btn-ghost text-sm">Fechar</button>
-            </div>
+          <FolhaDetalhe
+            tamanho="media"
+            eyebrow="Acerto no WhatsApp"
+            titulo={`Mensagem para ${mensagem.pessoa}`}
+            aoFechar={() => setMensagem(null)}
+          >
+          <div className="space-y-3">
             <label className="flex items-center gap-2 text-sm text-ink/75">
               <input
                 type="checkbox"
@@ -580,7 +665,8 @@ function DividirConteudo() {
                 {copiado ? "Copiado ✓" : "Copiar mensagem"}
               </button>
             </div>
-          </section>
+          </div>
+          </FolhaDetalhe>
         )}
 
         <Modal

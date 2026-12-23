@@ -27,6 +27,7 @@ import { addMonthKey, dataDeHojeSP, lerValorBR, mesDeHojeSP } from "@/lib/rules"
 import { divisaoPadraoFixa } from "@/lib/divisoes";
 import { FolhaItem } from "@/components/DetalheLancamento";
 import { avisarSemAcao } from "@/components/AvisoSemAcao";
+import { EstadoCarregando, EstadoErro } from "@/components/EstadoLista";
 
 type Status = "pago" | "atrasado" | "em_aberto";
 type Origem = "recorrente" | "emprestimo" | "parcela" | "avulsa" | "fatura";
@@ -271,7 +272,7 @@ function ContasAPagar() {
 
         {focoRecorrencias && <Recorrencias aoMudar={() => carregar(mes)} abrirInicial />}
 
-        <ErroBanner mensagem={erro} />
+        {dados && <ErroBanner mensagem={erro} />}
 
         {/* Conta fixa cadastrada que nao consegue virar lancamento. Sem este
             aviso ela some da lista e a pessoa acha que perdeu o cadastro. */}
@@ -301,12 +302,20 @@ function ContasAPagar() {
           )}
         </section>
 
-        <section className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-          <Resumo rotulo="Total do mês" valor={dados?.resumo.total ?? 0} fluxo="saida" />
-          <Resumo rotulo="Já pago" valor={dados?.resumo.pago ?? 0} fluxo="saida" semCor />
-          <Resumo rotulo="Em aberto" valor={dados?.resumo.emAberto ?? 0} fluxo="saida" />
-          <Resumo rotulo="Atrasado" valor={dados?.resumo.atrasado ?? 0} fluxo="saida" />
-        </section>
+        {dados ? (
+          <section className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+            <Resumo rotulo="Total do mês" valor={dados.resumo.total} fluxo="saida" />
+            <Resumo rotulo="Já pago" valor={dados.resumo.pago} fluxo="saida" semCor />
+            <Resumo rotulo="Em aberto" valor={dados.resumo.emAberto} fluxo="saida" />
+            <Resumo rotulo="Atrasado" valor={dados.resumo.atrasado} fluxo="saida" />
+          </section>
+        ) : erro && !carregando ? (
+          <div className="card">
+            <EstadoErro titulo="Não consegui carregar o A pagar." mensagem={erro} aoTentarDeNovo={() => carregar(mes)} />
+          </div>
+        ) : (
+          <div className="card"><EstadoCarregando rotulo="Carregando vencimentos…" /></div>
+        )}
 
         <section className="flex flex-wrap items-center gap-2">
           <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value as "" | Status)} className="input min-w-0 flex-1 text-sm sm:flex-none" aria-label="Filtrar por status">
@@ -432,7 +441,7 @@ function ContasAPagar() {
                 </tr>
               ))}
 
-              {!carregando && itens.length === 0 && (
+              {!carregando && dados && itens.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-sage">
                     {dados?.resumo.quantidade
@@ -499,7 +508,7 @@ function ContasAPagar() {
               </div>
             </article>
           ))}
-          {!carregando && itens.length === 0 && (
+          {!carregando && dados && itens.length === 0 && (
             <div className="card px-4 py-8 text-center text-sage">
               {dados?.resumo.quantidade ? "Nenhuma conta com esses filtros." : "Nada a pagar neste mês."}
             </div>
@@ -890,7 +899,7 @@ function ContasAPagar() {
                     <td className="px-4 py-2 text-right"><Money valor={p.liquido ?? 0} fluxo="neutro" /></td>
                   </tr>
                 ))}
-                {(dados?.projecao ?? []).length === 0 && !carregando && (
+                {dados && dados.projecao.length === 0 && !carregando && (
                   <tr><td colSpan={6} className="px-4 py-8 text-center text-sage">Nada previsto.</td></tr>
                 )}
               </tbody>
@@ -912,7 +921,7 @@ function ContasAPagar() {
                 </dl>
               </article>
             ))}
-            {(dados?.projecao ?? []).length === 0 && !carregando && (
+            {dados && dados.projecao.length === 0 && !carregando && (
               <div className="card px-4 py-8 text-center text-sage">Nada previsto.</div>
             )}
           </div>
@@ -960,6 +969,8 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [aberto, setAberto] = useState(abrirInicial);
   const [erro, setErro] = useState("");
+  const [carregandoLista, setCarregandoLista] = useState(true);
+  const [erroLista, setErroLista] = useState("");
   const [salvando, setSalvando] = useState(false);
   const formVazio = {
     tipo: "despesa" as "despesa" | "receita",
@@ -980,20 +991,24 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
   const [fimMes, setFimMes] = useState("");
 
   const carregar = useCallback(async () => {
-    try {
-      const [b, e, c, cat] = await Promise.all([
-        getJson<Bill[]>("/api/contas-a-pagar"),
-        getJson<Entity[]>("/api/entidades"),
-        getJson<Conta[]>("/api/contas"),
-        getJson<Categoria[]>("/api/categorias"),
-      ]);
-      setBills(b);
-      setEntidades(e);
-      setContas(c);
-      setCategorias(cat);
-    } catch (err) {
-      setErro(mensagemDeErro(err));
-    }
+    setCarregandoLista(true);
+    const [b, e, c, cat] = await Promise.allSettled([
+      getJson<Bill[]>("/api/contas-a-pagar"),
+      getJson<Entity[]>("/api/entidades"),
+      getJson<Conta[]>("/api/contas"),
+      getJson<Categoria[]>("/api/categorias"),
+    ]);
+    const falhas: string[] = [];
+    if (b.status === "fulfilled") setBills(b.value); else falhas.push("as recorrências");
+    if (e.status === "fulfilled") setEntidades(e.value); else falhas.push("as divisões");
+    if (c.status === "fulfilled") setContas(c.value); else falhas.push("as contas");
+    if (cat.status === "fulfilled") setCategorias(cat.value); else falhas.push("as categorias");
+    setErroLista(
+      falhas.length
+        ? `Não consegui carregar ${falhas.join(", ")}. Isso não quer dizer que não haja fixa cadastrada.`
+        : ""
+    );
+    setCarregandoLista(false);
   }, []);
 
   // Carrega sempre: o cabecalho mostra quantas recorrencias existem mesmo
@@ -1255,7 +1270,15 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
                 </span>
               </li>
             ))}
-            {bills.length === 0 && <li className="py-3 text-sm text-sage">Nenhuma fixa cadastrada.</li>}
+            {carregandoLista && bills.length === 0 && (
+              <li><EstadoCarregando rotulo="Carregando recorrências…" /></li>
+            )}
+            {!carregandoLista && erroLista && bills.length === 0 && (
+              <li>
+                <EstadoErro titulo="Não consegui carregar as recorrências." mensagem={erroLista} aoTentarDeNovo={carregar} />
+              </li>
+            )}
+            {!carregandoLista && !erroLista && bills.length === 0 && <li className="py-3 text-sm text-sage">Nenhuma fixa cadastrada.</li>}
           </ul>
         </div>
       )}

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import DivisaoForm, { payloadDivisao, type ParticipanteForm } from "./DivisaoForm";
 import TransferirForm from "./TransferirForm";
 import ErroBanner from "./ErroBanner";
@@ -26,9 +26,14 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
  const [categorias,setCategorias]=useState<Categoria[]>([]);
  const [compras,setCompras]=useState<any[]>([]);
  const [erro,setErro]=useState(""); const [salvando,setSalvando]=useState(false);
+ // Carga das listas do formulario: erro nao vira seletor vazio fingindo
+ // que nao ha conta/categoria/compra (Pacote 2).
+ const [carregandoListas,setCarregandoListas]=useState(true);
+ const [erroCarga,setErroCarga]=useState("");
  const [form,setForm]=useState({accountId:contaInicialId,categoryId:"",description:"",amount:"",date:dataDeHojeSP(),parcelas:"1",modoParcela:"split" as "split"|"fixed",pago:true,compraId:""});
  const [dividir,setDividir]=useState(false); const [cobranca,setCobranca]=useState<CobrancaDivisao|null>(null); const [participantes,setParticipantes]=useState<ParticipanteForm[]>([]);
- useEffect(()=>{(async()=>{try{const [a,c,t]=await Promise.all([getJson<ContaLancamento[]>("/api/contas"),getJson<Categoria[]>("/api/categorias"),getJson<any[]>("/api/transacoes?limit=100")]);setContas(a);setCategorias(c);setCompras(t.filter((x:any)=>x.amount<0&&x.type!=="transfer"&&x.type!=="estorno"));}catch(e){setErro(mensagemDeErro(e));}})();},[]);
+ const carregarListas=useCallback(async()=>{setCarregandoListas(true);const [a,c,t]=await Promise.allSettled([getJson<ContaLancamento[]>("/api/contas"),getJson<Categoria[]>("/api/categorias"),getJson<any[]>("/api/transacoes?limit=100")]);const falhas:string[]=[];if(a.status==="fulfilled")setContas(a.value);else falhas.push("as contas e cartões");if(c.status==="fulfilled")setCategorias(c.value);else falhas.push("as categorias");if(t.status==="fulfilled")setCompras(t.value.filter((x:any)=>x.amount<0&&x.type!=="transfer"&&x.type!=="estorno"));else falhas.push("as compras para estorno");setErroCarga(falhas.length?`Não consegui carregar ${falhas.join(", ")}. Isso não quer dizer que esteja vazio.`:"");setCarregandoListas(false);},[]);
+ useEffect(()=>{carregarListas();},[carregarListas]);
  useEffect(()=>{if(contaInicialId)setForm(f=>({...f,accountId:contaInicialId}));},[contaInicialId]);
  const conta=contas.find(a=>a.id===form.accountId);
  const valor=lerValorBR(form.amount)??0;
@@ -67,6 +72,8 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
    {([["despesa","lancar.despesa"],["receita","lancar.receita"],["transferencia","lancar.transferencia"],["estorno","lancar.estorno"]] as [Tipo,ChaveI18n][]).map(([v,r])=><button key={v} type="button" role="tab" aria-selected={tipo===v} onClick={()=>{setTipo(v);setForm(f=>({...f,categoryId:"",parcelas:v==="despesa"?f.parcelas:"1"}));}} className={`rounded-xl px-1 py-2.5 text-[13px] font-semibold ${tipo===v?"bg-pine text-cream":"bg-pine/[0.06] text-ink/70"}`}>{t(r)}</button>)}
   </div>
   <ErroBanner mensagem={erro}/>
+  {carregandoListas&&<p className="text-sm text-sage" aria-busy="true">Carregando contas e categorias…</p>}
+  {!carregandoListas&&erroCarga&&<div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-clay/25 bg-clay/8 px-4 py-3 text-sm text-clay"><span>⚠ {erroCarga}</span><button type="button" onClick={carregarListas} className="font-semibold underline underline-offset-2">Tentar de novo</button></div>}
   {tipo==="transferencia"?<TransferirForm contas={contas} deContaIdInicial={contaInicialId} aoSalvar={()=>aoSalvar(t("lancar.sucessoTransferencia"))}/>:
   <form onSubmit={salvar} className={duasColunas?"card grid gap-4 p-5 lg:grid-cols-2 lg:gap-x-6":"card space-y-4 p-5"}>
    <div className={duasColunas?"lg:col-span-2":undefined}><label className="eyebrow" htmlFor="lf-valor">{t("lancar.quantoFoi")}</label>
