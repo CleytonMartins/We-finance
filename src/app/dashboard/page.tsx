@@ -24,6 +24,7 @@ import { formatDateBR } from "@/lib/formato";
 import { t, tituloDoMes, rotuloMesCurtoI18n, type ChaveI18n } from "@/lib/i18n";
 import Money from "@/components/Money";
 import { FolhaCofrinho } from "@/components/CofrinhoCard";
+import CartoesInicio, { type CartaoLeveInicio } from "@/components/CartoesInicio";
 import type { Fluxo } from "@/lib/dinheiro";
 import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
 import {
@@ -66,13 +67,12 @@ type FaturaResumo = {
   status: string;
 };
 
-type CartaoLeve = {
-  id: string;
-  name: string;
-  configurado: boolean;
+type CartaoLeve = CartaoLeveInicio & {
   resumo: {
     faturaAberta: FaturaResumo | null;
     faturaAPagar: FaturaResumo | null;
+    limiteDisponivel?: number | null;
+    usoLimitePct?: number | null;
   } | null;
 };
 
@@ -933,6 +933,16 @@ export default function DashboardPage() {
               {ehMesAtual && <HeroSaldo saldo={dados?.saldo} />}
 
               <Atalhos />
+
+              {ehMesAtual && (
+                <CartoesInicio
+                  cartoes={dados?.cartoes}
+                  aoAtualizar={() => {
+                    cache.current.delete(mes);
+                    setRevalidacao((n) => n + 1);
+                  }}
+                />
+              )}
 
               <EntrouSaiuResultado casal={casal} pessoas={pessoas} mes={mes} />
 

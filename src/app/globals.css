@@ -5,8 +5,16 @@
 /* ---------- Base ---------- */
 
 @layer base {
-  html { -webkit-text-size-adjust:100%; overflow-x:hidden; max-width:100%; }
-  body { overflow-x:hidden; max-width:100vw; }
+  /* Sem tela travada rigida: overflow-x clip so corta o vazamento
+     lateral acidental (sem criar rolagem propria nem quebrar sticky),
+     e o bounce lateral nao "samba" a pagina. Zoom de pinca continua
+     livre (acessibilidade); quem some e o zoom acidental de toque
+     duplo, via touch-action manipulation nos elementos tocaveis. */
+  html { -webkit-text-size-adjust:100%; text-size-adjust:100%; overflow-x:clip; }
+  body { overflow-x:clip; overscroll-behavior-x:none; }
+  a, button, input, select, textarea, label, [role="button"] {
+    touch-action: manipulation;
+  }
   *,*::before,*::after{box-sizing:border-box} img,svg,video,canvas{max-width:100%}
 
   body {
@@ -117,14 +125,26 @@ html[data-theme="dark"] .bg-ivory { background-color:#171a18 !important; }
 html[data-theme="dark"] .bg-white\/70 { background-color:rgba(255,255,255,.06) !important; }
 html[data-theme="dark"] select option { color:#22241f; }
 
-/* Mobile 390: sem rolagem lateral; tabelas viram linhas compactas */
+/* Mobile 390: tabelas viram linhas compactas (sem travar a tela:
+   carrossel e areas overflow-x-auto intencionais deslizam livres) */
 @media (max-width:767px){
  .card{max-width:100%}
- .overflow-x-auto{overflow-x:hidden!important}
  table.min-w-\[760px\],table.min-w-\[820px\],table.min-w-\[640px\],table.min-w-\[560px\]{min-width:0!important;width:100%!important}
  table thead{display:none}
  table,tbody,tr,td{display:block;width:100%}
  table tr{padding:.55rem .75rem}
  table td{padding:.12rem 0!important;border:0!important;overflow-wrap:anywhere}
  table td:last-child{text-align:left!important}
+ /* Campo com menos de 16px faz o iOS dar zoom sozinho ao focar. */
+ input, select, textarea { font-size:16px; }
 }
+
+/* Trilho dos cartoes no Inicio: desliza de lado sem barra visivel,
+   sem roubar a rolagem vertical da pagina nem a pinca de zoom. */
+.cartoes-trilho {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+.cartoes-trilho::-webkit-scrollbar { display: none; }

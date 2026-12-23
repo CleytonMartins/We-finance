@@ -4994,6 +4994,12 @@ export async function listCartoes(
             name: conta.name,
             institution: conta.institution ?? null,
             type: conta.type,
+            // Frente do card no Inicio: limite/fechamento/vencimento
+            // sem pagar a composicao completa do modo leve.
+            cardLimit:
+              conta.card_limit_cents == null ? null : toReais(Number(conta.card_limit_cents)),
+            closingDay: conta.closing_day == null ? null : Number(conta.closing_day),
+            dueDay: conta.due_day == null ? null : Number(conta.due_day),
           }))
         )
       : shapeAccounts(contas),
