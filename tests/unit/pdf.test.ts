@@ -39,6 +39,9 @@ describe("DocumentoPdf", () => {
     expect(texto).toContain("/FontFile2");
     expect(texto).toContain("/ToUnicode");
     expect(texto).not.toContain("/Helvetica");
+    // Logo completo vetorial no cabecalho + marca d'agua "We" translucida.
+    expect(texto).toContain("/ExtGState");
+    expect(texto).toContain("/GSmarca gs");
   });
 
   it("tabela longa pagina e repete o cabecalho", () => {
