@@ -770,7 +770,10 @@ export default function DashboardPage() {
   const [acerto, setAcerto] = useState<{ receber: number; pagar: number; pessoas: number } | null>(null);
   useEffect(() => {
     let cancelado = false;
-    getJson<{ pessoas: { aReceber: number; aPagar: number }[] }>(`/api/dividir?mes=${mes}`)
+    // Acerto e card secundario: busca em idle para nao disputar
+    // rede/pool com o dashboard (hero) na abertura.
+    const buscar = () =>
+      getJson<{ pessoas: { aReceber: number; aPagar: number }[] }>(`/api/dividir?mes=${mes}`)
       .then((r) => {
         if (cancelado) return;
         const lista = r.pessoas ?? [];
@@ -779,10 +782,21 @@ export default function DashboardPage() {
         setAcerto(receber + pagar > 0 ? { receber, pagar, pessoas: lista.length } : null);
       })
       .catch(() => {
-        if (!cancelado) setAcerto(null);
-      });
+          if (!cancelado) setAcerto(null);
+        });
+    let idleId: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if ("requestIdleCallback" in window) {
+      idleId = window.requestIdleCallback(buscar, { timeout: 3000 });
+    } else {
+      timer = setTimeout(buscar, 800);
+    }
     return () => {
       cancelado = true;
+      if (idleId !== undefined && "cancelIdleCallback" in window) {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timer) clearTimeout(timer);
     };
   }, [mes]);
 

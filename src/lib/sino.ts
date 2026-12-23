@@ -10,6 +10,7 @@ export type ContaAlerta = {
   vencido: boolean;
   diasAteVencer: number | null;
   entity?: { name: string } | null;
+  tipo?: string | null;
   // Vigencia (quando a API manda): fixa futura/pre-D0, pausada ou
   // encerrada nunca alerta como vencida.
   ativa?: boolean;
@@ -44,6 +45,7 @@ export const JANELA_SINO_DIAS = 7;
 
 /** Conta entra no sino: nao paga E (vencida OU vence em 0..7 dias). */
 export function contaEhAlerta(b: ContaAlerta, mesAtualArg?: unknown): boolean {
+  if (b.tipo === "receita") return false;
   if (b.pagoEsteMes) return false;
   if (b.ativa === false || b.estado === "pausada" || b.estado === "encerrada") return false;
   const agora = new Date();
@@ -121,7 +123,7 @@ export function agruparSino(contas: ContaAlerta[], faturas: FaturaAlerta[]): Gru
         conta,
         // Vencida: diasAteVencer vem negativo; sem numero, trata como vencida.
         dias: conta.diasAteVencer ?? -1,
-        valor: conta.amount,
+        valor: Math.abs(conta.amount),
       }),
     ),
     ...faturas

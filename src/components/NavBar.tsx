@@ -90,18 +90,25 @@ export default function NavBar() {
     if (idleJaFeito) return;
     idleJaFeito = true;
     const timers: ReturnType<typeof setTimeout>[] = [];
+    // Economia de dados / conexao lenta: prefetch e luxo, nao gasta a
+    // banda de quem esta no 3G - a navegacao normal continua igual.
+    const conexao = (navigator as any)?.connection;
+    if (conexao?.saveData || /(^|-)2g$/.test(conexao?.effectiveType ?? "")) return;
     const disparar = () => {
       ROTAS_PREFETCH_IDLE.filter((href) => href !== caminhoInicial.current).forEach(
         (href, i) => {
-          timers.push(setTimeout(() => aquecer(router, href), i * 400));
+          timers.push(setTimeout(() => aquecer(router, href), i * 700));
         },
       );
     };
     let idleId: number | undefined;
     if (typeof window !== "undefined" && "requestIdleCallback" in window) {
-      idleId = window.requestIdleCallback(disparar, { timeout: 2500 });
+      // Timeout folgado: main thread fica ociosa esperando a API do
+      // Inicio, e idle com timeout curto disparava o prefetch bem no
+      // meio dessa espera, disputando rede com os dados.
+      idleId = window.requestIdleCallback(disparar, { timeout: 6000 });
     } else {
-      timers.push(setTimeout(disparar, 1200));
+      timers.push(setTimeout(disparar, 3000));
     }
     return () => {
       timers.forEach(clearTimeout);

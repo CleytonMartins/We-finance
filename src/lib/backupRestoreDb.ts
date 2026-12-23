@@ -221,16 +221,31 @@ async function carregarEstado(
   };
 }
 
+// Log de diagnostico SEM segredo/dado do backup: so codigo SQLSTATE,
+// constraint e tabela. Nunca message/detail/query/parametros - o
+// detail do Postgres pode citar valores de linha do arquivo.
+function logarErroBackup(operacao: string, err: unknown) {
+  const e = err as { code?: string; constraint?: string; table?: string };
+  console.error(
+    `[backup-${operacao}] falhou: code=${e?.code ?? "?"} constraint=${e?.constraint ?? "-"} table=${e?.table ?? "-"}`
+  );
+}
+
 export async function previaRestauracaoBackup(
   householdId: string,
   userId: string,
   backup: BackupValidado
 ) {
-  return comCasa(householdId, userId, async (tx) => {
-    const estado = await carregarEstado(tx, householdId, userId, backup);
-    const plano = planejarRestauracao(backup, estado, nowIso());
-    return resumirPlano(backup, plano);
-  });
+  try {
+    return await comCasa(householdId, userId, async (tx) => {
+      const estado = await carregarEstado(tx, householdId, userId, backup);
+      const plano = planejarRestauracao(backup, estado, nowIso());
+      return resumirPlano(backup, plano);
+    });
+  } catch (err) {
+    logarErroBackup("preview", err);
+    throw err;
+  }
 }
 
 const LOTE_INSERT = 500;
@@ -330,6 +345,7 @@ export async function restaurarBackup(
       return resumirPlano(backup, plano);
     });
   } catch (err) {
+    logarErroBackup("restaurar", err);
     const codigo = (err as { code?: string })?.code;
     if (codigo === "23505" || codigo === "23503") {
       // Conflito que a previa nao enxergou (corrida ou id ocupado em
@@ -371,6 +387,11 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
   // round-trips no pooler), estourando o timeout da funcao e revertendo
   // a transacao inteira (legados futuros permaneciam). Agora sao no
   // maximo 3 consultas por lote de 500.
+  // ATENCAO postgres.js: array JS de booleanos passado puro e' tipado
+  // como boolean escalar e o cast ::boolean[] morre com 42846
+  // ("cannot cast type boolean to boolean[]"), revertendo o restore
+  // inteiro. Booleanos vao sempre via tx.array(...); text/int/bigint
+  // puros funcionam.
   const LOTE = 500;
   for (let i = 0; i < contas.length; i += LOTE) {
     const lote = contas.slice(i, i + LOTE);
@@ -401,12 +422,12 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
       FROM unnest(${lote.map((b) => idFinal("contasAPagar", String(b.id)))}::text[],
                   ${lote.map((b) => (b.fim as string | null) ?? null)}::text[],
                   ${lote.map((b) => (b.gerar_a_partir_de as string | null) ?? null)}::text[],
-                  ${lote.map((b) => b.consumir_limite !== false)}::boolean[],
+                  ${tx.array(lote.map((b) => b.consumir_limite !== false))}::boolean[],
                   ${lote.map((b) => String(b.amount))}::bigint[],
                   ${lote.map((b) => String(b.tipo ?? "despesa"))}::text[],
                   ${lote.map((b) => (b.inicio as string | null) ?? null)}::text[],
                   ${lote.map((b) => Number(b.due_day))}::int[],
-                  ${lote.map((b) => b.ativa !== false)}::boolean[])
+                  ${tx.array(lote.map((b) => b.ativa !== false))}::boolean[])
         AS v(id, fim, gerar, consumir, amount, tipo, inicio, due_day, ativa)
       WHERE b.id = v.id AND b.household_id = ${householdId}`;
   }
@@ -431,7 +452,7 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
         transfer_direction = v.transfer_direction
       FROM unnest(${lote.map((t) => idFinal("transacoes", String(t.id)))}::text[],
                   ${lote.map((t) => (t.paid_at as string | null) ?? null)}::text[],
-                  ${lote.map((t) => t.consumir_limite !== false)}::boolean[],
+                  ${tx.array(lote.map((t) => t.consumir_limite !== false))}::boolean[],
                   ${lote.map((t) => (t.occurrence_month as string | null) ?? null)}::text[],
                   ${lote.map((t) => String(t.id))}::text[],
                   ${lote.map((t) => String(t.type))}::text[],
@@ -459,7 +480,7 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
       UPDATE categories c SET is_income = c.is_income OR v.is_income,
         painel_fatia = coalesce(v.painel_fatia, c.painel_fatia)
       FROM unnest(${lote.map((c) => idFinal("categorias", String(c.id)))}::text[],
-                  ${lote.map((c) => c.is_income === true)}::boolean[],
+                  ${tx.array(lote.map((c) => c.is_income === true))}::boolean[],
                   ${lote.map((c) => (c.painel_fatia as string | null) ?? null)}::text[])
         AS v(id, is_income, painel_fatia)
       WHERE c.id = v.id`;

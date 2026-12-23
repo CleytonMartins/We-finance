@@ -42,7 +42,7 @@ function buscarDados(): Promise<DadosSino> {
   if (emVoo) return emVoo;
   emVoo = Promise.all([
     getJson<ContaAlerta[]>("/api/contas-a-pagar"),
-    getJson<{ cartoes: Parameters<typeof faturasAlerta>[0] }>("/api/cartoes"),
+    getJson<{ cartoes: Parameters<typeof faturasAlerta>[0] }>("/api/cartoes?leve=1"),
   ])
     .then(([contas, cartoes]) => {
       cache = {
@@ -85,8 +85,25 @@ export default function SinoNotificacoes() {
       .finally(() => setCarregando(false));
   }, []);
 
+  // Carga inicial em idle: o sino nao pode disputar rede/pool com os
+  // dados da tela que a pessoa abriu (Inicio). Abrir o sino antes
+  // disso carrega na hora (efeito do `aberto` abaixo). Com cache
+  // fresco nem agenda.
   useEffect(() => {
-    carregar();
+    if (cache && Date.now() - cache.em < TTL_MS) return;
+    let idleId: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if ("requestIdleCallback" in window) {
+      idleId = window.requestIdleCallback(() => carregar(), { timeout: 3000 });
+    } else {
+      timer = setTimeout(carregar, 1200);
+    }
+    return () => {
+      if (idleId !== undefined && "cancelIdleCallback" in window) {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timer) clearTimeout(timer);
+    };
   }, [carregar]);
 
   // Ao abrir, se o cache ja venceu, confere de novo (sem piscar a lista).

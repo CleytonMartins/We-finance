@@ -92,6 +92,11 @@ describe("sino - so vencidos e proximos 7 dias reais", () => {
     });
   });
 
+  it("salario/receita nunca alerta como a pagar", () => {
+    expect(contaEhAlerta(conta({ name: "Salário", tipo: "receita", amount: -4145.56, vencido: true }))).toBe(false);
+    expect(agruparSino([conta({ tipo: "receita", vencido: true })], [])).toEqual([]);
+  });
+
   it("sem nada vencendo, nenhum grupo", () => {
     expect(agruparSino([conta({ diasAteVencer: 30 })], [])).toEqual([]);
     expect(resumoSino([])).toEqual({

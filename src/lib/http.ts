@@ -34,8 +34,22 @@ async function unwrap(res: Response) {
   return data;
 }
 
+// GET identico ja em voo e compartilhado, nao duplicado: foco +
+// visibilitychange disparam a revalidacao do Inicio duas vezes, e
+// sino/tela pedem a mesma rota na mesma montagem. So deduplica o
+// voo - terminou, a proxima chamada busca de novo (sem cache aqui).
+const getEmVoo = new Map<string, Promise<unknown>>();
+
 export function getJson<T>(url: string): Promise<T> {
-  return fetch(url, { signal: AbortSignal.timeout(20000), cache: "no-store" }).then(unwrap);
+  const existente = getEmVoo.get(url);
+  if (existente) return existente as Promise<T>;
+  const pedido = fetch(url, { signal: AbortSignal.timeout(20000), cache: "no-store" })
+    .then(unwrap)
+    .finally(() => {
+      if (getEmVoo.get(url) === pedido) getEmVoo.delete(url);
+    });
+  getEmVoo.set(url, pedido);
+  return pedido as Promise<T>;
 }
 
 export function postJson<T>(url: string, body: unknown): Promise<T> {

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { validarBackup, planejarRestauracao, type EstadoExistente } from "@/lib/backupRestore";
 import { converterBackupMeuControle } from "@/lib/meuControleBackup";
@@ -108,5 +110,32 @@ describe("paridade calculos importacao real", () => {
     expect(c.removerTransacoesMc).not.toContain("mc-lanc-nov");
     expect(c.removerTransacoesMc).not.toContain("mc-lanc-parcFut");
     expect(validarBackup(b2).removerTransacoesMc).toContain("mc-lanc-sal");
+  });
+});
+
+describe("@regression restore backup 2026-12-23", () => {
+  it("removerTransacoesMc nao e' secao desconhecida/ignorada", () => {
+    const validado = validarBackup(backup);
+    expect(validado.avisosValidacao.join(" ")).not.toMatch(/removerTransacoesMc/);
+    // Arquivo ja convertido (formato interno) reenviado: a lista de
+    // remocao sobrevive a validacao em vez de ser descartada.
+    const convertido = converterBackupMeuControle(backup);
+    convertido.removerTransacoesMc = ["mc-lanc-legado", "mc-lanc-legado", 42, ""];
+    const revalidado = validarBackup(convertido);
+    expect(revalidado.removerTransacoesMc).toEqual(["mc-lanc-legado"]);
+    expect(revalidado.avisosValidacao.join(" ")).not.toMatch(/ignoradas/);
+  });
+
+  it("reconciliacao manda boolean[] via tx.array (postgres.js 42846)", () => {
+    // Array JS de booleanos puro vira boolean escalar no postgres.js e
+    // o cast ::boolean[] abortava o restore inteiro ("Erro interno",
+    // nada gravado). Guarda de fonte: todo ::boolean[] da
+    // reconciliacao tem que nascer de tx.array(...).
+    const fonte = readFileSync(join(process.cwd(), "src", "lib", "backupRestoreDb.ts"), "utf8");
+    const codigo = fonte.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    const casts = [...codigo.matchAll(/::boolean\[\]/g)];
+    expect(casts.length).toBeGreaterThan(0);
+    expect(codigo).not.toMatch(/\$\{lote\.map\([^}]*\)\}::boolean\[\]/);
+    expect([...codigo.matchAll(/tx\.array\(lote\.map/g)]).toHaveLength(casts.length);
   });
 });
