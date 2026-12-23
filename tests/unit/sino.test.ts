@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  agruparReceitasSino,
   agruparSino,
   contaEhAlerta,
   faturasAlerta,
+  receitaEhAlerta,
+  resumoReceitasSino,
   resumoSino,
   type ContaAlerta,
+  type ReceitaAlerta,
 } from "@/lib/sino";
 
 function conta(parcial: Partial<ContaAlerta>): ContaAlerta {
@@ -129,6 +133,49 @@ describe("sino - so vencidos e proximos 7 dias reais", () => {
 
   it("salario/receita nunca alerta como a pagar", () => {
     expect(contaEhAlerta(conta({ name: "Salário", tipo: "receita", amount: -4145.56, vencido: true }))).toBe(false);
+    expect(agruparSino([conta({ tipo: "receita", vencido: true })], [])).toEqual([]);
+  });
+
+  it("receita fixa/salario: secao separada a receber, atrasada/hoje/7 dias", () => {
+    const receita = (parcial: Partial<ReceitaAlerta>): ReceitaAlerta => ({
+      id: "r1",
+      descricao: "Salário",
+      valor: 4000,
+      vencimento: "2026-12-23",
+      status: "a_receber",
+      conta: "Mercado Pago",
+      ...parcial,
+    });
+    const hoje = "2026-12-23";
+    expect(receitaEhAlerta(receita({ vencimento: "2026-12-20", status: "atrasada" }), hoje)).toBe(true);
+    expect(receitaEhAlerta(receita({ vencimento: "2026-12-23" }), hoje)).toBe(true);
+    expect(receitaEhAlerta(receita({ vencimento: "2026-12-30" }), hoje)).toBe(true);
+    expect(receitaEhAlerta(receita({ vencimento: "2026-12-31" }), hoje)).toBe(false);
+    expect(receitaEhAlerta(receita({ status: "recebida", vencimento: "2026-12-20" }), hoje)).toBe(false);
+
+    const grupos = agruparReceitasSino(
+      [
+        receita({ id: "atrasada", valor: 1000, vencimento: "2026-12-20", status: "atrasada" }),
+        receita({ id: "hoje", valor: 4000, vencimento: "2026-12-23" }),
+        receita({ id: "depois", valor: 500, vencimento: "2026-12-28" }),
+        receita({ id: "longe", valor: 999, vencimento: "2027-01-05" }),
+        receita({ id: "recebida", valor: 888, vencimento: "2026-12-23", status: "recebida" }),
+      ],
+      hoje,
+    );
+    expect(grupos.map((g) => g.chave)).toEqual(["atrasadas", "hoje", "proximos7"]);
+    expect(grupos.map((g) => g.titulo)).toEqual([
+      "Atrasadas",
+      "Recebe hoje",
+      "Próximos 7 dias",
+    ]);
+    expect(resumoReceitasSino(grupos)).toEqual({
+      totalItens: 3,
+      atrasadas: 1,
+      proximas: 2,
+      totalValor: 5500,
+    });
+    // E continua fora dos grupos a pagar.
     expect(agruparSino([conta({ tipo: "receita", vencido: true })], [])).toEqual([]);
   });
 
