@@ -440,8 +440,11 @@ export function FolhaFatura({
             const itensVisiveis = categoriaSelecionada
               ? f.itens.filter((item) => categoriaEfetivaItemFatura(item, f.itens) === categoriaSelecionada)
               : f.itens;
+            // Linhas auto/auto/auto/1fr: a lista de itens atravessa as linhas 2–4 e
+            // o vão extra cai só na última linha — gráfico, resumo e botões ficam
+            // colados no topo da coluna direita, sem buraco entre gráfico e resumo.
             return (
-              <section key={f.mesFatura} className="card overflow-hidden lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" aria-label={`Fatura de ${nomeMes(f.mesFatura)}`}>
+              <section key={f.mesFatura} className="card overflow-hidden lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:grid-rows-[auto_auto_auto_1fr]" aria-label={`Fatura de ${nomeMes(f.mesFatura)}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 lg:col-span-2">
                   <div>
                     <p className="font-medium text-ink">Fatura de {nomeMes(f.mesFatura).toLowerCase()}</p>
@@ -609,7 +612,7 @@ export function FolhaFatura({
                   )}
                 </dl>
 
-                <div className="flex flex-wrap justify-end gap-2 border-t border-pine/8 px-4 py-3 lg:col-start-2 lg:row-start-4 lg:self-end">
+                <div className="flex flex-wrap justify-end gap-2 border-t border-pine/8 px-4 py-3 lg:col-start-2 lg:row-start-4 lg:self-start">
                   <a
                     href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${f.mesFatura}`}
                     className="btn-ghost text-sm"
