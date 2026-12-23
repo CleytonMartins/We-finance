@@ -81,7 +81,7 @@ export const NOVIDADES_3_0: Novidade[] = [
   {
     titulo: "Extrato, PDF e organização",
     texto:
-      "Extrato em grade fixa compacta sem campo sobrepondo outro, agrupado por dia e decrescente; fatura completa no Extrato/PDF/CSV; Mais agrupado com busca e ícones; Ajustes em grupos recolhidos com +; tema claro/escuro/automático; PIN/Face ID; tour de primeiro acesso; Adicionar app no fim do Mais e da barra lateral.",
+      "Extrato em grade fixa compacta sem campo sobrepondo outro, agrupado por dia e decrescente; fatura completa no Extrato/PDF/CSV; PDF profissional de extrato/fatura com cabeçalho, cards, composição conferida, gráfico de categorias, segregação por contas/cartões, pagos/pendentes e dias, fontes embutidas e compartilhamento pelo celular; Mais agrupado com busca e ícones; Ajustes em grupos recolhidos com +; tema claro/escuro/automático; PIN/Face ID; tour de primeiro acesso; Adicionar app no fim do Mais e da barra lateral.",
   },
   {
     titulo: "Base WeFinance mantida",
