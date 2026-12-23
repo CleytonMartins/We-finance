@@ -9,6 +9,8 @@ import { handle, requireHousehold } from "@/lib/api";
 import { restaurarBackup } from "@/lib/backupRestoreDb";
 import { lerBackupDoCorpo } from "../corpo";
 
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   return handle(async () => {
     const { session, householdId } = await requireHousehold();

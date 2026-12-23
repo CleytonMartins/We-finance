@@ -123,6 +123,7 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     }));
 
   const transacoes: Obj[] = [];
+  const removerTransacoesMc: string[] = [];
   const divisoesDeGastos: Obj[] = [];
   const transferenciasProgramadas: Obj[] = [];
 
@@ -151,16 +152,20 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
   const usadoEstorno = new Map<string, number>();
 
   for (const l of lancOrigem) {
-    if (!dataOk(l.data) || !contaPorId.has(String(l.conta)) || cents(l.valor) === 0) continue;
-    if (inicioUso && String(l.data).slice(0, 7) < inicioUso) continue; // antes da trava D0
-    if (l.fatK) continue; // pagamento de fatura entra por db.pag
+    const marcarRemocao = () => {
+      const base = `mc-lanc-${String(l.id)}`;
+      removerTransacoesMc.push(base, `${base}-saida`, `${base}-entrada`, `${base}-original`);
+    };
+    if (!dataOk(l.data) || !contaPorId.has(String(l.conta)) || cents(l.valor) === 0) { marcarRemocao(); continue; }
+    if (inicioUso && String(l.data).slice(0, 7) < inicioUso) { marcarRemocao(); continue; } // antes da trava D0
+    if (l.fatK) { marcarRemocao(); continue; } // pagamento de fatura entra por db.pag
     // Regra do Cleyton: nao levar lancamento futuro (principalmente fixa),
     // senao duplica com a geracao do clone. So parcela de cartao ja assumida
     // (grupo de parcelamento) entra futura; fixa futura nasce do modelo.
     if (l.data > hoje) {
       const contaFut = contaPorId.get(String(l.conta))!;
       const parcelaCartao = contaFut.tipo === "Cartão" && l.tipo === "D" && !l.rec && (l.grp || /\(\d+\s*\/\s*\d+\)\s*$/.test(texto(l.desc)));
-      if (!parcelaCartao) continue;
+      if (!parcelaCartao) { marcarRemocao(); continue; }
     }
     const conta = contaPorId.get(String(l.conta))!;
     const ehCartao = conta.tipo === "Cartão";
@@ -357,5 +362,6 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     cofrinhoConfig,
     cofrinhoLotes,
     cofrinhoCreditos,
+    removerTransacoesMc,
   };
 }
