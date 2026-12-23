@@ -100,3 +100,14 @@
     @apply font-semibold text-honey-deep underline-offset-4 hover:underline;
   }
 }
+
+/* Tema escuro grafite (paridade Meu Controle): sem neon, superficies escuras. */
+html[data-theme="dark"] body { background-color:#171a18; background-image:none; color:#ece9e0; }
+html[data-theme="dark"] .card { background-color:#20241f; border-color:rgba(236,233,224,.12); color:#ece9e0; }
+html[data-theme="dark"] .input { background-color:rgba(255,255,255,.06); border-color:rgba(236,233,224,.18); color:#ece9e0; }
+html[data-theme="dark"] .text-ink { color:#ece9e0 !important; }
+html[data-theme="dark"] .text-ink\/70, html[data-theme="dark"] .text-ink\/75, html[data-theme="dark"] .text-ink\/80 { color:rgba(236,233,224,.78) !important; }
+html[data-theme="dark"] .bg-cream { background-color:#20241f !important; }
+html[data-theme="dark"] .bg-ivory { background-color:#171a18 !important; }
+html[data-theme="dark"] .bg-white\/70 { background-color:rgba(255,255,255,.06) !important; }
+html[data-theme="dark"] select option { color:#22241f; }

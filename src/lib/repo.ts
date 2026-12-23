@@ -1932,7 +1932,7 @@ export async function createInstallmentPurchase(householdId: string, t: {
 }): Promise<{ groupId: string; count: number; installmentCents: number[]; totalCents: number }> {
   await assertAccountInHousehold(householdId, t.accountId);
   await assertParticipantesValidos(householdId, t.divisao);
-  const n = Math.max(2, Math.min(360, Math.trunc(t.installments)));
+  const n = Math.max(2, Math.min(420, Math.trunc(t.installments)));
   const groupId = newId();
   const parts = installmentPlanCents(toCents(Math.abs(t.amount)), n, t.mode);
   const baseDate = toDateOnly(t.date);
@@ -3519,7 +3519,7 @@ export async function editarLancamento(
 export async function excluirLancamento(
   householdId: string,
   id: string,
-  escopo?: "so_esta" | "esta_e_futuras",
+  escopo?: "so_esta" | "esta_e_futuras" | "todas",
   userId?: string | null
 ): Promise<{ removidos: number; exclusaoId: string | null }> {
   const [atual] = await sql`
@@ -3582,12 +3582,13 @@ export async function excluirLancamento(
     return { removidos: lados.length, exclusaoId };
   }
 
-  const futuras = escopo === "esta_e_futuras" && Boolean(atual.installment_group_id);
-  const alvo = futuras
-    ? await sql`SELECT t.*, a.type AS conta_tipo
-                FROM transactions t JOIN accounts a ON a.id = t.account_id
-                WHERE t.installment_group_id = ${atual.installment_group_id}
-                  AND t.date >= ${atual.date}`
+  const grupo = atual.installment_group_id
+    ? sql`t.installment_group_id = ${atual.installment_group_id}`
+    : atual.bill_id ? sql`t.bill_id = ${atual.bill_id}` : null;
+  const alvo = grupo && escopo === "todas"
+    ? await sql`SELECT t.*, a.type AS conta_tipo FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE ${grupo} AND a.household_id=${householdId}`
+    : grupo && escopo === "esta_e_futuras"
+    ? await sql`SELECT t.*, a.type AS conta_tipo FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE ${grupo} AND a.household_id=${householdId} AND t.date >= ${atual.date}`
     : [atual];
 
   // Retrato antes do DELETE: as linhas exatas (sem a coluna do JOIN),

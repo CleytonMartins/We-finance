@@ -219,7 +219,24 @@ export default function LeitorCamera({
       const resultado = await leitor.decodeFromImageUrl(url);
       receberLeitura(resultado.getText());
     } catch {
-      setErro("Não achei código nessa foto. Tente uma foto mais perto e sem reflexo, ou cole os números do código.");
+      // Sem código legível: OCR no aparelho lê loja/valor/data impressos.
+      try {
+        setAviso("Lendo a foto do cupom...");
+        const { createWorker } = await import("tesseract.js");
+        const worker = await createWorker("por");
+        const { data } = await worker.recognize(arquivo);
+        await worker.terminate();
+        const texto = data.text || "";
+        const valores = [...texto.matchAll(/(?:TOTAL|VALOR(?:\s+A\s+PAGAR)?|R\$)\D{0,12}([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2})/gi)].map(m=>m[1]);
+        const maior = valores.map(v=>lerValorBR(v)??0).sort((a,b)=>b-a)[0];
+        const dataMatch = texto.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+        const loja = texto.split("\n").map(l=>l.trim()).find(l=>l.length>3&&/[A-Za-z]/.test(l));
+        setModo("cupom");
+        setForm(f=>({...f,valor:maior?maior.toFixed(2).replace(".",","):f.valor,descricao:loja||f.descricao||"Cupom",data:dataMatch?`${dataMatch[3]}-${dataMatch[2]}-${dataMatch[1]}`:f.data}));
+        setAviso(maior?"Li a foto e preenchi o que deu — confira valor, loja e data antes de confirmar.":"Li a foto, mas não achei o valor. Digite o valor do cupom.");
+      } catch {
+        setErro("Não achei código nem texto nessa foto. Tente mais perto e sem reflexo, ou cole os números do código.");
+      }
     } finally {
       URL.revokeObjectURL(url);
       e.target.value = "";

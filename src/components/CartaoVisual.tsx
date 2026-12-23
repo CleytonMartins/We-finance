@@ -102,6 +102,8 @@ export default function CartaoVisual({
   const [erro, setErro] = useState("");
   const [pagandoFatura, setPagandoFatura] = useState<string | null>(null);
   const [estornando, setEstornando] = useState<ItemFatura | null>(null);
+  const [filtroFatura, setFiltroFatura] = useState<"a_pagar"|"pagos"|"todas">("a_pagar");
+  const [mesSel, setMesSel] = useState<string>("");
 
   const resumo = cartao.resumo;
   const faturaAtual = resumo?.faturaAberta ?? resumo?.faturaAPagar ?? null;
@@ -270,7 +272,15 @@ export default function CartaoVisual({
               Nenhuma compra neste cartão ainda. As faturas aparecem aqui conforme você lança.
             </p>
           )}
-          {cartao.faturas.map((f) => (
+          <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filtrar faturas">
+            {([["a_pagar","A pagar"],["pagos","Pagos"],["todas","Todas"]] as const).map(([v,r])=>(
+              <button key={v} role="tab" aria-selected={filtroFatura===v} onClick={()=>setFiltroFatura(v)} className={`chip px-3 py-1.5 ${filtroFatura===v?"bg-pine text-cream":"bg-pine/[0.06] text-ink/75"}`}>{r}</button>))}
+            <select aria-label="Mês da fatura" value={mesSel} onChange={e=>setMesSel(e.target.value)} className="input w-auto py-1.5">
+              <option value="">Todos os meses</option>
+              {cartao.faturas.map(f=><option key={f.mesFatura} value={f.mesFatura}>{nomeMes(f.mesFatura)}</option>)}
+            </select>
+          </div>
+          {cartao.faturas.filter(f=>(!mesSel||f.mesFatura===mesSel)&&(filtroFatura==="todas"||(filtroFatura==="pagos"?f.status==="paga":f.restante>0))).map((f) => (
             <div key={f.mesFatura} className="card overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                 <div>

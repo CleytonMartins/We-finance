@@ -28,7 +28,17 @@ export type Fluxo =
   | "auto" // o proprio numero manda (ex.: sobra, saldo, variacao)
   | "neutro"; // magnitude pura, sem sinal nem cor (ex.: um alvo de meta)
 
-const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+export const MOEDAS = ["BRL","USD","EUR","GBP","MXN","ARS"] as const;
+export function moedaAtual(): string {
+  if (typeof window === "undefined") return "BRL";
+  const m = localStorage.getItem("wf_moeda") || "BRL";
+  return (MOEDAS as readonly string[]).includes(m) ? m : "BRL";
+}
+export function idiomaAtual(): string {
+  if (typeof window === "undefined") return "pt-BR";
+  return localStorage.getItem("wf_idioma") || "pt-BR";
+}
+function fmt() { return new Intl.NumberFormat(idiomaAtual(), { style: "currency", currency: moedaAtual() }); }
 
 // Sinal explicito para saida/entrada. O "−" e' o menos tipografico (U+2212),
 // nao o hifen: alinha melhor com os digitos tabulares das tabelas.
@@ -44,9 +54,9 @@ export function valorComFluxo(valor: number, fluxo: Fluxo = "auto"): number {
 export function formatarDinheiro(valor: number, fluxo: Fluxo = "auto"): string {
   const v = valorComFluxo(valor, fluxo);
   // Zero nunca leva sinal: "−R$ 0,00" e' ruido e sugere um debito que nao existe.
-  if (v === 0) return BRL.format(0);
-  if (v < 0) return `${MENOS}${BRL.format(Math.abs(v))}`;
-  return BRL.format(v);
+  if (v === 0) return fmt().format(0);
+  if (v < 0) return `${MENOS}${fmt().format(Math.abs(v))}`;
+  return fmt().format(v);
 }
 
 // Classe de cor correspondente, para a cor nunca discordar do sinal.

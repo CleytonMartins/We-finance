@@ -6,6 +6,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import SinoNotificacoes from "./SinoNotificacoes";
 import AvisoDesfazer from "./AvisoDesfazer";
+import AdicionarApp from "./AdicionarApp";
+import TemaToggle from "./TemaToggle";
 
 // Menus da 1.1.0: nomes em linguagem do dia a dia, orientados a acao.
 // A barra principal tem no maximo 5 itens (Início, Extrato, A pagar,
@@ -39,6 +41,7 @@ export default function NavBar() {
   const router = useRouter();
   const { data: session } = useSession();
   const [maisAberto, setMaisAberto] = useState(false);
+  const [sidebarAberta, setSidebarAberta] = useState(true);
   const maisRef = useRef<HTMLDivElement>(null);
 
   // Menu suspenso precisa fechar clicando fora e no Esc; sem isso ele fica
@@ -90,7 +93,7 @@ export default function NavBar() {
             <span className="font-serif text-2xl text-cream">Finance</span>
           </Link>
 
-          <nav className="hidden items-center gap-1 lg:flex">
+          <nav className="hidden items-center gap-1 lg:hidden">
             {principais.map((link) => {
               const ativo = pathname === link.href;
               return (
@@ -160,7 +163,7 @@ export default function NavBar() {
             >
               + Lançar
             </Link>
-            <SinoNotificacoes />
+            <button onClick={()=>setSidebarAberta(v=>!v)} aria-label={sidebarAberta?"Recolher menu":"Abrir menu"} className="hidden rounded-lg px-2 py-1.5 text-cream/80 hover:bg-cream/10 lg:inline">{sidebarAberta?"◀":"☰"}</button><TemaToggle /><SinoNotificacoes />
             {primeiroNome && (
               <span className="hidden text-sm text-cream/70 md:inline">Olá, {primeiroNome}</span>
             )}
@@ -204,6 +207,7 @@ export default function NavBar() {
                 </Link>
               ))}
             </div>
+            <AdicionarApp />
             <button
               onClick={sair}
               className="mt-4 w-full rounded-lg px-3 py-2 text-left text-sm text-cream/60 hover:bg-cream/5"
@@ -244,6 +248,19 @@ export default function NavBar() {
         </div>
       </nav>
 
+      {sidebarAberta && (
+        <aside className="fixed bottom-0 left-0 top-[57px] z-30 hidden w-60 overflow-y-auto bg-pine px-3 py-4 text-cream lg:block" aria-label="Menu completo">
+          {[...principais, ...mais].map((link) => (
+            <Link key={link.href} href={link.href} className={`block rounded-lg px-3 py-2 ${pathname===link.href?"bg-cream/10 text-honey-soft":"text-cream/85 hover:bg-cream/5"}`}>
+              <span className="block text-sm font-medium">{link.label}</span>
+              <span className="mt-0.5 block text-xs leading-snug text-cream/50">{link.desc}</span>
+            </Link>
+          ))}
+          <div className="mt-2 border-t border-cream/10 pt-2"><AdicionarApp /></div>
+          <button onClick={sair} className="mt-2 w-full rounded-lg px-3 py-2 text-left text-sm text-cream/60 hover:bg-cream/5">Sair</button>
+        </aside>
+      )}
+      <style>{`@media (min-width:1024px){ body{ padding-left:${sidebarAberta ? 15 : 0}rem; } }`}</style>
       <AvisoDesfazer />
     </>
   );

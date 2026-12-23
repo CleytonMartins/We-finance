@@ -181,7 +181,13 @@ function TransacoesLista() {
       } else if (t.type === "estorno") {
         await deleteJson(`/api/estornos?id=${t.id}`);
       } else {
-        exclusaoId = (await deleteJson<{ exclusaoId?: string | null }>(`/api/contas-a-pagar/lancamento?id=${t.id}&escopo=so_esta`)).exclusaoId ?? undefined;
+        let escopo = "so_esta";
+        if (t.installmentTotal && t.installmentTotal > 1) {
+          const resp = window.prompt("Excluir parcelado: digite 1 = somente esta, 2 = esta e próximas, 3 = todas", "1");
+          if (resp === null) { setApagandoId(null); return undefined; }
+          escopo = resp === "3" ? "todas" : resp === "2" ? "esta_e_futuras" : "so_esta";
+        }
+        exclusaoId = (await deleteJson<{ exclusaoId?: string | null }>(`/api/contas-a-pagar/lancamento?id=${t.id}&escopo=${escopo}`)).exclusaoId ?? undefined;
       }
       await load();
       setErro("");
@@ -465,7 +471,7 @@ function TransacoesLista() {
                 <input
                   type="number"
                   min="1"
-                  max="360"
+                  max="420"
                   value={form.installments}
                   onChange={(e) => setForm({ ...form, installments: e.target.value })}
                   className="input"
