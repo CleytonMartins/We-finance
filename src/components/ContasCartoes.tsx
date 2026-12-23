@@ -378,6 +378,19 @@ export function FolhaFatura({
     .sort((a, b) => b.mesFatura.localeCompare(a.mesFatura))
     .map((f) => f.mesFatura);
   const visiveis = filtrarFaturas(cartao.faturas, aba, mes || null);
+  // PDF/Pagar do topo da janela agem na fatura em foco: a do mês
+  // escolhido nos filtros, senão a primeira visível (a principal).
+  const faturaTopo =
+    (mes ? cartao.faturas.find((f) => f.mesFatura === mes) : null) ??
+    visiveis[0] ??
+    principal;
+  const faltaTopo = faturaTopo ? faturaTopo.restanteReal ?? faturaTopo.restante : 0;
+  const soLegadoTopo = faturaTopo
+    ? (faturaTopo.legado ?? 0) > 0 && faltaTopo <= 0 && faturaTopo.restante > 0
+    : false;
+  const faturaPagando = pagandoFatura
+    ? cartao.faturas.find((f) => f.mesFatura === pagandoFatura) ?? null
+    : null;
 
   return (
     <FolhaDetalhe
@@ -401,15 +414,14 @@ export function FolhaFatura({
       }
       aoFechar={aoFechar}
     >
-        {aoLancar && (
-          <button type="button" className="btn-primary mb-4" onClick={aoLancar}>
-            + Lançar neste cartão
-          </button>
-        )}
-
         <ErroBanner mensagem={erro} />
 
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filtrar faturas">
+          {aoLancar && (
+            <button type="button" className="btn-primary" onClick={aoLancar}>
+              + Lançar neste cartão
+            </button>
+          )}
           {(
             [
               ["a_pagar", "A pagar"],
@@ -441,6 +453,46 @@ export function FolhaFatura({
               </option>
             ))}
           </select>
+          {faturaTopo && (
+            <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              <a
+                href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${faturaTopo.mesFatura}`}
+                className="btn-ghost text-sm"
+                title={`PDF da fatura de ${nomeMes(faturaTopo.mesFatura).toLowerCase()}`}
+              >
+                PDF da fatura
+              </a>
+              {faltaTopo > 0 ? (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    setPagandoFatura(pagandoFatura === faturaTopo.mesFatura ? null : faturaTopo.mesFatura);
+                    setEstornando(null);
+                    setErro("");
+                  }}
+                >
+                  {pagandoFatura === faturaTopo.mesFatura ? "Cancelar" : "Pagar fatura"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-ghost text-sm"
+                  onClick={() =>
+                    avisarSemAcao(
+                      soLegadoTopo
+                        ? "Nada a pagar: o que resta nesta fatura é só importado antigo, de antes do início do controle."
+                        : faturaTopo.total > 0
+                        ? "Esta fatura já está paga — não há nada para pagar aqui."
+                        : "Esta fatura não tem compras — não há nada para pagar aqui."
+                    )
+                  }
+                >
+                  Fatura já paga
+                </button>
+              )}
+            </span>
+          )}
         </div>
 
         <div className="mt-4 space-y-4">
@@ -476,7 +528,7 @@ export function FolhaFatura({
             // Linhas auto/auto/1fr: a lista de itens atravessa as linhas 2–3 e
             // o vão extra cai só na última linha — gráfico e resumo ficam
             // colados no topo da coluna direita, sem buraco entre eles.
-            // PDF/Pagar moram no cabeçalho da fatura, não no rodapé.
+            // PDF/Pagar moram no topo da janela, junto de + Lançar e dos filtros.
             return (
               <section key={f.mesFatura} className="card overflow-hidden lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:grid-rows-[auto_auto_1fr]" aria-label={`Fatura de ${nomeMes(f.mesFatura)}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 lg:col-span-2">
@@ -489,46 +541,7 @@ export function FolhaFatura({
                       Toque num item para editar · toque na categoria para trocar
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    {chipStatus(f)}
-  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <a
-                      href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${f.mesFatura}`}
-                      className="btn-ghost text-sm"
-                    >
-                      PDF da fatura
-                    </a>
-                    {faltaReal > 0 ? (
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        onClick={() => {
-                          setPagandoFatura(pagandoFatura === f.mesFatura ? null : f.mesFatura);
-                          setEstornando(null);
-                          setErro("");
-                        }}
-                      >
-                        {pagandoFatura === f.mesFatura ? "Cancelar" : "Pagar fatura"}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-ghost text-sm"
-                        onClick={() =>
-                          avisarSemAcao(
-                            soLegado
-                              ? "Nada a pagar: o que resta nesta fatura é só importado antigo, de antes do início do controle."
-                              : f.total > 0
-                              ? "Esta fatura já está paga — não há nada para pagar aqui."
-                              : "Esta fatura não tem compras — não há nada para pagar aqui."
-                          )
-                        }
-                      >
-                        Fatura já paga
-                      </button>
-                    )}
-                  </div>
-                  </div>
+                  {chipStatus(f)}
                 </div>
 
                 <div className="lg:col-start-2 lg:row-start-2">
@@ -716,31 +729,31 @@ export function FolhaFatura({
                 </dl>
 
 
-                {pagandoFatura === f.mesFatura && (
-                  <FolhaDetalhe
-                    tamanho="media"
-                    eyebrow="Fatura do cartão"
-                    titulo={`Pagar fatura de ${nomeMes(f.mesFatura).toLowerCase()}`}
-                    subtitulo={cartao.name}
-                    aoFechar={() => setPagandoFatura(null)}
-                  >
-                  <PagarFaturaForm
-                    cartao={cartao}
-                    fatura={{ ...f, restante: faltaReal }}
-                    contas={contas.filter((c) => c.type !== "CARTAO")}
-                    aoSalvar={() => {
-                      setPagandoFatura(null);
-                      aoAtualizar();
-                    }}
-                    aoCancelar={() => setPagandoFatura(null)}
-                    aoErrar={setErro}
-                  />
-                  </FolhaDetalhe>
-                )}
               </section>
             );
           })}
         </div>
+      {faturaPagando && (
+        <FolhaDetalhe
+          tamanho="media"
+          eyebrow="Fatura do cartão"
+          titulo={`Pagar fatura de ${nomeMes(faturaPagando.mesFatura).toLowerCase()}`}
+          subtitulo={cartao.name}
+          aoFechar={() => setPagandoFatura(null)}
+        >
+          <PagarFaturaForm
+            cartao={cartao}
+            fatura={{ ...faturaPagando, restante: faturaPagando.restanteReal ?? faturaPagando.restante }}
+            contas={contas.filter((c) => c.type !== "CARTAO")}
+            aoSalvar={() => {
+              setPagandoFatura(null);
+              aoAtualizar();
+            }}
+            aoCancelar={() => setPagandoFatura(null)}
+            aoErrar={setErro}
+          />
+        </FolhaDetalhe>
+      )}
       {trocandoCategoria && (
         <FolhaDetalhe
           tamanho="media"
