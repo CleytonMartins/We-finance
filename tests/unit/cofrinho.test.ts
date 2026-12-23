@@ -1,13 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { aliquotaIOF, aliquotaIR, iofRetiradaCents, projetarCofrinhoCents, rendimentoDiaCents } from "@/lib/cofrinho";
+import { aliquotaIOF, aliquotaIR, iofRetiradaCents, projetarCofrinhoCents, rendimentoDiaCents, taxaDiaEfetiva } from "@/lib/cofrinho";
 
 describe("cofrinho CDI (paridade Meu Controle)", () => {
   it("IR regressivo por idade do aporte", () => {
     expect(aliquotaIR(30)).toBe(0.225); expect(aliquotaIR(200)).toBe(0.2);
     expect(aliquotaIR(400)).toBe(0.175); expect(aliquotaIR(800)).toBe(0.15);
   });
-  it("dia útil líquido: R$ 5.007,55 a 130% CDI, taxa 0,050788% => ~R$ 2,56", () => {
-    expect(rendimentoDiaCents(500755, 130, 0.00050788, 2)).toBe(256);
+  it("formula anual/252: R$ 5.007,55 a 130% CDI, taxa 0,050788% => R$ 2,52 liquido", () => {
+    // Prova do Mercado Pago (23/12/2026): saldo R$ 5.015,13, campanha
+    // 130% do CDI ate R$ 5.000, credito do dia +R$ 2,52. A formula
+    // antiga (%CDI x taxa do dia) dava 256/257 e divergia do banco.
+    expect(rendimentoDiaCents(500755, 130, 0.00050788, 2)).toBe(252);
+    expect(rendimentoDiaCents(500000, 130, 0.00050788, 2)).toBe(251);
+    expect(rendimentoDiaCents(501513, 130, 0.00050788, 2, { tetoCents: 500000 })).toBe(252);
+    // 100% do CDI volta a ser exatamente a taxa diaria oficial.
+    expect(taxaDiaEfetiva(100, 0.00050788)).toBeCloseTo(0.00050788, 12);
+    expect(taxaDiaEfetiva(130, 0.00050788)).toBeLessThan(1.3 * 0.00050788);
+  });
+  it("teto opcional: excedente rende o % acima do teto (padrao 100%)", () => {
+    // R$ 10.000 com teto de R$ 5.000 a 130%: metade a 130%, metade a 100%.
+    const comTeto = rendimentoDiaCents(1000000, 130, 0.00050788, 2, { tetoCents: 500000 });
+    const semTeto = rendimentoDiaCents(1000000, 130, 0.00050788, 2);
+    const soCem = rendimentoDiaCents(1000000, 100, 0.00050788, 2);
+    expect(comTeto).toBeLessThan(semTeto);
+    expect(comTeto).toBeGreaterThan(soCem);
+    expect(comTeto).toBe(448);
+    // % acima do teto configuravel (ex.: 0 nao; 115% Meli+).
+    expect(rendimentoDiaCents(1000000, 130, 0.00050788, 2, { tetoCents: 500000, pctAcimaTeto: 115 }))
+      .toBeGreaterThan(comTeto);
   });
   it("IOF zera aos 30 dias e não entra na projeção", () => {
     expect(aliquotaIOF(2)).toBe(0.93); expect(aliquotaIOF(30)).toBe(0);
@@ -40,11 +60,11 @@ describe("cofrinho persistido: lotes, plano de credito e reconciliacao", () => {
     });
     expect(plano.semTaxa).toBe(false);
     expect(plano.creditos.map((c) => [c.data, c.valorCents, c.status])).toEqual([
-      ["2026-12-21", 256, "oficial"],
-      ["2026-12-22", 256, "oficial"],
+      ["2026-12-21", 252, "oficial"],
+      ["2026-12-22", 252, "oficial"],
     ]);
     // Juros compostos: a base do segundo dia inclui o credito do primeiro.
-    expect(plano.creditos[1].baseCents).toBe(501011);
+    expect(plano.creditos[1].baseCents).toBe(501007);
   });
 
   it("idempotente: dia ja creditado nao entra de novo no plano", () => {
@@ -76,6 +96,27 @@ describe("cofrinho persistido: lotes, plano de credito e reconciliacao", () => {
       "2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29",
     ]);
     expect(plano.creditos.every((c) => c.status === "provisorio")).toBe(true);
+  });
+
+  it("teto da conta alocado FIFO entre lotes no plano de creditos", () => {
+    const plano = planejarCreditos({
+      lotes: [
+        { chave: "antigo", valorCents: 400000, dataAporte: "2026-12-18" },
+        { chave: "novo", valorCents: 400000, dataAporte: "2026-12-18" },
+      ],
+      pctCDI: 130, inicio: "2026-12-18", hoje: "2026-12-22",
+      jaCreditados: new Set(),
+      taxaOficialPorData: new Map([["2026-12-21", TAXA]]),
+      ultimaDataOficial: "2026-12-21", ultimaTaxaOficial: TAXA,
+      tetoCents: 500000,
+    });
+    // Teto R$ 5.000: lote antigo inteiro a 130%, do novo so R$ 1.000.
+    expect(plano.creditos.map((c) => [c.chave, c.basePromocionalCents])).toEqual([
+      ["antigo", 400000],
+      ["novo", 100000],
+    ]);
+    const total = plano.creditos.reduce((soma, c) => soma + c.valorCents, 0);
+    expect(total).toBe(rendimentoDiaCents(800000, 130, TAXA, 3, { tetoCents: 500000 }));
   });
 
   it("sem taxa manual e sem serie oficial: nao inventa taxa nem credita", () => {
@@ -130,17 +171,23 @@ describe("cofrinho persistido: lotes, plano de credito e reconciliacao", () => {
 
   it("reconciliacao: taxa oficial menor devolve a diferenca; feriado estorna tudo", () => {
     const menor = reconciliarCredito({
-      baseCents: 501267, pctCDI: 130, idadeDias: 10, valorAtualCents: 256, taxaOficial: 0.0004,
+      baseCents: 501267, pctCDI: 130, idadeDias: 10, valorAtualCents: 252, taxaOficial: 0.0004,
     });
-    expect(menor).toEqual({ novoValorCents: 202, deltaCents: -54 });
+    expect(menor).toEqual({ novoValorCents: 199, deltaCents: -53 });
     const feriado = reconciliarCredito({
-      baseCents: 501267, pctCDI: 130, idadeDias: 10, valorAtualCents: 256, taxaOficial: null,
+      baseCents: 501267, pctCDI: 130, idadeDias: 10, valorAtualCents: 252, taxaOficial: null,
     });
-    expect(feriado).toEqual({ novoValorCents: 0, deltaCents: -256 });
+    expect(feriado).toEqual({ novoValorCents: 0, deltaCents: -252 });
     const igual = reconciliarCredito({
-      baseCents: 501267, pctCDI: 130, idadeDias: 10, valorAtualCents: 256, taxaOficial: TAXA,
+      baseCents: 501267, pctCDI: 130, idadeDias: 10, valorAtualCents: 252, taxaOficial: TAXA,
     });
     expect(igual.deltaCents).toBe(0);
+    // Com teto, a reconciliacao usa a base promocional guardada.
+    const comTeto = reconciliarCredito({
+      baseCents: 501513, pctCDI: 130, idadeDias: 4, valorAtualCents: 252,
+      taxaOficial: TAXA, basePromocionalCents: 500000, pctAcimaTeto: 100,
+    });
+    expect(comTeto.deltaCents).toBe(0);
   });
 });
 
@@ -215,5 +262,15 @@ describe("cofrinho: projecao por lote", () => {
     });
     expect(junto).toBe(separado);
     expect(projetarLotesCents({ ...args, lotes: [] })).toBe(0);
+  });
+
+  it("projecao com teto rende menos que sem teto e mais que 100% puro", () => {
+    const base = {
+      lotes: [{ valorCents: 1000000, dataAporte: "2026-12-01" }],
+      pctCDI: 130, taxaDiaCDI: 0.00050788, diasUteis: 126, hoje: "2026-12-23",
+    };
+    const comTeto = projetarLotesCents({ ...base, tetoCents: 500000 });
+    expect(comTeto).toBeLessThan(projetarLotesCents(base));
+    expect(comTeto).toBeGreaterThan(projetarLotesCents({ ...base, pctCDI: 100 }));
   });
 });
