@@ -19,8 +19,10 @@ import {
   type ItemFatura,
 } from "@/components/CartaoVisual";
 import {
+  categoriaEfetivaItemFatura,
   composicaoFatura,
   faturaPrincipal,
+  gastosPorCategoriaFatura,
   filtrarFaturas,
   rotuloStatusFatura,
   type AbaFatura,
@@ -207,6 +209,81 @@ export function CartaoCompacto({
   );
 }
 
+const CORES_CATEGORIA = ["#1C3A31", "#C6892B", "#B04A2F", "#356154", "#E7B75A", "#5C7C6F", "#8A9B8E", "#A9711C"];
+
+function GraficoCategoriasFatura({
+  fatura,
+  selecionada,
+  aoSelecionar,
+}: {
+  fatura: Fatura;
+  selecionada: string | null;
+  aoSelecionar: (categoria: string | null) => void;
+}) {
+  const [abertoCelular, setAbertoCelular] = useState(false);
+  const gastos = gastosPorCategoriaFatura(fatura.itens);
+  if (gastos.length === 0) return null;
+  const maior = gastos[0]?.liquidoCents ?? 1;
+  return (
+    <section className="border-t border-pine/8 bg-pine/[0.02] px-4 py-3 lg:border-t-0" aria-label="Gastos por categoria">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-3 text-left lg:pointer-events-none"
+        aria-expanded={abertoCelular}
+        onClick={() => setAbertoCelular((v) => !v)}
+      >
+        <span>
+          <span className="block text-sm font-semibold text-ink">Gastos por categoria</span>
+          <span className="block text-xs text-sage">Líquido de estornos · toque para filtrar os itens</span>
+        </span>
+        <span className="text-lg leading-none text-pine lg:hidden" aria-hidden="true">{abertoCelular ? "−" : "+"}</span>
+      </button>
+      <div className={`${abertoCelular ? "mt-3 block" : "hidden"} lg:mt-3 lg:block`}>
+        <ul className="space-y-2">
+          {gastos.map((g, i) => {
+            const ativa = selecionada === g.categoria;
+            return (
+              <li key={g.categoria}>
+                <button
+                  type="button"
+                  aria-pressed={ativa}
+                  onClick={() => aoSelecionar(ativa ? null : g.categoria)}
+                  className={`w-full rounded-xl px-2.5 py-2 text-left transition-colors ${ativa ? "bg-pine text-cream" : "hover:bg-pine/[0.05]"}`}
+                >
+                  <span className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="min-w-0 truncate font-medium">
+                      {g.icone ? `${g.icone} ` : ""}{g.categoria}
+                    </span>
+                    <span className="shrink-0 tabular-nums">
+                      <Money valor={g.liquidoCents / 100} fluxo="neutro" semCor /> · {g.percentual.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%
+                    </span>
+                  </span>
+                  <span className={`mt-1.5 block h-2 overflow-hidden rounded-full ${ativa ? "bg-cream/25" : "bg-pine/10"}`} aria-hidden="true">
+                    <span
+                      className="block h-full rounded-full"
+                      style={{ width: `${Math.max(3, (g.liquidoCents / maior) * 100)}%`, backgroundColor: ativa ? "#E7B75A" : CORES_CATEGORIA[i % CORES_CATEGORIA.length] }}
+                    />
+                  </span>
+                  {g.estornosCents > 0 && (
+                    <span className={`mt-1 block text-[11px] ${ativa ? "text-cream/75" : "text-sage"}`}>
+                      compras <Money valor={g.comprasCents / 100} fluxo="neutro" semCor /> − estornos <Money valor={g.estornosCents / 100} fluxo="neutro" semCor />
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {selecionada && (
+          <button type="button" className="btn-ghost mt-2 w-full text-sm" onClick={() => aoSelecionar(null)}>
+            Limpar filtro · mostrar todos os itens
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function FolhaFatura({
   cartao,
   contas,
@@ -231,6 +308,7 @@ export function FolhaFatura({
   const [estornando, setEstornando] = useState<ItemFatura | null>(null);
   const [detalheItem, setDetalheItem] = useState<{ item: ItemFatura; fatura: Fatura } | null>(null);
   const [editandoItem, setEditandoItem] = useState<ItemFatura | null>(null);
+  const [categoriaFiltro, setCategoriaFiltro] = useState<Record<string, string | null>>({});
 
   function motivoEstornarItem(f: Fatura, item: ItemFatura): string | null {
     const jaEstornado = f.itens
@@ -358,6 +436,10 @@ export function FolhaFatura({
             const comp = composicaoFatura(f);
             const faltaReal = f.restanteReal ?? f.restante;
             const soLegado = (f.legado ?? 0) > 0 && faltaReal <= 0 && f.restante > 0;
+            const categoriaSelecionada = categoriaFiltro[f.mesFatura] ?? null;
+            const itensVisiveis = categoriaSelecionada
+              ? f.itens.filter((item) => categoriaEfetivaItemFatura(item, f.itens) === categoriaSelecionada)
+              : f.itens;
             return (
               <section key={f.mesFatura} className="card overflow-hidden lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" aria-label={`Fatura de ${nomeMes(f.mesFatura)}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 lg:col-span-2">
@@ -370,8 +452,26 @@ export function FolhaFatura({
                   {chipStatus(f)}
                 </div>
 
-                <ul className="divide-y divide-pine/8 border-t border-pine/8 lg:row-span-2 lg:border-r lg:border-pine/8">
-                  {f.itens.map((item) => (
+                <div className="lg:col-start-2 lg:row-start-2">
+                  <GraficoCategoriasFatura
+                    fatura={f}
+                    selecionada={categoriaSelecionada}
+                    aoSelecionar={(categoria) =>
+                      setCategoriaFiltro((atual) => ({ ...atual, [f.mesFatura]: categoria }))
+                    }
+                  />
+                </div>
+
+                <ul className="divide-y divide-pine/8 border-t border-pine/8 lg:col-start-1 lg:row-span-3 lg:row-start-2 lg:border-r lg:border-pine/8">
+                  {categoriaSelecionada && (
+                    <li className="flex flex-wrap items-center justify-between gap-2 bg-honey/10 px-4 py-2 text-xs text-ink/80">
+                      <span>Mostrando só <strong>{categoriaSelecionada}</strong> · {itensVisiveis.length} item(ns)</span>
+                      <button type="button" className="font-semibold text-pine underline" onClick={() => setCategoriaFiltro((atual) => ({ ...atual, [f.mesFatura]: null }))}>
+                        Mostrar todos
+                      </button>
+                    </li>
+                  )}
+                  {itensVisiveis.map((item) => (
                     <li
                       key={item.id}
                       role="button"
@@ -392,6 +492,7 @@ export function FolhaFatura({
                         </p>
                         <p className="mt-0.5 text-xs leading-relaxed text-sage">
                           {formatDateBR(item.data)}
+                          {item.categoria ? ` · ${item.categoriaIcone ? `${item.categoriaIcone} ` : ""}${item.categoria}` : ""}
                         </p>
                         {(item.parcelaTotal != null && item.parcelaTotal > 1) || item.tipo === "estorno" || item.legado ? (
                           <p className="mt-1.5 flex flex-wrap gap-1.5">
@@ -441,7 +542,7 @@ export function FolhaFatura({
                       </div>
                     </li>
                   ))}
-                  {f.itens.length === 0 && (
+                  {itensVisiveis.length === 0 && (
                     <li className="px-4 py-3 text-sm text-sage">Sem compras nesta fatura.</li>
                   )}
                 </ul>
@@ -468,7 +569,7 @@ export function FolhaFatura({
                 )}
 
                 {/* Composição: compras − estornos = total; já pago + falta = total. */}
-                <dl className="space-y-1 border-t border-pine/8 bg-pine/[0.03] px-4 py-3 text-sm lg:self-start">
+                <dl className="space-y-1 border-t border-pine/8 bg-pine/[0.03] px-4 py-3 text-sm lg:col-start-2 lg:row-start-3 lg:self-start">
                   <div className="flex justify-between gap-3">
                     <dt className="text-sage">Compras</dt>
                     <dd><Money valor={comp.comprasCents / 100} fluxo="neutro" semCor /></dd>
@@ -508,7 +609,7 @@ export function FolhaFatura({
                   )}
                 </dl>
 
-                <div className="flex flex-wrap justify-end gap-2 border-t border-pine/8 px-4 py-3 lg:self-end">
+                <div className="flex flex-wrap justify-end gap-2 border-t border-pine/8 px-4 py-3 lg:col-start-2 lg:row-start-4 lg:self-end">
                   <a
                     href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${f.mesFatura}`}
                     className="btn-ghost text-sm"
