@@ -934,21 +934,18 @@ export default function DashboardPage() {
 
               <Atalhos />
 
-              {ehMesAtual && (
-                <CartoesInicio
-                  cartoes={dados?.cartoes}
-                  aoAtualizar={() => {
-                    cache.current.delete(mes);
-                    setRevalidacao((n) => n + 1);
-                  }}
-                />
-              )}
-
               <EntrouSaiuResultado casal={casal} pessoas={pessoas} mes={mes} />
 
               {ehMesAtual && (
                 <>
                   <PendentesEFaturas saldo={dados?.saldo} cartoes={dados?.cartoes} />
+                  <CartoesInicio
+                    cartoes={dados?.cartoes}
+                    aoAtualizar={() => {
+                      cache.current.delete(mes);
+                      setRevalidacao((n) => n + 1);
+                    }}
+                  />
                   <Cofrinho saldo={dados?.saldo} />
                 </>
               )}
