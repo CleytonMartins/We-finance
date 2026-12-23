@@ -49,6 +49,15 @@ const TRACOS: Record<NomeIcone, React.ReactNode> = {
       <path d="m9.5 15.5 2 2 3.5-4" />
     </>
   ),
+  // Setas circulares: repete todo mes
+  recorrencias: (
+    <>
+      <path d="M20 12a8 8 0 0 1-13.7 5.7L4 15.5" />
+      <path d="M4 20v-4.5h4.5" />
+      <path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5" />
+      <path d="M20 4v4.5h-4.5" />
+    </>
+  ),
   // Duas pessoas com seta de acerto entre elas
   dividir: (
     <>
