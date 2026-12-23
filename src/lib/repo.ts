@@ -950,6 +950,47 @@ function purgeOportunista() {
   );
 }
 
+// Sessao em UMA consulta: usuario (versao + senha temporaria) + casa
+// ativa + casa apagada. O callback JWT roda em TODA leitura de sessao
+// (cada rota de API + /api/auth/session) e fazia 2-3 consultas
+// SEQUENCIAIS (getUserById -> getHouseholdIdForUser ->
+// usuarioTemCasaApagada): com o banco em outra regiao, cada uma era um
+// RTT inteiro segurando a tela. A semantica e a mesma: versao
+// conferida a cada leitura, casa resolvida de novo, apagada marcada.
+// LIMIT 1 na casa ativa espelha getHouseholdIdForUser (sem ORDER BY).
+export async function sessaoDoUsuario(userId: string): Promise<{
+  sessionVersion: number;
+  mustChangePassword: boolean;
+  householdId: string | null;
+  casaApagada: boolean;
+} | null> {
+  const [row] = await sql`
+    SELECT u.session_version, u.must_change_password,
+      (SELECT hm.household_id
+         FROM household_members hm
+         JOIN households h ON h.id = hm.household_id
+        WHERE hm.user_id = u.id AND h.deleted_at IS NULL
+        LIMIT 1) AS household_id,
+      EXISTS (SELECT 1
+                FROM household_members hm
+                JOIN households h ON h.id = hm.household_id
+               WHERE hm.user_id = u.id AND h.deleted_at IS NOT NULL
+              ) AS casa_apagada
+    FROM users u
+    WHERE u.id = ${userId}
+  `;
+  purgeOportunista();
+  if (!row) return null;
+  const householdId = (row.household_id as string | null) ?? null;
+  return {
+    sessionVersion: Number(row.session_version ?? 1),
+    mustChangePassword: !!row.must_change_password,
+    householdId,
+    // Igual ao callback antigo: casaApagada so marca sem casa ativa.
+    casaApagada: !householdId && Boolean(row.casa_apagada),
+  };
+}
+
 export async function getHousehold(id: string): Promise<Row | undefined> {
   const [row] = await sql`SELECT * FROM households WHERE id = ${id}`;
   return row ? shapeHousehold(row) : undefined;
@@ -1250,40 +1291,7 @@ export async function updateEntity(householdId: string, id: string, patch: Row):
 
 // ---------- Accounts ----------
 
-async function shapeAccount(row: Row, knownEntity?: Row | null): Promise<Row> {
-  let entity = knownEntity;
-  if (entity === undefined) {
-    if (row.entity_id) {
-      const [e] = await sql`SELECT id, name, type, color FROM entities WHERE id = ${row.entity_id}`;
-      entity = e ?? null;
-    } else {
-      entity = null;
-    }
-  }
-  // Composicao do saldo (Fase B): inicial + entrou - saiu + ajustes
-  // = atual, por construcao (mesma semantica do backfill da 0031).
-  const [comp] = await sql`
-    SELECT
-      coalesce(sum(case
-        when t.type = 'income' and t.paid_at is not null then t.amount_cents
-        when t.type = 'estorno' then t.amount_cents
-        when t.type = 'transfer' and t.transfer_direction = 'entrada' then t.amount_cents
-        else 0 end), 0)::bigint AS entrou,
-      coalesce(sum(case
-        when t.type = 'expense' and (t.paid_at is not null or ${row.type} = 'CARTAO') then t.amount_cents
-        when t.type = 'transfer' and t.transfer_direction = 'saida' then t.amount_cents
-        else 0 end), 0)::bigint AS saiu,
-      coalesce(sum(case
-        when t.type = 'ajuste' and t.transfer_direction = 'entrada' then t.amount_cents
-        when t.type = 'ajuste' and t.transfer_direction = 'saida' then -t.amount_cents
-        else 0 end), 0)::bigint AS ajustes
-    FROM transactions t
-    JOIN accounts a ON a.id = t.account_id
-    JOIN households h ON h.id = a.household_id
-    WHERE t.account_id = ${row.id}
-      AND (h.inicio_controle IS NULL
-           OR substr(t.date, 1, 7) >= h.inicio_controle)
-  `;
+function montarShapeAccount(row: Row, entity: Row | null, comp: Row | undefined): Row {
   const inicialCents = Number(row.initial_balance_cents ?? 0);
   return {
     id: row.id,
@@ -1312,6 +1320,78 @@ async function shapeAccount(row: Row, knownEntity?: Row | null): Promise<Row> {
   };
 }
 
+// Composicao do saldo (Fase B): inicial + entrou - saiu + ajustes
+// = atual, por construcao (mesma semantica do backfill da 0031).
+const COMP_SALDO_SQL = `
+      coalesce(sum(case
+        when t.type = 'income' and t.paid_at is not null then t.amount_cents
+        when t.type = 'estorno' then t.amount_cents
+        when t.type = 'transfer' and t.transfer_direction = 'entrada' then t.amount_cents
+        else 0 end), 0)::bigint AS entrou,
+      coalesce(sum(case
+        when t.type = 'expense' and (t.paid_at is not null or a.type = 'CARTAO') then t.amount_cents
+        when t.type = 'transfer' and t.transfer_direction = 'saida' then t.amount_cents
+        else 0 end), 0)::bigint AS saiu,
+      coalesce(sum(case
+        when t.type = 'ajuste' and t.transfer_direction = 'entrada' then t.amount_cents
+        when t.type = 'ajuste' and t.transfer_direction = 'saida' then -t.amount_cents
+        else 0 end), 0)::bigint AS ajustes`;
+
+async function shapeAccount(row: Row, knownEntity?: Row | null): Promise<Row> {
+  let entity = knownEntity;
+  if (entity === undefined) {
+    if (row.entity_id) {
+      const [e] = await sql`SELECT id, name, type, color FROM entities WHERE id = ${row.entity_id}`;
+      entity = e ?? null;
+    } else {
+      entity = null;
+    }
+  }
+  const [comp] = await sql`
+    SELECT ${sql.unsafe(COMP_SALDO_SQL)}
+    FROM transactions t
+    JOIN accounts a ON a.id = t.account_id
+    JOIN households h ON h.id = a.household_id
+    WHERE t.account_id = ${row.id}
+      AND (h.inicio_controle IS NULL
+           OR substr(t.date, 1, 7) >= h.inicio_controle)
+  `;
+  return montarShapeAccount(row, entity, comp);
+}
+
+// Lista de contas em 2 consultas (entidades + composicao agrupada),
+// nao 2 POR conta: Contas e o sino (cartoes completos) disparavam
+// 2N consultas concorrentes disputando o pool com a tela.
+async function shapeAccounts(rows: Row[]): Promise<Row[]> {
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id as string);
+  const entityIds = [...new Set(rows.map((r) => r.entity_id).filter(Boolean))] as string[];
+  const [entidades, comps] = await Promise.all([
+    entityIds.length
+      ? sql`SELECT id, name, type, color FROM entities WHERE id = ANY(${entityIds})`
+      : Promise.resolve([] as Row[]),
+    sql`
+      SELECT t.account_id, ${sql.unsafe(COMP_SALDO_SQL)}
+      FROM transactions t
+      JOIN accounts a ON a.id = t.account_id
+      JOIN households h ON h.id = a.household_id
+      WHERE t.account_id = ANY(${ids})
+        AND (h.inicio_controle IS NULL
+             OR substr(t.date, 1, 7) >= h.inicio_controle)
+      GROUP BY t.account_id
+    `,
+  ]);
+  const entidadePorId = new Map(entidades.map((e) => [e.id as string, e as Row]));
+  const compPorConta = new Map(comps.map((c) => [c.account_id as string, c as Row]));
+  return rows.map((row) =>
+    montarShapeAccount(
+      row,
+      row.entity_id ? entidadePorId.get(row.entity_id) ?? null : null,
+      compPorConta.get(row.id)
+    )
+  );
+}
+
 async function assertEntityInHousehold(householdId: string, entityId: string): Promise<void> {
   const [row] = await sql`SELECT id FROM entities WHERE id = ${entityId} AND household_id = ${householdId}`;
   if (!row) throw new ApiError("Entidade não encontrada", 404);
@@ -1319,7 +1399,7 @@ async function assertEntityInHousehold(householdId: string, entityId: string): P
 
 export async function listAccounts(householdId: string): Promise<Row[]> {
   const rows = await sql`SELECT * FROM accounts WHERE household_id = ${householdId} AND archived = false ORDER BY created_at ASC`;
-  return Promise.all(rows.map((r) => shapeAccount(r)));
+  return shapeAccounts(rows);
 }
 
 export async function createAccount(householdId: string, a: {
@@ -1742,6 +1822,9 @@ export async function listTransactions(householdId: string, filters: {
   month?: string | null;
   limit?: number;
   offset?: number;
+  // Inicio nao mostra divisao nos ultimos lancamentos: pula a segunda
+  // consulta (splits da pagina) nessa tela.
+  semDivisoes?: boolean;
 }): Promise<Row[]> {
   const pedido = Number(filters.limit);
   const limit = Number.isFinite(pedido) ? Math.min(Math.max(Math.trunc(pedido), 1), 2000) : 300;
@@ -1786,7 +1869,7 @@ export async function listTransactions(householdId: string, filters: {
   const shaped = rows.map(shapeJoinedTransaction);
   // Divisoes da pagina inteira numa query so (o extrato mostra "dividido
   // com Ana" sem N+1).
-  if (shaped.length > 0) {
+  if (shaped.length > 0 && !filters.semDivisoes) {
     const ids = shaped.map((t) => t.id as string);
     const splits = await sql`
       SELECT id, transaction_id, person_name, person_user_id, share_cents, status
@@ -3106,79 +3189,103 @@ export async function gerarContasFixasDoMes(
   householdId: string,
   month: string
 ): Promise<{ criadas: number; semConta: string[] }> {
-  // D0: mes anterior ao inicio do controle nunca gera ocorrencia -
-  // passado nao nasce pendente no presente.
-  const d0 = await inicioControleDaCasa(householdId);
-  if (antesDoInicioControle(month, d0)) return { criadas: 0, semConta: [] };
-  // A conta de destino define DE QUEM e' a despesa, porque o dono vem por
-  // transactions -> accounts -> entities.owner_id.
+  // UM statement so (era: D0 + bills + 1 transacao por fixa, cada uma
+  // BEGIN+INSERT+COMMIT disputando o pool - com 15 fixas, ~47 idas ao
+  // banco segurando o hero do Inicio em toda abertura). Insert em
+  // lote + debito de cartao agregado sao atomicos por construcao:
+  // ou nasce tudo, ou nada; ON CONFLICT mantem a idempotencia.
   //
-  // O fallback antigo pegava "a primeira conta da casa", ignorando a divisao da
-  // conta fixa. Resultado: Condominio e Luz, que sao da Thamires, iam parar na
-  // conta do Gabriel e apareciam como dele. Agora o fallback procura uma conta
-  // DA MESMA DIVISAO da conta fixa; so se nao houver nenhuma e' que cai na
-  // primeira da casa.
-  const bills = await sql`
-    SELECT b.*, (SELECT type FROM accounts WHERE id=b.account_id) AS conta_tipo, coalesce(
-      b.account_id,
-      (SELECT a.id FROM accounts a
-       WHERE a.household_id = ${householdId} AND a.archived = false
-         AND a.entity_id = b.entity_id
-       ORDER BY a.created_at ASC LIMIT 1),
-      (SELECT a.id FROM accounts a
-       WHERE a.household_id = ${householdId} AND a.archived = false
-       ORDER BY a.created_at ASC LIMIT 1)
-    ) AS conta_destino
-    FROM bills b
-    WHERE b.household_id = ${householdId}
-      AND b.ativa = true
-      AND (b.inicio IS NULL OR b.inicio <= ${month})
-      AND (b.fim IS NULL OR b.fim >= ${month})
-      AND (b.gerar_a_partir_de IS NULL OR b.gerar_a_partir_de <= ${month})
+  // D0: mes anterior ao inicio do controle nunca gera ocorrencia -
+  // passado nao nasce pendente no presente (filtro no CTE casa).
+  // A conta de destino define DE QUEM e' a despesa (dono via
+  // transactions -> accounts -> entities.owner_id): fallback e a
+  // primeira conta DA MESMA DIVISAO da fixa; so sem nenhuma e que cai
+  // na primeira conta da casa. Fixa sem destino nao vira lancamento e
+  // o nome volta em semConta para a tela avisar (nunca em silencio).
+  // Magnitude pelo tipo (abs): salario receita positivo mesmo se o
+  // molde legado guardou negativo; o sinal mora no tipo.
+  // Fixa de despesa em cartao debita o saldo do cartao NA GERACAO
+  // (paid_at vazio; quem paga e a fatura) - inclusive quando o cartao
+  // veio pelo fallback (antes conta_tipo so olhava account_id e o
+  // debito se perdia nesse caminho). Conta nao-manual (Pluggy) nao
+  // recebe delta, igual ao applyBalanceDelta.
+  const [ano, mes] = month.split("-").map(Number);
+  const agora = nowIso();
+  const [row] = await sql`
+    WITH casa AS (
+      SELECT inicio_controle FROM households WHERE id = ${householdId}
+    ),
+    elegiveis AS (
+      SELECT b.id, b.name, b.amount, b.due_day, b.tipo, b.category_id,
+             b.consumir_limite,
+             coalesce(
+               b.account_id,
+               (SELECT a.id FROM accounts a
+                 WHERE a.household_id = ${householdId} AND a.archived = false
+                   AND a.entity_id = b.entity_id
+                 ORDER BY a.created_at ASC LIMIT 1),
+               (SELECT a.id FROM accounts a
+                 WHERE a.household_id = ${householdId} AND a.archived = false
+                 ORDER BY a.created_at ASC LIMIT 1)
+             ) AS conta_destino
+      FROM bills b, casa
+      WHERE b.household_id = ${householdId}
+        AND b.ativa = true
+        AND (b.inicio IS NULL OR b.inicio <= ${month})
+        AND (b.fim IS NULL OR b.fim >= ${month})
+        AND (b.gerar_a_partir_de IS NULL OR b.gerar_a_partir_de <= ${month})
+        AND (casa.inicio_controle IS NULL OR ${month} >= casa.inicio_controle)
+    ),
+    criadas AS (
+      INSERT INTO transactions
+        (id, account_id, category_id, description, type, amount_cents, date, due_date,
+         source, bill_id, occurrence_month, is_manual, created_at, consumir_limite)
+      SELECT gen_random_uuid()::text, e.conta_destino, e.category_id, e.name,
+             CASE WHEN e.tipo = 'receita' THEN 'income' ELSE 'expense' END,
+             abs(e.amount),
+             to_char(
+               make_date(${ano}, ${mes}, 1)
+               + (least(greatest(coalesce(e.due_day, 1), 1),
+                        extract(day FROM make_date(${ano}, ${mes}, 1)
+                                + interval '1 month - 1 day')::int) - 1)
+                 * interval '1 day',
+               'YYYY-MM-DD'),
+             to_char(
+               make_date(${ano}, ${mes}, 1)
+               + (least(greatest(coalesce(e.due_day, 1), 1),
+                        extract(day FROM make_date(${ano}, ${mes}, 1)
+                                + interval '1 month - 1 day')::int) - 1)
+                 * interval '1 day',
+               'YYYY-MM-DD'),
+             'recurring', e.id, ${month}, true, ${agora},
+             coalesce(e.consumir_limite, true)
+      FROM elegiveis e
+      WHERE e.conta_destino IS NOT NULL
+      ON CONFLICT DO NOTHING
+      RETURNING account_id, amount_cents, type
+    ),
+    debito_cartao AS (
+      SELECT account_id, sum(amount_cents)::bigint AS cents
+      FROM criadas WHERE type = 'expense'
+      GROUP BY account_id
+    ),
+    saldo AS (
+      UPDATE accounts a
+      SET balance = a.balance - d.cents, updated_at = ${agora}
+      FROM debito_cartao d
+      WHERE a.id = d.account_id AND a.type = 'CARTAO' AND a.is_manual = true
+      RETURNING a.id
+    )
+    SELECT
+      (SELECT count(*)::int FROM criadas) AS criadas,
+      (SELECT coalesce(array_agg(name ORDER BY name), '{}'::text[])
+         FROM elegiveis WHERE conta_destino IS NULL) AS sem_conta,
+      (SELECT count(*)::int FROM saldo) AS saldos_ajustados
   `;
-  if (bills.length === 0) return { criadas: 0, semConta: [] };
-
-  let criadas = 0;
-  // Conta fixa sem conta de destino nao vira lancamento. Pular em SILENCIO faz
-  // ela desaparecer da tela sem explicacao - a pessoa cadastrou "Aluguel" e ele
-  // simplesmente nao esta la. Os nomes voltam para a tela avisar.
-  const semConta: string[] = [];
-
-  await Promise.all(bills.map(async (b) => {
-    if (!b.conta_destino) {
-      semConta.push(b.name);
-      return;
-    }
-    const data = vencimentoNoMes(month, Number(b.due_day));
-    const ehReceita = b.tipo === "receita";
-    // Magnitude pelo tipo: salario receita positivo mesmo se o molde
-    // legado guardou negativo.
-    const magnitudeCents = Math.abs(Number(b.amount));
-    const tipoLancamento = ehReceita ? "income" : "expense";
-    const contaDestino = { type: b.conta_tipo };
-    // Fixa em cartao segue a semantica de compra: debita o saldo do
-    // cartao NA GERACAO (paid_at vazio; quem paga e a fatura). Sem
-    // isto, a coluna balance ficava intacta e a composicao do saldo
-    // divergia dela (buraco provado na previa da F4: R$ 119,90).
-    const ehCartao = contaDestino?.type === "CARTAO";
-    const criada = await inTransaction(async (tx) => {
-      const r = await tx`
-        INSERT INTO transactions
-          (id, account_id, category_id, description, type, amount_cents, date, due_date,
-           source, bill_id, occurrence_month, is_manual, created_at, consumir_limite)
-        VALUES (${newId()}, ${b.conta_destino}, ${b.category_id ?? null}, ${b.name}, ${tipoLancamento},
-                ${magnitudeCents}, ${data}, ${data}, 'recurring', ${b.id}, ${month}, true, ${nowIso()}, ${b.consumir_limite !== false})
-        ON CONFLICT DO NOTHING
-        RETURNING id
-      `;
-      if (r.length > 0 && ehCartao && !ehReceita) {
-        await applyBalanceDelta(tx, b.conta_destino, -magnitudeCents);
-      }
-      return r.length > 0;
-    });
-    if (criada) criadas++;
-  }));
-  return { criadas, semConta };
+  return {
+    criadas: Number(row?.criadas ?? 0),
+    semConta: (row?.sem_conta as string[] | null) ?? [],
+  };
 }
 
 export type FiltroContas = {
@@ -3918,8 +4025,24 @@ export async function dashboardMonth(householdId: string, month: string, userId?
   // categorias, metas, bills, evolucao/projecao e compromissos
   // detalhados - cada um era consulta(s) + payload que a tela nem lia.
   // Cartoes e setup entram na MESMA onda (antes eram uma segunda onda
-  // depois de tudo); so o saldo espera, porque depende das faturas.
-  const [overviewRows, aporteRows, contas, meses, ultimos, fixasRows, cartoes, setup] =
+  // depois de tudo). O saldo tambem entra na onda no mes corrente: as
+  // consultas dele nao dependem da onda, so o fechamento usa as
+  // faturas - e a promise dos cartoes e a mesma, sem refazer. Fora do
+  // mes corrente o saldo gera as fixas de hoje/amanha e continua
+  // depois da onda, para nao gerar ocorrencia no meio da leitura do
+  // mes pedido.
+  const cartoesP = listCartoes(householdId, { leve: true });
+  const saldoP =
+    month === mesHoje
+      ? saldoComprometidoDaCasa(householdId, {
+          cartoes: cartoesP,
+          jaGerouFixas: true,
+          semProjecao: true,
+        })
+      : null;
+  // Se a onda falhar primeiro, o erro do saldo nao vira unhandled.
+  saldoP?.catch(() => undefined);
+  const [overviewRows, aporteRows, contas, meses, ultimos, fixasRows, cartoes, setup, inicioControle] =
     await Promise.all([
       sql`
         SELECT o.*, u.name AS owner_name
@@ -3945,7 +4068,7 @@ export async function dashboardMonth(householdId: string, month: string, userId?
       availableMonths(householdId),
       // Do MES selecionado - a lista fica embaixo do seletor, ignorar o filtro
       // ali seria mostrar lancamento de outro mes sob o rotulo deste.
-      listTransactions(householdId, { month, limit: 8 }),
+      listTransactions(householdId, { month, limit: 8, semDivisoes: true }),
       // Quanto das despesas do mes veio de CONTA FIXA, por dono. E' uma fatia de
       // `despesas`, nao um valor a somar - ver o comentario em resumoDoMes.
       sql`
@@ -3960,8 +4083,10 @@ export async function dashboardMonth(householdId: string, month: string, userId?
       // Leve: sem composicao do saldo (varredura do historico por
       // cartao) e sem itens de fatura no payload - o Inicio so mostra
       // o resumo da fatura; itens moram em Contas e cartoes.
-      listCartoes(householdId, { leve: true }),
+      cartoesP,
       estadoSetup(householdId, userId),
+      // D0 na onda: era uma consulta sequencial no fim, depois de tudo.
+      inicioControleDaCasa(householdId),
     ]);
 
   const aportePorDono = new Map<string | null, number>(
@@ -4050,17 +4175,19 @@ export async function dashboardMonth(householdId: string, month: string, userId?
     return a.nome.localeCompare(b.nome, "pt-BR");
   });
 
-  const saldo = await saldoComprometidoDaCasa(householdId, {
-    cartoes,
-    jaGerouFixas: month === mesHoje,
-    // A projecao de meses nao aparece mais no Inicio: nao pagar as
-    // 2 consultas dela em toda abertura.
-    semProjecao: true,
-  });
+  const saldo = saldoP
+    ? await saldoP
+    : await saldoComprometidoDaCasa(householdId, {
+        cartoes,
+        jaGerouFixas: false,
+        // A projecao de meses nao aparece mais no Inicio: nao pagar as
+        // 2 consultas dela em toda abertura.
+        semProjecao: true,
+      });
   const patrimonio = await patrimonioDaCasa(householdId, saldo);
   return {
     month,
-    inicioControle: await inicioControleDaCasa(householdId),
+    inicioControle,
     mesesDisponiveis: meses,
     colunas: visiveis,
     contas: {
@@ -4217,8 +4344,12 @@ async function extrasBills(householdId: string, rows: Row[]) {
     sql`SELECT id, name, type, entity_id, created_at FROM accounts
         WHERE household_id = ${householdId} AND archived = false ORDER BY created_at ASC`,
     sql`SELECT id, name, icon FROM categories WHERE household_id = ${householdId} OR household_id IS NULL`,
-    sql`SELECT bill_id, count(*)::int AS n FROM transactions
-        WHERE bill_id IS NOT NULL GROUP BY bill_id`,
+    // So as fixas DESTA casa: sem o join, contava as ocorrencias de
+    // todas as casas do banco em toda abertura do sino/A pagar.
+    sql`SELECT t.bill_id, count(*)::int AS n FROM transactions t
+        JOIN bills b ON b.id = t.bill_id
+        WHERE b.household_id = ${householdId}
+        GROUP BY t.bill_id`,
     // Ocorrencia do mes ja paga (inclusive importada): o sino nao pode
     // chamar de vencida so porque last_paid_at veio vazio da importacao.
     sql`SELECT DISTINCT t.bill_id FROM transactions t
@@ -4656,9 +4787,14 @@ function configDoCartao(conta: Row): ConfigCartao | null {
   };
 }
 
-async function lancamentosDoCartao(accountId: string, executor: typeof sql | postgres.TransactionSql = sql): Promise<LancamentoCartao[]> {
+// Lancamentos de TODOS os cartoes numa consulta (account_id = ANY):
+// listCartoes fazia 2 consultas por cartao (lancamentos + pagamentos)
+// em toda abertura do Inicio/sino. O mapeamento e o mesmo do singular.
+async function lancamentosDosCartoes(accountIds: string[], executor: typeof sql | postgres.TransactionSql = sql): Promise<Map<string, LancamentoCartao[]>> {
+  const porConta = new Map<string, LancamentoCartao[]>(accountIds.map((id) => [id, []]));
+  if (accountIds.length === 0) return porConta;
   const rows = await executor`
-    SELECT t.id, t.description, t.date, t.type, t.amount_cents, t.paid_at, t.consumir_limite,
+    SELECT t.account_id, t.id, t.description, t.date, t.type, t.amount_cents, t.paid_at, t.consumir_limite,
            t.installment_number, t.installment_total, t.estorno_of_id,
            t.fingerprint, t.created_at, t.bill_id, t.occurrence_month,
            t.installment_group_id, b.gerar_a_partir_de AS bill_gerar,
@@ -4669,14 +4805,15 @@ async function lancamentosDoCartao(accountId: string, executor: typeof sql | pos
     JOIN households h ON h.id = a.household_id
     LEFT JOIN bills b ON b.id = t.bill_id
     LEFT JOIN categories c ON c.id = t.category_id
-    WHERE t.account_id = ${accountId} AND t.type IN ('expense', 'estorno')
+    WHERE t.account_id = ANY(${accountIds}) AND t.type IN ('expense', 'estorno')
       -- Fatura: item pre-D0 e' passado (ja esta no saldo inicial da
       -- data de corte); nao entra no total/restante do presente.
       AND (h.inicio_controle IS NULL
            OR substr(t.date, 1, 7) >= h.inicio_controle)
     ORDER BY t.date ASC, t.id ASC
   `;
-  return rows.map((r) => ({
+  for (const r of rows) {
+    porConta.get(r.account_id)?.push({
     id: r.id,
     descricao: r.description,
     data: r.date,
@@ -4707,7 +4844,36 @@ async function lancamentosDoCartao(accountId: string, executor: typeof sql | pos
       },
       r.d0 ?? null
     ),
-  }));
+    });
+  }
+  return porConta;
+}
+
+async function lancamentosDoCartao(accountId: string, executor: typeof sql | postgres.TransactionSql = sql): Promise<LancamentoCartao[]> {
+  return (await lancamentosDosCartoes([accountId], executor)).get(accountId) ?? [];
+}
+
+async function pagamentosDosCartoes(accountIds: string[], executor: typeof sql | postgres.TransactionSql = sql): Promise<Map<string, PagamentoFatura[]>> {
+  const porConta = new Map<string, PagamentoFatura[]>(accountIds.map((id) => [id, []]));
+  if (accountIds.length === 0) return porConta;
+  const rows = await executor`
+    SELECT cp.account_id, cp.fatura_month, cp.amount_cents, cp.date
+    FROM card_payments cp
+    JOIN accounts a ON a.id = cp.account_id
+    JOIN households h ON h.id = a.household_id
+    WHERE cp.account_id = ANY(${accountIds})
+      AND (h.inicio_controle IS NULL
+           OR cp.fatura_month >= h.inicio_controle)
+    ORDER BY cp.date ASC
+  `;
+  for (const r of rows) {
+    porConta.get(r.account_id)?.push({
+      mesFatura: r.fatura_month,
+      valorCents: Number(r.amount_cents),
+      data: r.date,
+    });
+  }
+  return porConta;
 }
 
 async function pagamentosDoCartao(accountId: string, executor: typeof sql | postgres.TransactionSql = sql): Promise<PagamentoFatura[]> {
@@ -4779,25 +4945,41 @@ export async function listCartoes(
     WHERE household_id = ${householdId} AND type = 'CARTAO' AND archived = false
     ORDER BY created_at ASC
   `;
+  if (contas.length === 0) return [];
   const leve = opcoes.leve === true;
-  const resultado: Row[] = await Promise.all(contas.map(async (conta) => {
-    // Leve (Inicio): shapeAccount faz varredura do historico inteiro
-    // do cartao so para a composicao do saldo, que o Inicio nao mostra;
-    // e os itens de cada fatura inchavam o payload. Os numeros do
-    // resumo sao os MESMOS (mesmo montarFaturas/resumirCartao).
-    const [base, dados] = await Promise.all([
-      leve
-        ? Promise.resolve({
+  const ids = contas.map((c) => c.id as string);
+  // Uma onda so, independente do numero de cartoes: lancamentos e
+  // pagamentos de todos em 2 consultas (eram 2 POR cartao) e, no modo
+  // completo, a composicao agrupada (eram 2 por cartao no shape).
+  // Leve (Inicio/sino): sem composicao do saldo (varredura do
+  // historico) e sem itens de fatura no payload; os numeros do
+  // resumo sao os MESMOS (mesmo montarFaturas/resumirCartao).
+  const [lancamentos, pagamentos, bases] = await Promise.all([
+    lancamentosDosCartoes(ids),
+    pagamentosDosCartoes(ids),
+    leve
+      ? Promise.resolve(
+          contas.map((conta) => ({
             id: conta.id,
             name: conta.name,
             institution: conta.institution ?? null,
             type: conta.type,
-          })
-        : shapeAccount(conta),
-      faturasDaConta(conta),
-    ]);
-    if (!dados) return { ...base, configurado: false, resumo: null, faturas: [] };
-    const resumo = resumirCartao(dados.faturas, dados.cfg, dataDeHojeSP());
+          }))
+        )
+      : shapeAccounts(contas),
+  ]);
+  const hoje = dataDeHojeSP();
+  return contas.map((conta, i) => {
+    const base = bases[i];
+    const cfg = configDoCartao(conta);
+    if (!cfg) return { ...base, configurado: false, resumo: null, faturas: [] };
+    const faturas = montarFaturas(
+      lancamentos.get(conta.id) ?? [],
+      pagamentos.get(conta.id) ?? [],
+      cfg,
+      hoje
+    );
+    const resumo = resumirCartao(faturas, cfg, hoje);
     const fatura = (f: Parameters<typeof shapeFatura>[0]) => {
       const shaped = shapeFatura(f);
       if (leve) delete shaped.itens;
@@ -4814,10 +4996,9 @@ export async function listCartoes(
         faturaAPagar: resumo.faturaAPagar ? fatura(resumo.faturaAPagar) : null,
         futuras: toReais(resumo.futurasCents),
       },
-      faturas: dados.faturas.map(fatura),
+      faturas: faturas.map(fatura),
     };
-  }));
-  return resultado;
+  });
 }
 
 export async function getFaturasCartao(householdId: string, accountId: string): Promise<Row> {
@@ -5415,7 +5596,7 @@ function somarDias(dataIso: string, dias: number): string {
 //   Cartao SEM fechamento/vencimento nao tem fatura calculavel, entao
 //   as compras dele contam como pendentes (igual a tela A pagar).
 // - FATURAS: fechadas nao pagas pesam como conta; a aberta e' reserva.
-export async function saldoComprometidoDaCasa(householdId: string, opcoes: { cartoes?: Row[]; jaGerouFixas?: boolean; semProjecao?: boolean } = {}): Promise<Row> {
+export async function saldoComprometidoDaCasa(householdId: string, opcoes: { cartoes?: Row[] | Promise<Row[]>; jaGerouFixas?: boolean; semProjecao?: boolean } = {}): Promise<Row> {
   const hoje = dataDeHojeSP();
   if (!opcoes.jaGerouFixas) await Promise.all([0,1].map(i=>gerarContasFixasDoMes(householdId, addMonthKey(hoje.slice(0, 7), i))));
   const mes = hoje.slice(0, 7);
@@ -5757,7 +5938,7 @@ export async function estadoSetup(householdId: string, userId?: string): Promise
         (SELECT setup_dismissed_at FROM households WHERE id = ${householdId}) AS setup_dismissed_at,
         (SELECT count(*)::int FROM accounts WHERE household_id = ${householdId} AND archived = false) AS n_contas,
         (SELECT count(*)::int FROM accounts WHERE household_id = ${householdId} AND archived = false AND type = 'CARTAO') AS n_cartoes,
-        (SELECT count(*)::int FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE a.household_id = ${householdId}) AS n_lancamentos,
+        (SELECT CASE WHEN EXISTS (SELECT 1 FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE a.household_id = ${householdId}) THEN 1 ELSE 0 END) AS n_lancamentos,
         (SELECT count(*)::int FROM household_members WHERE household_id = ${householdId}) AS n_membros,
         (SELECT count(*)::int FROM budgets WHERE household_id = ${householdId}) AS n_limites
     `,

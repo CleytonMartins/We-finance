@@ -721,6 +721,9 @@ export function validarBackup(bruto: unknown): BackupValidado {
     "formato",
     "casa",
     "membros",
+    // Secao interna da conversao do Meu Controle (ids legados a
+    // remover na reconciliacao): conhecida, nao e' "ignorada".
+    "removerTransacoesMc",
     ...SECOES_BACKUP.map((s) => s.secao),
   ]);
   const desconhecidas = Object.keys(bruto).filter((k) => !conhecidas.has(k));
@@ -745,7 +748,16 @@ export function validarBackup(bruto: unknown): BackupValidado {
       "O backup não tem nenhum registro para restaurar.",
     ]);
   }
-  return { exportadoEm, inicioControle, casaOrigem, membros, secoes, avisosValidacao: avisos };
+  // Preserva a lista de remocao tambem quando o arquivo convertido
+  // (formato interno) e' reenviado: sem isto ela era descartada em
+  // silencio e os legados futuros/pre-D0 ficavam. So ids texto curtos;
+  // o DELETE da reconciliacao e' escopado as contas importadas.
+  const removerTransacoesMc = Array.isArray(bruto.removerTransacoesMc)
+    ? [...new Set(bruto.removerTransacoesMc.filter(
+        (x): x is string => typeof x === "string" && x.length > 0 && x.length <= 200
+      ))]
+    : undefined;
+  return { exportadoEm, inicioControle, casaOrigem, membros, secoes, avisosValidacao: avisos, removerTransacoesMc };
 }
 
 // ---------------------------------------------------------------------------
