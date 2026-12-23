@@ -11,6 +11,8 @@ import { t, mesPorExtenso, type ChaveI18n } from "@/lib/i18n";
 import { formatarDinheiro } from "@/lib/dinheiro";
 import CampoMoeda from "./CampoMoeda";
 import OpcoesContasAgrupadas from "./OpcoesContas";
+import PopupCobrancaDivisao, { type CobrancaDivisao } from "./PopupCobrancaDivisao";
+import { dividirValorCents } from "@/lib/divisao";
 
 export type ContaLancamento = { id:string; name:string; type?:string; closingDay?:number|null; dueDay?:number|null; balance?:number; entity?:{id:string;name:string}|null };
 type Categoria = { id:string; name:string; icon:string; isIncome?:boolean };
@@ -24,7 +26,7 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
  const [compras,setCompras]=useState<any[]>([]);
  const [erro,setErro]=useState(""); const [salvando,setSalvando]=useState(false);
  const [form,setForm]=useState({accountId:contaInicialId,categoryId:"",description:"",amount:"",date:dataDeHojeSP(),parcelas:"1",modoParcela:"split" as "split"|"fixed",pago:true,compraId:""});
- const [dividir,setDividir]=useState(false); const [participantes,setParticipantes]=useState<ParticipanteForm[]>([]);
+ const [dividir,setDividir]=useState(false); const [cobranca,setCobranca]=useState<CobrancaDivisao|null>(null); const [participantes,setParticipantes]=useState<ParticipanteForm[]>([]);
  useEffect(()=>{(async()=>{try{const [a,c,t]=await Promise.all([getJson<ContaLancamento[]>("/api/contas"),getJson<Categoria[]>("/api/categorias"),getJson<any[]>("/api/transacoes?limit=100")]);setContas(a);setCategorias(c);setCompras(t.filter((x:any)=>x.amount<0&&x.type!=="transfer"&&x.type!=="estorno"));}catch(e){setErro(mensagemDeErro(e));}})();},[]);
  useEffect(()=>{if(contaInicialId)setForm(f=>({...f,accountId:contaInicialId}));},[contaInicialId]);
  const conta=contas.find(a=>a.id===form.accountId);
@@ -50,7 +52,12 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
    }else{
     await postJson("/api/transacoes",{accountId:form.accountId,categoryId:form.categoryId||null,description:form.description,amount:tipo==="despesa"?-cents/100:cents/100,date:form.date,pago:conta?.type==="CARTAO"?undefined:form.pago,divisao:tipo==="despesa"?payloadDivisao(dividir,participantes):null,...(parcelas>1?{installments:parcelas,installmentMode:form.modoParcela}:{})});
    }
-   aoSalvar(t(tipo==="despesa"?"lancar.sucessoDespesa":tipo==="receita"?"lancar.sucessoReceita":"lancar.sucessoEstorno"));
+   const payloadDiv=payloadDivisao(dividir,participantes);
+   if(tipo==="despesa"&&payloadDiv){
+    const totalCents=parcelasCents?parcelasCents.reduce((a,b)=>a+b,0):cents;
+    try{const {partes}=dividirValorCents(totalCents,payloadDiv.participantes.map(x=>({nome:x.nome,valorCents:x.valor==null?null:Math.round(x.valor*100)})));
+     setCobranca({descricao:form.description,data:form.date,totalCents,parcelas,partes});}catch{aoSalvar(t("lancar.sucessoDespesa"));}
+   }else aoSalvar(t(tipo==="despesa"?"lancar.sucessoDespesa":tipo==="receita"?"lancar.sucessoReceita":"lancar.sucessoEstorno"));
    setForm(f=>({...f,categoryId:"",description:"",amount:"",parcelas:"1",compraId:""}));setDividir(false);setParticipantes([]);
   }catch(err){setErro(mensagemDeErro(err));}finally{setSalvando(false);}
  }
@@ -95,5 +102,6 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
    {resumo&&<p className="rounded-xl border border-honey/30 bg-honey/10 px-3 py-2 text-sm"><strong>{t("lancar.confira")}</strong> {resumo}</p>}
    <button disabled={salvando} className="btn-accent w-full py-3 disabled:opacity-60">{salvando?t("comum.salvando"):t(tipo==="despesa"?"lancar.lancarDespesa":tipo==="receita"?"lancar.lancarReceita":"lancar.lancarEstorno")}</button>
   </form>}
+ {cobranca&&<PopupCobrancaDivisao cobranca={cobranca} aoFechar={()=>{setCobranca(null);aoSalvar(t("lancar.sucessoDespesa"));}}/>}
  </div>;
 }
