@@ -148,13 +148,13 @@ export function BotaoPreviaPdf({ href, titulo, className, title, disabled, child
             }}
           >
             <header className="flex flex-wrap items-center gap-2 px-3 py-2 sm:px-4">
-              <button type="button" className="btn-ghost text-sm" onClick={fechar}>
+              <button type="button" className="rounded-full border border-white/70 bg-white/15 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" onClick={fechar}>
                 ← Voltar
               </button>
               <p className="min-w-0 flex-1 truncate font-medium">{titulo}</p>
               <button
                 type="button"
-                className="btn-ghost text-sm disabled:opacity-50"
+                className="rounded-full border border-white/70 bg-white/15 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={baixar}
                 disabled={!arquivo}
               >
@@ -162,7 +162,7 @@ export function BotaoPreviaPdf({ href, titulo, className, title, disabled, child
               </button>
               <button
                 type="button"
-                className="btn-primary text-sm disabled:opacity-50"
+                className="rounded-full border border-amber-200 bg-amber-300 px-4 py-2 text-sm font-bold text-[#10241c] shadow-sm transition hover:bg-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={() => void compartilhar()}
                 disabled={!arquivo}
               >
@@ -170,7 +170,7 @@ export function BotaoPreviaPdf({ href, titulo, className, title, disabled, child
               </button>
               <button
                 type="button"
-                className="btn-ghost text-sm"
+                className="rounded-full border border-white/70 bg-white/15 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 onClick={fechar}
                 aria-label="Fechar prévia do PDF"
               >
