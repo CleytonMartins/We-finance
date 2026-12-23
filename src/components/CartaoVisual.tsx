@@ -108,6 +108,8 @@ export default function CartaoVisual({
   aoConfigurar?: () => void;
 }) {
   const [virado, setVirado] = useState(false);
+  const [hover, setHover] = useState(false);
+  const mostrandoVerso = virado || hover;
   const [erro, setErro] = useState("");
   const [pagandoFatura, setPagandoFatura] = useState<string | null>(null);
   const [estornando, setEstornando] = useState<ItemFatura | null>(null);
@@ -145,17 +147,17 @@ export default function CartaoVisual({
       <ErroBanner mensagem={erro} />
 
       {/* O cartao em si: tocar/clicar vira. */}
-      <div className="[perspective:1200px]">
+      <div className="[perspective:1200px]" onMouseEnter={() => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) setHover(true); }} onMouseLeave={() => setHover(false)}>
         <button
           type="button"
           onClick={() => setVirado((v) => !v)}
-          aria-expanded={virado}
-          aria-label={`${cartao.name}. ${virado ? "Mostrando o verso do cartão" : "Toque para ver fechamento e vencimento"}`}
-          className="relative block w-full text-left [transform-style:preserve-3d] transition-transform duration-500"
-          style={{ transform: virado ? "rotateY(180deg)" : "rotateY(0deg)" }}
+          aria-expanded={mostrandoVerso}
+          aria-label={`${cartao.name}. ${mostrandoVerso ? "Mostrando o verso do cartão" : "Toque para ver fechamento e vencimento"}`}
+          className="relative block w-full text-left [transform-style:preserve-3d] transition-transform duration-500 motion-reduce:transition-none"
+          style={{ transform: mostrandoVerso ? "rotateY(180deg)" : "rotateY(0deg)" }}
         >
           {/* Frente */}
-          <div className="relative overflow-hidden rounded-2xl bg-pine p-5 text-cream shadow-hero [backface-visibility:hidden]">
+          <div className="relative overflow-hidden rounded-2xl bg-pine p-4 text-cream shadow-hero [backface-visibility:hidden]">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="font-serif text-lg leading-tight">{cartao.name}</p>
@@ -166,8 +168,8 @@ export default function CartaoVisual({
               <span className="chip bg-cream/10 text-cream/80">toque para virar</span>
             </div>
 
-            <p className="mt-5 text-xs uppercase tracking-wide text-cream/60">Limite disponível</p>
-            <p className="text-3xl font-semibold tabular-nums">
+            <p className="mt-3 text-xs uppercase tracking-wide text-cream/60">Limite disponível</p>
+            <p className="text-[28px] leading-tight font-semibold tabular-nums">
               {resumo?.limiteDisponivel != null ? (
                 <Money valor={resumo.limiteDisponivel} fluxo="neutro" semCor />
               ) : (
@@ -217,8 +219,8 @@ export default function CartaoVisual({
 
           {/* Verso */}
           <div
-            className="absolute inset-0 overflow-hidden rounded-2xl bg-pine-deep p-5 text-cream shadow-hero [backface-visibility:hidden] [transform:rotateY(180deg)]"
-            aria-hidden={!virado}
+            className="absolute inset-0 overflow-hidden rounded-2xl bg-pine-deep p-4 text-cream shadow-hero [backface-visibility:hidden] [transform:rotateY(180deg)]"
+            aria-hidden={!mostrandoVerso}
           >
             <p className="font-serif text-lg leading-tight">{cartao.name}</p>
             <dl className="mt-4 space-y-2 text-sm">
@@ -261,11 +263,11 @@ export default function CartaoVisual({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => setVirado((v) => !v)}
-          aria-expanded={virado}
+          onClick={() => { setVirado((v) => !v); setHover(false); }}
+          aria-expanded={mostrandoVerso}
           className="btn-ghost text-sm"
         >
-          {virado ? "Ver a frente do cartão" : "Ver detalhes do cartão"}
+          {mostrandoVerso ? "Ver a frente do cartão" : "Ver detalhes do cartão"}
         </button>
         {variante === "inicio" && (
           <Link href="/contas#cartoes" className="link-honey text-sm">
