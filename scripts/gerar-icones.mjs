@@ -342,6 +342,15 @@ const arquivos = [
   ["favicon-16.png", icone(16, { arredondado: true, fracaoWe: 0.78 })],
   ["favicon-32.png", icone(32, { arredondado: true, fracaoWe: 0.78 })],
   ["favicon.ico", ico([16, 32, 48])],
+  // Nomes versionados (cache bust): o iOS guarda o icone da tela inicial
+  // pelo caminho; trocar o nome forca buscar a arte nova ao reinstalar.
+  ["icone-we-v2-192.png", icone(192, { arredondado: true, fracaoWe: 0.72 })],
+  ["icone-we-v2-512.png", icone(512, { arredondado: true, fracaoWe: 0.72 })],
+  ["icone-we-v2-maskable-512.png", icone(512, { arredondado: false, fracaoWe: 0.56 })],
+  ["apple-touch-icon-we-v2.png", icone(180, { arredondado: false, fracaoWe: 0.68 })],
+  ["favicon-we-v2-16.png", icone(16, { arredondado: true, fracaoWe: 0.78 })],
+  ["favicon-we-v2-32.png", icone(32, { arredondado: true, fracaoWe: 0.78 })],
+  ["favicon-we-v2.ico", ico([16, 32, 48])],
   ["logo-we-fundo-escuro.png", logoPng(true)],
   ["logo-we-fundo-claro.png", logoPng(false)],
   ["logo-we-simbolo-escuro.png", simboloPng(true)],

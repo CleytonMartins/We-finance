@@ -14,9 +14,9 @@ gerador de imagens.
 | Logo horizontal para fundo claro (marfim/creme) | `public/logo-we-fundo-claro.svg` / `.png` |
 | Símbolo "We" escuro | `public/logo-we-simbolo-escuro.svg` / `.png` |
 | Símbolo "We" claro | `public/logo-we-simbolo-claro.svg` / `.png` |
-| Favicon | `public/favicon.svg`, `favicon.ico`, `favicon-16.png`, `favicon-32.png` |
-| Ícone do app (PWA/Android) | `public/icone-192.png`, `icone-512.png`, `icone-maskable-512.png` |
-| Ícone do iPhone | `public/apple-touch-icon.png` |
+| Favicon | `public/favicon-we-v2.svg`, `favicon-we-v2.ico`, `favicon-we-v2-16.png`, `favicon-we-v2-32.png` |
+| Ícone do app (PWA/Android) | `public/icone-we-v2-192.png`, `icone-we-v2-512.png`, `icone-we-v2-maskable-512.png` (manifest `manifest-we-v2.webmanifest`) |
+| Ícone do iPhone | `public/apple-touch-icon-we-v2.png` |
 | Splash do iPhone/iPad instalado | `public/splash/splash-*.png` |
 
 Os PNG horizontais têm fundo transparente: a variação "fundo-escuro" é a
@@ -39,3 +39,9 @@ npm run icones
 Isso recria ícones, favicon, logos PNG, símbolos e splash a partir dos
 vetores de `src/lib/logoWe.ts`. Os SVG em `public/` são a mesma arte em
 vetor para uso direto.
+
+Os nomes `*-we-v2*` são o cache bust do ícone: o iOS guarda o ícone da
+tela inicial pelo caminho do `apple-touch-icon`, então a arte nova ganhou
+nome novo. Mesmo assim, ícone já instalado no iPhone pode não trocar
+sozinho — nesse caso é remover o atalho da tela inicial e adicionar de
+novo pelo Safari (Compartilhar › Adicionar à Tela de Início).

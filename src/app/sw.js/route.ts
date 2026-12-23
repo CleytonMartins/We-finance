@@ -14,7 +14,7 @@ export function GET() {
 const CACHE = "we-finance-${versao}";
 const OFFLINE = "/offline.html";
 self.addEventListener("install", (evento) => {
-  evento.waitUntil(caches.open(CACHE).then((c) => c.addAll([OFFLINE, "/icone-192.png", "/favicon.svg", "/logo-we-fundo-escuro.svg"])).then(() => self.skipWaiting()));
+  evento.waitUntil(caches.open(CACHE).then((c) => c.addAll([OFFLINE, "/icone-we-v2-192.png", "/favicon-we-v2.svg", "/apple-touch-icon-we-v2.png", "/manifest-we-v2.webmanifest", "/logo-we-fundo-escuro.svg"])).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (evento) => {
   evento.waitUntil(caches.keys().then((chaves) => Promise.all(chaves.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
