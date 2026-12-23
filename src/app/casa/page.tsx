@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
 import { SkeletonLinha } from "@/components/Skeleton";
 import { signOut, useSession } from "next-auth/react";
 import { getJson, postJson, deleteJson, deleteJsonComCorpo, mensagemDeErro } from "@/lib/http";
 import Modal from "@/components/Modal";
+import { limparCacheSino } from "@/components/SinoNotificacoes";
 import { definirPin, ativarFaceId } from "@/components/TravaApp";
 import { t } from "@/lib/i18n";
 import { idiomaAtual } from "@/lib/dinheiro";
@@ -56,6 +58,7 @@ type Casa = {
   inviteCode: string;
   inviteExpiresAt: string | null;
   pixKey: string | null;
+  contadorAnonimoAtivo?: boolean;
   membros: Membro[];
   vagas: number;
 };
@@ -90,12 +93,24 @@ export default function CasaPage() {
   const [lendoBackup, setLendoBackup] = useState(false);
   const [restaurandoBackup, setRestaurandoBackup] = useState(false);
   const [confirmouBackup, setConfirmouBackup] = useState(false);
+  // Privacidade: interruptor do contador anonimo (persistido na casa).
+  const [contadorAtivo, setContadorAtivo] = useState<boolean | null>(null);
+  const [salvandoContador, setSalvandoContador] = useState(false);
+  const [erroContador, setErroContador] = useState("");
+  const [contadorTentado, setContadorTentado] = useState<boolean | null>(null);
 
   async function load() {
     try {
       const dados = await getJson<Casa>("/api/casa");
       setCasa(dados);
       setPixKey(dados.pixKey ?? "");
+      setContadorAtivo(dados.contadorAnonimoAtivo !== false);
+      try {
+        localStorage.setItem(
+          "wf_contador",
+          dados.contadorAnonimoAtivo !== false ? "on" : "off"
+        );
+      } catch {}
       setErro("");
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -122,6 +137,28 @@ export default function CasaPage() {
   useEffect(() => {
     load();
   }, []);
+
+  async function alternarContador(ativo: boolean) {
+    setSalvandoContador(true);
+    setErroContador("");
+    setContadorTentado(ativo);
+    try {
+      const r = await postJson<{ contadorAnonimoAtivo: boolean }>("/api/casa", {
+        acao: "contador",
+        ativo,
+      });
+      setContadorAtivo(r.contadorAnonimoAtivo);
+      setContadorTentado(null);
+      try {
+        localStorage.setItem("wf_contador", r.contadorAnonimoAtivo ? "on" : "off");
+      } catch {}
+    } catch (err) {
+      // Erro dentro da propria secao, com tentar de novo (Pacote 1).
+      setErroContador(mensagemDeErro(err));
+    } finally {
+      setSalvandoContador(false);
+    }
+  }
 
   // O link so pode ser montado no cliente: em SSR nao existe window.location.
   const link = casa ? `${window.location.origin}/registrar?convite=${casa.inviteCode}` : "";
@@ -240,6 +277,7 @@ export default function CasaPage() {
       await deleteJson(`/api/membros?userId=${m.id}`);
       setMembroAlvo(null);
       if (souEu) {
+        limparCacheSino();
         await signOut({ callbackUrl: "/login" });
         return;
       }
@@ -284,6 +322,57 @@ export default function CasaPage() {
             <select aria-label={t("casa.moedaAria")} defaultValue={typeof window!=="undefined"?localStorage.getItem("wf_moeda")||"BRL":"BRL"} onChange={e=>{localStorage.setItem("wf_moeda",e.target.value);location.reload();}} className="input w-auto">
               {["BRL","USD","EUR","GBP","MXN","ARS"].map(m=><option key={m} value={m}>{m}</option>)}</select>
           </div></details>
+        <details id="privacidade" className="card group scroll-mt-24 p-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium text-ink">Privacidade<span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg group-open:hidden">+</span><span className="hidden h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg group-open:flex">−</span></summary>
+          <p className="mt-2 text-sm leading-relaxed text-sage">
+            Contamos apenas ativações e retornos semanais de forma anônima e agregada
+            (aparelhos, não pessoas), sem nenhum dado financeiro. O interruptor abaixo
+            vale para esta casa, nos aparelhos dos dois, e o Do Not Track do navegador
+            também é respeitado.
+          </p>
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <span className="min-w-0 flex-1 text-sm font-medium text-ink" id="contador-rotulo">
+              Contador anônimo de ativação e retorno
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={contadorAtivo === true}
+              aria-labelledby="contador-rotulo"
+              disabled={contadorAtivo === null || salvandoContador}
+              onClick={() => contadorAtivo !== null && alternarContador(!contadorAtivo)}
+              className={`relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-50 ${contadorAtivo ? "bg-pine" : "bg-pine/20"}`}
+            >
+              <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${contadorAtivo ? "left-7" : "left-1"}`} />
+              <span className="sr-only">{contadorAtivo ? "Ligado" : "Desligado"}</span>
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-sage" aria-live="polite">
+            {contadorAtivo === null
+              ? "Carregando…"
+              : salvandoContador
+              ? "Salvando…"
+              : contadorAtivo
+              ? "Ligado: esta casa entra na contagem agregada semanal."
+              : "Desligado: esta casa não entra na contagem, em nenhum aparelho."}
+          </p>
+          {erroContador && (
+            <div className="mt-3">
+              <ErroBanner
+                mensagem={erroContador}
+                aoTentarDeNovo={
+                  contadorTentado !== null
+                    ? () => alternarContador(contadorTentado)
+                    : undefined
+                }
+              />
+            </div>
+          )}
+          <p className="mt-4 text-sm">
+            <Link href="/privacidade" className="link-honey">
+              Ler a página de privacidade
+            </Link>
+          </p>
+        </details>
         <ErroBanner mensagem={erro} />
 
         {carregando && (
@@ -588,7 +677,7 @@ export default function CasaPage() {
               </p>
               <div className="mt-5 flex justify-end">
                 <button
-                  onClick={() => signOut({ callbackUrl: "/login" })}
+                  onClick={() => { limparCacheSino(); void signOut({ callbackUrl: "/login" }); }}
                   className="btn-primary text-sm"
                 >
                   {t("casa.entendiSair")}

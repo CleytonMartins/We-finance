@@ -227,8 +227,10 @@ export async function upsertUser(u: {
   return (await getUserById(id))!;
 }
 
-// Cadastro pela tela /registrar: nasce com a senha padrao, obrigado a trocar
-// no primeiro login, e sem email verificado ate clicar no link.
+// Cadastro pela tela /registrar: nasce SEM senha conhecida (hash de um
+// segredo aleatorio por pessoa) e sem email verificado. A entrada e' pelo
+// link unico de definir senha enviado ao email da pessoa (hash no banco,
+// expiracao, uso unico - mesmo padrao do convite da migration 0041).
 export async function createPendingUser(u: {
   name: string;
   email: string;
@@ -746,7 +748,8 @@ const RESET_VALIDO_MS = 60 * 60 * 1000; // 1 hora
 // link tres vezes deixa tres chaves validas circulando em tres emails.
 export async function createPasswordResetToken(
   userId: string,
-  ip?: string | null
+  ip?: string | null,
+  validadeMs: number = RESET_VALIDO_MS
 ): Promise<string> {
   const rawToken = randomBytes(32).toString("hex");
   const tokenHash = createHash("sha256").update(rawToken).digest("hex");
@@ -757,7 +760,7 @@ export async function createPasswordResetToken(
     await tx`INSERT INTO password_reset_tokens
              (id, user_id, token_hash, expires_at, created_at, requested_ip)
              VALUES (${newId()}, ${userId}, ${tokenHash},
-                     ${new Date(Date.now() + RESET_VALIDO_MS).toISOString()}, ${ts}, ${ip ?? null})`;
+                     ${new Date(Date.now() + validadeMs).toISOString()}, ${ts}, ${ip ?? null})`;
   });
   return rawToken;
 }
@@ -859,11 +862,25 @@ function shapeHousehold(row: Row): Row {
     pixKey: row.pix_key ?? null,
     setupCompletedAt: row.setup_completed_at ?? null,
     setupDismissedAt: row.setup_dismissed_at ?? null,
+    // Interruptor real do contador anonimo (Minha casa > Privacidade).
+    // Coluna nova (0047): banco antigo sem a coluna = ligado, como antes.
+    contadorAnonimoAtivo: row.contador_anonimo_ativo !== false,
   };
 }
 
 // Chave Pix da casa, usada na mensagem de acerto (1.1.0). Fica na casa
 // porque a mensagem sai em nome de quem lancou, nao de um usuario so.
+// Liga/desliga o contador anonimo agregado DESTA casa (persistido, vale
+// para os dois membros e qualquer aparelho). O cliente espelha no
+// localStorage e o POST /api/contador confere aqui antes de contar.
+export async function updateHouseholdContadorAnonimo(
+  householdId: string,
+  ativo: boolean
+): Promise<Row> {
+  await sql`UPDATE households SET contador_anonimo_ativo = ${ativo} WHERE id = ${householdId}`;
+  return (await getHousehold(householdId))!;
+}
+
 export async function updateHouseholdPixKey(
   householdId: string,
   pixKey: string | null
@@ -2961,6 +2978,7 @@ export async function listBudgets(householdId: string, month: number, year: numb
 }
 
 export async function upsertBudget(householdId: string, b: {
+  id?: string;
   entityId: string;
   categoryId: string;
   month: number;
@@ -2970,6 +2988,34 @@ export async function upsertBudget(householdId: string, b: {
   await assertEntityInHousehold(householdId, b.entityId);
   await assertCategoryVisible(householdId, b.categoryId);
   const cents = toCents(b.amount);
+  // EDICAO (id veio): o limite MOVE para a divisao/categoria escolhida.
+  // Antes era upsert pela chave nova: trocar a categoria criava um segundo
+  // limite e o antigo continuava la (duplicado sem avisar).
+  if (b.id) {
+    const [atual] = await sql`
+      SELECT id FROM budgets WHERE id = ${b.id} AND household_id = ${householdId}
+    `;
+    if (!atual) throw new ApiError("Limite não encontrado", 404);
+    const [destino] = await sql`
+      SELECT id FROM budgets
+      WHERE household_id = ${householdId} AND entity_id = ${b.entityId}
+        AND category_id = ${b.categoryId} AND month = ${b.month} AND year = ${b.year}
+        AND id <> ${b.id}
+    `;
+    if (destino) {
+      throw new ApiError(
+        "Já existe um limite para essa divisão e categoria neste mês. Edite aquele limite ou escolha outra categoria/divisão — nada foi duplicado.",
+        409
+      );
+    }
+    await sql`
+      UPDATE budgets SET entity_id = ${b.entityId}, category_id = ${b.categoryId},
+        month = ${b.month}, year = ${b.year}, amount = ${cents}
+      WHERE id = ${b.id} AND household_id = ${householdId}
+    `;
+    const [row] = await sql`SELECT * FROM budgets WHERE id = ${b.id}`;
+    return { ...row, amount: toReais(row.amount) };
+  }
   const [existente] = await sql`
     SELECT id FROM budgets WHERE household_id = ${householdId} AND entity_id = ${b.entityId} AND category_id = ${b.categoryId} AND month = ${b.month} AND year = ${b.year}
   `;
@@ -3088,19 +3134,41 @@ export async function createGoal(householdId: string, g: {
 export async function updateGoal(householdId: string, id: string, patch: Row): Promise<Row> {
   const [cur] = await sql`SELECT * FROM goals WHERE id = ${id} AND household_id = ${householdId}`;
   if (!cur) throw new ApiError("Meta não encontrada", 404);
+  // Trocar a divisao salva de verdade (antes o campo nem chegava aqui).
+  const entityId = patch.entityId ?? cur.entity_id;
+  if (entityId !== cur.entity_id) await assertEntityInHousehold(householdId, entityId);
   // deposito/currentAmount chegam em reais; tudo em centavos internamente.
   const patchCents = {
     deposito: patch.deposito === undefined ? undefined : toCents(patch.deposito),
     currentAmount: patch.currentAmount === undefined ? undefined : toCents(patch.currentAmount),
   };
-  const next = {
-    name: patch.name ?? cur.name,
-    targetAmount: patch.targetAmount === undefined ? Number(cur.target_amount) : toCents(patch.targetAmount),
-    currentAmount: nextGoalAmount(Number(cur.current_amount), patchCents),
-    monthlyAmount: patch.monthlyAmount === undefined ? Number(cur.monthly_amount ?? 0) : toCents(patch.monthlyAmount),
-    targetDate: patch.targetDate === undefined ? cur.target_date : patch.targetDate,
-  };
-  await sql`UPDATE goals SET name = ${next.name}, target_amount = ${next.targetAmount}, current_amount = ${next.currentAmount}, monthly_amount = ${next.monthlyAmount}, target_date = ${next.targetDate} WHERE id = ${id}`;
+  await inTransaction(async (tx) => {
+    const [atual] = await tx`
+      SELECT * FROM goals WHERE id = ${id} AND household_id = ${householdId} FOR UPDATE
+    `;
+    if (!atual) throw new ApiError("Meta não encontrada", 404);
+    // "Ja guardado" editado vira AJUSTE datado nos aportes (delta), nunca
+    // sobrescreve o historico: current_amount continua = soma dos aportes
+    // e a tela de progresso (v_goal_progress) enxerga o valor novo.
+    const [soma] = await tx`
+      SELECT COALESCE(SUM(amount_cents), 0)::bigint AS total
+      FROM goal_contributions WHERE goal_id = ${id}
+    `;
+    const guardadoCents = Number(soma.total);
+    const desejadoCents = nextGoalAmount(guardadoCents, patchCents);
+    const delta = desejadoCents - guardadoCents;
+    if (delta !== 0) {
+      await tx`INSERT INTO goal_contributions (id, goal_id, household_id, amount_cents, date, note)
+        VALUES (${newId()}, ${id}, ${householdId}, ${delta}, ${dataDeHojeSP()}, 'Ajuste do já guardado na edição da meta')`;
+    }
+    await tx`UPDATE goals SET entity_id = ${entityId},
+      name = ${patch.name ?? atual.name},
+      target_amount = ${patch.targetAmount === undefined ? Number(atual.target_amount) : toCents(patch.targetAmount)},
+      monthly_amount = ${patch.monthlyAmount === undefined ? Number(atual.monthly_amount ?? 0) : toCents(patch.monthlyAmount)},
+      target_date = ${patch.targetDate === undefined ? atual.target_date : patch.targetDate}
+      WHERE id = ${id} AND household_id = ${householdId}`;
+    await ressincronizarMeta(tx, id);
+  });
   const [row] = await sql`SELECT * FROM goals WHERE id = ${id}`;
   return shapeGoal(row);
 }
@@ -3192,16 +3260,30 @@ export async function createGoalContribution(householdId: string, c: {
   note?: string | null;
   createdById?: string | null;
 }): Promise<Row> {
-  const [goal] = await sql`
-    SELECT id FROM goals WHERE id = ${c.goalId} AND household_id = ${householdId}
-  `;
-  if (!goal) throw new ApiError("Meta não encontrada", 404);
-
   const cents = toCents(c.amount);
   if (cents === 0) throw new ApiError("Informe um valor diferente de zero.");
 
   const id = newId();
   await inTransaction(async (tx) => {
+    const [goal] = await tx`
+      SELECT id FROM goals WHERE id = ${c.goalId} AND household_id = ${householdId} FOR UPDATE
+    `;
+    if (!goal) throw new ApiError("Meta não encontrada", 404);
+    // Tirar nao passa do guardado: sem esta trava a meta ficava negativa
+    // na view de progresso enquanto a tela mostrava zero.
+    if (cents < 0) {
+      const [soma] = await tx`
+        SELECT COALESCE(SUM(amount_cents), 0)::bigint AS total
+        FROM goal_contributions WHERE goal_id = ${c.goalId}
+      `;
+      const guardadoCents = Number(soma.total);
+      if (-cents > guardadoCents) {
+        throw new ApiError(
+          `Você só tem ${currency.format(guardadoCents / 100)} guardado nesta meta — não dá para tirar ${currency.format(-cents / 100)}. Tire no máximo o que está guardado.`,
+          400
+        );
+      }
+    }
     await tx`INSERT INTO goal_contributions
       (id, goal_id, household_id, amount_cents, date, note, created_by_id)
       VALUES (${id}, ${c.goalId}, ${householdId}, ${cents}, ${toDateOnly(c.date)}, ${c.note ?? null}, ${c.createdById ?? null})`;

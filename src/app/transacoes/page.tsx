@@ -118,6 +118,7 @@ function TransacoesLista() {
   const [estornando, setEstornando] = useState<Transaction | null>(null);
   const [estornoForm, setEstornoForm] = useState({ valor: "", data: dataDeHojeSP() });
   const [salvandoEstorno, setSalvandoEstorno] = useState(false);
+  const [erroEstorno, setErroEstorno] = useState("");
   const [editarAberto, setEditarAberto] = useState(false);
   const pedidoRef = useRef(0);
 
@@ -270,9 +271,10 @@ function TransacoesLista() {
     if (!estornando || salvandoEstorno) return;
     const valor = lerValorBR(estornoForm.valor);
     if (valor == null || valor <= 0) {
-      setErro(tr("extrato.erroValorDevolvido"));
+      setErroEstorno(tr("extrato.erroValorDevolvido"));
       return;
     }
+    setErroEstorno("");
     setSalvandoEstorno(true);
     try {
       await postJson("/api/estornos", {
@@ -285,7 +287,8 @@ function TransacoesLista() {
       await load();
       setErro("");
     } catch (err) {
-      setErro(mensagemDeErro(err));
+      // Dentro da folha do estorno, nao atras dela (Pacote 1).
+      setErroEstorno(mensagemDeErro(err));
     } finally {
       setSalvandoEstorno(false);
     }
@@ -353,38 +356,46 @@ function TransacoesLista() {
 
         {estornando && (
           <FolhaDetalhe tamanho="media" eyebrow="Estorno" titulo="Estornar compra" aoFechar={() => setEstornando(null)}>
-            <form onSubmit={confirmarEstorno} className="grid gap-3">
-              <p className="text-sm text-ink">
-                Estornar <strong>{estornando.description}</strong> — o banco devolveu o dinheiro
-                (compra cancelada, por exemplo). O valor sai da fatura do cartão, o acerto de quem
-                dividiu é recalculado e o estorno não conta como receita.
-              </p>
-              <label className="text-sm">
-                <span className="mb-1 block text-sage">{tr("extrato.valorDevolvido")}</span>
-                <CampoMoeda
-                  valor={estornoForm.valor}
-                  aoMudar={(v) => setEstornoForm({ ...estornoForm, valor: v })}
-                  className="input w-full"
-                />
-              </label>
-              <label className="text-sm">
-                <span className="mb-1 block text-sage">{tr("extrato.dataEstorno")}</span>
-                <input
-                  type="date"
-                  value={estornoForm.data}
-                  onChange={(e) => setEstornoForm({ ...estornoForm, data: e.target.value })}
-                  className="input w-full"
-                />
-              </label>
-              <div className="flex items-end gap-2">
-                <button type="submit" disabled={salvandoEstorno} className="btn-primary disabled:opacity-60">
-                  {salvandoEstorno ? tr("extrato.registrando") : tr("extrato.confirmarEstorno")}
-                </button>
-                <button type="button" onClick={() => setEstornando(null)} className="btn-ghost">
-                  {tr("comum.cancelar")}
-                </button>
-              </div>
-            </form>
+          <form onSubmit={confirmarEstorno} className="grid gap-3">
+            {erroEstorno && (
+              <ErroBanner
+                mensagem={erroEstorno}
+                aoTentarDeNovo={() =>
+                  confirmarEstorno({ preventDefault: () => {} } as React.FormEvent)
+                }
+              />
+            )}
+            <p className="text-sm text-ink">
+              Estornar <strong>{estornando.description}</strong> — o banco devolveu o dinheiro
+              (compra cancelada, por exemplo). O valor sai da fatura do cartão, o acerto de quem
+              dividiu é recalculado e o estorno não conta como receita.
+            </p>
+            <label className="text-sm">
+              <span className="mb-1 block text-sage">{tr("extrato.valorDevolvido")}</span>
+              <CampoMoeda
+                valor={estornoForm.valor}
+                aoMudar={(v) => setEstornoForm({ ...estornoForm, valor: v })}
+                className="input w-full"
+              />
+            </label>
+            <label className="text-sm">
+              <span className="mb-1 block text-sage">{tr("extrato.dataEstorno")}</span>
+              <input
+                type="date"
+                value={estornoForm.data}
+                onChange={(e) => setEstornoForm({ ...estornoForm, data: e.target.value })}
+                className="input w-full"
+              />
+            </label>
+            <div className="flex items-end gap-2">
+              <button type="submit" disabled={salvandoEstorno} className="btn-primary disabled:opacity-60">
+                {salvandoEstorno ? tr("extrato.registrando") : tr("extrato.confirmarEstorno")}
+              </button>
+              <button type="button" onClick={() => setEstornando(null)} className="btn-ghost">
+                {tr("comum.cancelar")}
+              </button>
+            </div>
+          </form>
           </FolhaDetalhe>
         )}
 
@@ -741,6 +752,7 @@ function TransacoesLista() {
                           {t.type === "expense" && t.account?.type === "CARTAO" && (
                             <button
                               onClick={() => {
+                                setErroEstorno("");
                                 setEstornando(t);
                                 setEstornoForm({ valor: String(Math.abs(t.amount)), data: dataDeHojeSP() });
                                 setErro("");
@@ -846,7 +858,7 @@ function TransacoesLista() {
           aoEstornar={
             detalhe.type === "expense" && detalhe.account?.type === "CARTAO"
               ? () => {
-                  setEstornando(detalhe);
+                  setErroEstorno(""); setEstornando(detalhe);
                   setEstornoForm({ valor: String(Math.abs(detalhe.amount)), data: dataDeHojeSP() });
                   setErro("");
                 }

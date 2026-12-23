@@ -36,6 +36,7 @@ export default function OrcamentosPage() {
   const [year, setYear] = useState(agora.getFullYear());
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [erro, setErro] = useState("");
+  const [erroForm, setErroForm] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ entityId: "", categoryId: "", amount: "" });
 
@@ -61,8 +62,10 @@ export default function OrcamentosPage() {
   }, [month, year]);
 
   function editar(b: Budget) {
-    // Orcamento e' upsert por (divisão, categoria, mês): reabrir o formulario
-    // com os mesmos campos e salvar substitui o valor.
+    setErroForm("");
+    // Edicao manda o id: trocar divisao/categoria MOVE este limite. Se o
+    // destino ja tiver limite, o servidor recusa explicando (409) e o erro
+    // aparece dentro da folha - nada duplica em silencio.
     setEditandoId(b.id);
     setForm({
       entityId: b.entity?.id ?? "",
@@ -73,6 +76,7 @@ export default function OrcamentosPage() {
   }
 
   function cancelarEdicao() {
+    setErroForm("");
     setEditandoId(null);
     setForm({ entityId: "", categoryId: "", amount: "" });
     setShowForm(false);
@@ -80,8 +84,10 @@ export default function OrcamentosPage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    setErroForm("");
     try {
       await postJson("/api/orcamentos", {
+        ...(editandoId ? { id: editandoId } : {}),
         entityId: form.entityId,
         categoryId: form.categoryId,
         month,
@@ -91,7 +97,8 @@ export default function OrcamentosPage() {
       cancelarEdicao();
       await load();
     } catch (err) {
-      setErro(mensagemDeErro(err));
+      // Erro dentro da folha/formulario onde a acao nasceu (Pacote 1).
+      setErroForm(mensagemDeErro(err));
     }
   }
 
@@ -112,6 +119,17 @@ export default function OrcamentosPage() {
   const despesaCategorias = categories.filter((c) => !c.isIncome);
 
   const formularioLimite = (
+    <>
+    {erroForm && (
+      <div className="mb-3">
+        <ErroBanner
+          mensagem={erroForm}
+          aoTentarDeNovo={() =>
+            handleCreate({ preventDefault: () => {} } as React.FormEvent)
+          }
+        />
+      </div>
+    )}
     <form
             onSubmit={handleCreate}
             className={editandoId ? "grid gap-3 sm:grid-cols-2" : "grid gap-3 card p-5 sm:grid-cols-4"}
@@ -160,6 +178,7 @@ export default function OrcamentosPage() {
               Salvar
             </button>
           </form>
+    </>
   );
 
   return (
@@ -192,7 +211,7 @@ export default function OrcamentosPage() {
               ))}
             </select>
             <button
-              onClick={() => (showForm ? cancelarEdicao() : setShowForm(true))}
+              onClick={() => (showForm ? cancelarEdicao() : (setErroForm(""), setShowForm(true)))}
               className="btn-primary"
             >
               {showForm ? "Cancelar" : "Novo orçamento"}

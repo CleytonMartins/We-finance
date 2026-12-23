@@ -12,6 +12,7 @@ import { EstadoCarregando, EstadoErro, EstadoVazio } from "@/components/EstadoLi
 import { normalizarTextoBusca } from "@/lib/filtrosExtrato";
 import { formatDateBR } from "@/lib/formato";
 import { t } from "@/lib/i18n";
+import { estadoInicialLancar } from "@/lib/navegacao";
 
 // Lancar: o formulario principal e o foco, primeiro e maior. Frase/voz e
 // boleto/cupom sao extras recolhidos (+/-); no desktop ficam ao lado do
@@ -93,7 +94,9 @@ function Lancar() {
 
         <div className="space-y-4 lg:grid lg:grid-cols-12 lg:items-start lg:gap-4 lg:space-y-0">
           <div className="lg:col-span-7">
-            <LancamentoForm contaInicialId={params.get("conta") ?? ""} aoSalvar={ok} />
+            {(() => { const inicial = estadoInicialLancar(params); return (
+              <LancamentoForm contaInicialId={params.get("conta") ?? ""} aoSalvar={ok} tipoInicial={inicial.tipo} dividirInicial={inicial.dividir} />
+            ); })()}
           </div>
           <div className="space-y-3 lg:col-span-5">
             <Link href="/recorrencias" className="card flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-pine/[0.03]">

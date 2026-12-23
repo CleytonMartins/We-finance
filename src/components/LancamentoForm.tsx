@@ -20,8 +20,8 @@ type Categoria = { id:string; name:string; icon:string; isIncome?:boolean };
 type Tipo = "despesa"|"receita"|"transferencia"|"estorno";
 const brl=(v:number)=>formatarDinheiro(v,"neutro");
 
-export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=false}:{contaInicialId?:string;aoSalvar:(m:string)=>void;duasColunas?:boolean}){
- const [tipo,setTipo]=useState<Tipo>("despesa");
+export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=false,tipoInicial="despesa",dividirInicial=false}:{contaInicialId?:string;aoSalvar:(m:string)=>void;duasColunas?:boolean;tipoInicial?:Tipo;dividirInicial?:boolean}){
+ const [tipo,setTipo]=useState<Tipo>(tipoInicial);
  const [contas,setContas]=useState<ContaLancamento[]>([]);
  const [categorias,setCategorias]=useState<Categoria[]>([]);
  const [compras,setCompras]=useState<any[]>([]);
@@ -31,7 +31,7 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
  const [carregandoListas,setCarregandoListas]=useState(true);
  const [erroCarga,setErroCarga]=useState("");
  const [form,setForm]=useState({accountId:contaInicialId,categoryId:"",description:"",amount:"",date:dataDeHojeSP(),parcelas:"1",modoParcela:"split" as "split"|"fixed",pago:true,compraId:""});
- const [dividir,setDividir]=useState(false); const [cobranca,setCobranca]=useState<CobrancaDivisao|null>(null); const [participantes,setParticipantes]=useState<ParticipanteForm[]>([]);
+ const [dividir,setDividir]=useState(dividirInicial); const [cobranca,setCobranca]=useState<CobrancaDivisao|null>(null); const [participantes,setParticipantes]=useState<ParticipanteForm[]>([]);
  const carregarListas=useCallback(async()=>{setCarregandoListas(true);const [a,c,t]=await Promise.allSettled([getJson<ContaLancamento[]>("/api/contas"),getJson<Categoria[]>("/api/categorias"),getJson<any[]>("/api/transacoes?limit=100")]);const falhas:string[]=[];if(a.status==="fulfilled")setContas(a.value);else falhas.push("as contas e cartões");if(c.status==="fulfilled")setCategorias(c.value);else falhas.push("as categorias");if(t.status==="fulfilled")setCompras(t.value.filter((x:any)=>x.amount<0&&x.type!=="transfer"&&x.type!=="estorno"));else falhas.push("as compras para estorno");setErroCarga(falhas.length?`Não consegui carregar ${falhas.join(", ")}. Isso não quer dizer que esteja vazio.`:"");setCarregandoListas(false);},[]);
  useEffect(()=>{carregarListas();},[carregarListas]);
  useEffect(()=>{if(contaInicialId)setForm(f=>({...f,accountId:contaInicialId}));},[contaInicialId]);

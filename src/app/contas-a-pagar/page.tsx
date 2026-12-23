@@ -987,6 +987,7 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
   const [form, setForm] = useState(formVazio);
   const [editando, setEditando] = useState<Bill | null>(null);
   const [parandoBill, setParandoBill] = useState<Bill | null>(null);
+  const [erroModal, setErroModal] = useState("");
   const [encerrando, setEncerrando] = useState<Bill | null>(null);
   const [fimMes, setFimMes] = useState("");
 
@@ -1084,6 +1085,7 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
   async function salvarEdicao(e: React.FormEvent) {
     e.preventDefault();
     if (!editando || salvando) return;
+    setErroModal("");
     setSalvando(true);
     try {
       await postJson("/api/contas-a-pagar", { id: editando.id, ...corpoDoForm(form) });
@@ -1093,13 +1095,15 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
       aoMudar();
       setErro("");
     } catch (err) {
-      setErro(mensagemDeErro(err));
+      // Dentro do modal de edicao, nao atras dele (Pacote 1).
+      setErroModal(mensagemDeErro(err));
     } finally {
       setSalvando(false);
     }
   }
 
   function abrirEdicao(b: Bill) {
+    setErroModal("");
     setEditando(b);
     setForm({
       tipo: b.tipo,
@@ -1116,6 +1120,7 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
   }
 
   async function acaoMolde(b: Bill, patch: Record<string, unknown>) {
+    setErroModal("");
     try {
       await postJson("/api/contas-a-pagar", { id: b.id, ...patch });
       setEncerrando(null);
@@ -1123,7 +1128,10 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
       aoMudar();
       setErro("");
     } catch (err) {
-      setErro(mensagemDeErro(err));
+      // Se nasceu num modal (encerrar), o erro fica nele; pausar/retomar
+      // na lista usa o banner da secao.
+      if (encerrando) setErroModal(mensagemDeErro(err));
+      else setErro(mensagemDeErro(err));
     }
   }
 
@@ -1137,7 +1145,7 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
       await carregar();
       aoMudar();
     } catch (err) {
-      setErro(mensagemDeErro(err));
+      setErroModal(mensagemDeErro(err));
     }
   }
 
@@ -1264,9 +1272,9 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
                     <button onClick={() => acaoMolde(b, { ativa: true })} className="link-honey">retomar</button>
                   )}
                   {b.estado !== "encerrada" && (
-                    <button onClick={() => { setEncerrando(b); setFimMes(b.fim ?? ""); }} className="link-honey">encerrar</button>
+                    <button onClick={() => { setErroModal(""); setEncerrando(b); setFimMes(b.fim ?? ""); }} className="link-honey">encerrar</button>
                   )}
-                  <button onClick={() => setParandoBill(b)} className="text-sage hover:text-clay">apagar</button>
+                  <button onClick={() => { setErroModal(""); setParandoBill(b); }} className="text-sage hover:text-clay">apagar</button>
                 </span>
               </li>
             ))}
@@ -1288,6 +1296,16 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
         titulo={`Editar "${editando?.name ?? ""}"`}
         aoFechar={() => !salvando && setEditando(null)}
       >
+        {erroModal && (
+          <div className="mb-3">
+            <ErroBanner
+              mensagem={erroModal}
+              aoTentarDeNovo={() =>
+                salvarEdicao({ preventDefault: () => {} } as React.FormEvent)
+              }
+            />
+          </div>
+        )}
         <p className="text-sm text-ink/80">
           Mudar valor, origem ou categoria vale para os meses ainda não gerados.
           Lançamento já gerado se edita na lista, com escopo (só esta / esta e
@@ -1311,6 +1329,16 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
         titulo={`Encerrar "${encerrando?.name ?? ""}"?`}
         aoFechar={() => setEncerrando(null)}
       >
+        {erroModal && (
+          <div className="mb-3">
+            <ErroBanner
+              mensagem={erroModal}
+              aoTentarDeNovo={() =>
+                encerrando && fimMes && acaoMolde(encerrando, { fim: fimMes })
+              }
+            />
+          </div>
+        )}
         <p className="text-sm text-ink/80">
           Ela gera até o mês escolhido e para depois. Os lançamentos já criados
           continuam, e dá para retomar editando o fim.
@@ -1336,6 +1364,11 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
         titulo={`Apagar "${parandoBill?.name ?? ""}"?`}
         aoFechar={() => setParandoBill(null)}
       >
+        {erroModal && (
+          <div className="mb-3">
+            <ErroBanner mensagem={erroModal} aoTentarDeNovo={confirmarParar} />
+          </div>
+        )}
         <p className="text-sm text-ink/80">
           Os lançamentos já criados continuam. Se apagar sem querer, dá para
           desfazer logo em seguida. Para só parar por um tempo, use Pausar.

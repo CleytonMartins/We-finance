@@ -31,14 +31,15 @@ const data = z
 
 // ---------- Cadastro ----------
 
-// Senha inicial de todo cadastro novo; o primeiro login obriga a troca.
-export const SENHA_PADRAO = "Muda@123";
+// Senha compartilhada que o cadastro usava antes do Pacote 1: hoje ela e'
+// PROIBIDA como senha nova (ninguem nasce mais com ela - cada pessoa recebe
+// um link unico para definir a sua). O valor fica so para recusar a escolha.
+export const SENHA_PROIBIDA = "Muda@123";
 
 const email = z.string().trim().toLowerCase().email("email inválido");
 
-// Conta "CASAL" cadastra duas pessoas de uma vez (ambas recebem o email de
-// confirmacao); "UNICA" cadastra so o titular. Ninguem escolhe senha aqui -
-// todo mundo nasce com a senha padrao e troca no primeiro login.
+// Conta "CASAL" cadastra duas pessoas de uma vez (cada uma recebe o SEU
+// link unico para definir a senha); "UNICA" cadastra so o titular.
 export const registerSchema = z
   .object({
     tipo: z.enum(["CASAL", "UNICA"]),
@@ -297,6 +298,9 @@ const valorPositivo = valor.refine((v) => v >= 0, "não pode ser negativo");
 // ---------- Orcamentos (budgets) ----------
 
 export const budgetUpsertSchema = z.object({
+  // Com id, e' EDICAO daquele limite: trocar divisao/categoria MOVE o
+  // limite (nao duplica). Sem id, cria (ou atualiza o mesmo destino).
+  id: id.optional(),
   entityId: id,
   categoryId: id,
   month: mes,
@@ -317,6 +321,9 @@ export const goalCreateSchema = z.object({
 
 export const goalUpdateSchema = z.object({
   id,
+  // Divisao da meta: sem este campo o zod descartava a troca em silencio
+  // e a tela parecia salvar sem salvar (Pacote 1).
+  entityId: id.optional(),
   name: nome.optional(),
   targetAmount: valorPositivo.optional(),
   currentAmount: valorPositivo.optional(),
