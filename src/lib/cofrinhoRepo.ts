@@ -30,10 +30,12 @@ import { dataDeHojeSP } from "./rules";
 import {
   iofRetiradaCents,
   montarLotes,
+  parseSerieCDI,
   planejarCreditos,
-  projetarCofrinhoCents,
+  projetarLotesCents,
   reconciliarCredito,
   type MovimentoCofrinho,
+  type SerieCDI,
 } from "./cofrinho";
 
 type Row = Record<string, any>;
@@ -44,22 +46,36 @@ function toReais(cents: number | bigint | string | null | undefined): number {
 
 // ---------- Taxa oficial do CDI (BCB SGS 12) ----------
 
-type SerieCDI = { porData: Map<string, number>; ultimaData: string; ultimaTaxa: number };
-let cacheCDI: { desde: string; buscadoEm: number; serie: SerieCDI } | null = null;
+let cacheCDI: { desde: string; ate: string; buscadoEm: number; serie: SerieCDI } | null = null;
 const CACHE_CDI_MS = 6 * 60 * 60 * 1000;
 
-function brParaIso(dataBr: string): string {
-  const [d, m, a] = dataBr.split("/");
-  return `${a}-${m}-${d}`;
-}
 function isoParaBr(iso: string): string {
   const [a, m, d] = iso.split("-");
   return `${d}/${m}/${a}`;
 }
+function somarDiasIso(data: string, dias: number): string {
+  const d = new Date(`${data}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
 
-/** Serie oficial do CDI diario desde `desde`; null se indisponivel. */
-export async function buscarSerieCDI(desde: string, hoje: string): Promise<SerieCDI | null> {
-  if (cacheCDI && cacheCDI.desde <= desde && Date.now() - cacheCDI.buscadoEm < CACHE_CDI_MS) {
+/**
+ * Serie oficial do CDI diario; null se indisponivel. A janela pedida
+ * e' limitada a 800 dias (o mesmo piso do plano de creditos): pedir
+ * desde um inicio muito antigo so' infla a resposta do BCB e pode
+ * estourar o limite da serie, derrubando a taxa para sempre.
+ * O cache so' vale se cobrir a janela inteira pedida (desde E ate):
+ * sem o `ate`, a serie buscada ontem era reusada hoje como se fosse
+ * atual e dia ja publicado entrava provisorio pela taxa velha.
+ */
+export async function buscarSerieCDI(desdePedido: string, hoje: string): Promise<SerieCDI | null> {
+  const piso = somarDiasIso(hoje, -800);
+  const desde = desdePedido < piso ? piso : desdePedido;
+  if (desde > hoje) return null;
+  if (
+    cacheCDI && cacheCDI.desde <= desde && cacheCDI.ate >= hoje &&
+    Date.now() - cacheCDI.buscadoEm < CACHE_CDI_MS
+  ) {
     return cacheCDI.serie;
   }
   try {
@@ -68,18 +84,9 @@ export async function buscarSerieCDI(desde: string, hoje: string): Promise<Serie
       `?formato=json&dataInicial=${isoParaBr(desde)}&dataFinal=${isoParaBr(hoje)}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
-    const dados = (await res.json()) as { data: string; valor: string }[];
-    if (!Array.isArray(dados) || dados.length === 0) return null;
-    const porData = new Map<string, number>();
-    for (const item of dados) {
-      const taxa = Number(String(item.valor).replace(",", ".")) / 100; // % ao dia -> fracao
-      if (Number.isFinite(taxa) && taxa > 0) porData.set(brParaIso(item.data), taxa);
-    }
-    if (porData.size === 0) return null;
-    const datas = [...porData.keys()].sort();
-    const ultimaData = datas[datas.length - 1];
-    const serie = { porData, ultimaData, ultimaTaxa: porData.get(ultimaData)! };
-    cacheCDI = { desde, buscadoEm: Date.now(), serie };
+    const serie = parseSerieCDI(await res.json(), desde, hoje);
+    if (!serie) return null;
+    cacheCDI = { desde, ate: hoje, buscadoEm: Date.now(), serie };
     return serie;
   } catch {
     return null; // rede fora/timeout: quem chama decide (manual ou nada)
@@ -173,6 +180,7 @@ async function sincronizarConta(
         SELECT c.*, l.data_aporte FROM cofrinho_creditos c
         LEFT JOIN cofrinho_lotes l ON l.account_id = c.account_id AND l.chave = c.lote_chave
         WHERE c.account_id = ${accountId} AND c.status = 'provisorio'
+          AND c.data_credito >= ${serie.desde}
           AND c.data_credito <= ${serie.ultimaData}
         ORDER BY c.data_credito ASC
       `;
@@ -346,28 +354,43 @@ export async function estadoCofrinhos(householdId: string, userId: string | null
     const taxaManual = conta.taxa_dia_manual == null ? null : Number(conta.taxa_dia_manual);
     const serie = taxaManual == null ? await buscarSerieCDI(conta.inicio, hoje) : null;
     const taxaAtual = taxaManual ?? serie?.ultimaTaxa ?? null;
-    const saldoCents = Number(conta.balance);
+    // Saldo relido pos-sincronizacao: projecao e IOF usam a MESMA base
+    // do saldo exibido (o credito que acabou de entrar ja rende).
+    const saldoCents = Number(
+      (await sql`SELECT balance FROM accounts WHERE id = ${conta.id}`)[0]?.balance ?? conta.balance
+    );
     const pctCDI = Number(conta.pct_cdi);
-    // Idade media ponderada dos lotes, para a aliquota de IR da projecao.
+    const ativo = !!conta.ativo;
+    // Projecao por lote (IR pela idade de cada aporte); o residual
+    // saldo-lotes usa a idade media ponderada.
     const totalLotes = lotesRows.reduce((s, l) => s + Number(l.valor_cents), 0);
     const idadeMedia = totalLotes > 0
       ? Math.round(lotesRows.reduce((s, l) =>
           s + Number(l.valor_cents) * Math.max(0, (Date.parse(`${hoje}T12:00:00Z`) - Date.parse(`${l.data_aporte}T12:00:00Z`)) / 86400000), 0) / totalLotes)
       : 0;
+    const projetar = (diasUteis: number) =>
+      !ativo || taxaAtual == null
+        ? null
+        : toReais(projetarLotesCents({
+            lotes: lotesRows.map((l) => ({ valorCents: Number(l.valor_cents), dataAporte: l.data_aporte })),
+            residualCents: Math.max(0, saldoCents - totalLotes),
+            idadeResidualDias: idadeMedia,
+            pctCDI, taxaDiaCDI: taxaAtual, diasUteis, hoje,
+          }));
     const rendimentoTotalCents = Number(totais?.total ?? 0);
     resultado.push({
       ...base,
-      // Saldo relido pos-sincronizacao (o credito de hoje ja entrou).
-      saldo: toReais((await sql`SELECT balance FROM accounts WHERE id = ${conta.id}`)[0]?.balance ?? conta.balance),
+      saldo: toReais(saldoCents),
       fonteTaxa: taxaManual != null ? "manual" : serie ? "bcb" : "indisponivel",
       taxaDiaAtualPct: taxaAtual == null ? null : taxaAtual * 100,
       ultimaDataOficial: serie?.ultimaData ?? null,
-      semTaxa: syncPorConta.get(conta.id)?.semTaxa ?? taxaAtual == null,
+      // Pausado nao esta sem taxa: so' nao credita nem projeta.
+      semTaxa: ativo && (syncPorConta.get(conta.id)?.semTaxa ?? taxaAtual == null),
       rendimentoTotal: toReais(rendimentoTotalCents),
       rendimentoMes: toReais(totais?.mes),
       creditosProvisorios: Number(totais?.provisorios ?? 0),
-      projecao6Meses: taxaAtual == null ? null : toReais(projetarCofrinhoCents(saldoCents, pctCDI, taxaAtual, 126, idadeMedia)),
-      projecao12Meses: taxaAtual == null ? null : toReais(projetarCofrinhoCents(saldoCents, pctCDI, taxaAtual, 252, idadeMedia)),
+      projecao6Meses: projetar(126),
+      projecao12Meses: projetar(252),
       // Estimativa: principal de cada lote ~= valor atual - creditos
       // dele (apos retirada FIFO nao e' exato ao centavo); rotular
       // estimado na tela.

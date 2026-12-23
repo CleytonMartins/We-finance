@@ -25,9 +25,79 @@ export function rendimentoDiaCents(saldoCents: number, pctCDI: number, taxaDiaCD
 }
 /** Projeção líquida de IR (sem IOF, supondo retirada após 30 dias de cada lote). */
 export function projetarCofrinhoCents(saldoCents: number, pctCDI: number, taxaDiaCDI: number, diasUteis: number, idadeDias = 0): number {
+  if (saldoCents <= 0 || pctCDI <= 0 || taxaDiaCDI <= 0 || diasUteis <= 0) return 0;
   let saldo = saldoCents;
   for (let i = 0; i < diasUteis; i++) saldo += rendimentoDiaCents(saldo, pctCDI, taxaDiaCDI, idadeDias + Math.round(i * 1.4));
   return saldo - saldoCents;
+}
+
+/**
+ * Projeção por lote: cada aporte projeta com a SUA idade (a alíquota de
+ * IR muda por lote; uma idade média ponderada erra quando um lote novo
+ * convive com um antigo já na faixa de 15%). `residualCents` cobre a
+ * diferença entre o saldo da conta e a soma dos lotes conhecidos
+ * (ex.: ajuste manual) usando a idade média informada.
+ */
+export function projetarLotesCents(args: {
+  lotes: { valorCents: number; dataAporte: string }[];
+  residualCents?: number;
+  idadeResidualDias?: number;
+  pctCDI: number;
+  taxaDiaCDI: number;
+  diasUteis: number;
+  hoje: string;
+}): number {
+  let total = 0;
+  for (const lote of args.lotes) {
+    total += projetarCofrinhoCents(
+      lote.valorCents, args.pctCDI, args.taxaDiaCDI, args.diasUteis,
+      Math.max(0, diasEntre(lote.dataAporte, args.hoje))
+    );
+  }
+  if ((args.residualCents ?? 0) > 0) {
+    total += projetarCofrinhoCents(
+      args.residualCents!, args.pctCDI, args.taxaDiaCDI, args.diasUteis,
+      Math.max(0, args.idadeResidualDias ?? 0)
+    );
+  }
+  return total;
+}
+
+export type SerieCDI = {
+  porData: Map<string, number>;
+  ultimaData: string;
+  ultimaTaxa: number;
+  /** Primeiro dia da janela pedida ao BCB (reconciliação só dentro dela). */
+  desde: string;
+};
+
+/**
+ * Valida a resposta crua do BCB (SGS 12: [{data:"DD/MM/AAAA", valor:
+ * "0.050788"}] em % ao dia). Linha fora da janela, data inexistente
+ * (31/02), futura ou taxa absurda (>= 1% ao dia, o mesmo teto da taxa
+ * manual) é descartada — uma linha podre não pode virar "última taxa
+ * oficial" e travar o crédito provisório nem inflar a projeção.
+ * Devolve null se não sobrar nenhuma taxa válida.
+ */
+export function parseSerieCDI(dados: unknown, desde: string, hoje: string): SerieCDI | null {
+  if (!Array.isArray(dados)) return null;
+  const porData = new Map<string, number>();
+  for (const item of dados as { data?: unknown; valor?: unknown }[]) {
+    const m = typeof item?.data === "string" ? /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(item.data) : null;
+    if (!m) continue;
+    const iso = `${m[3]}-${m[2]}-${m[1]}`;
+    // Data real de calendário (rejeita 31/02, 00/13 etc.).
+    const d = new Date(`${iso}T12:00:00Z`);
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== iso) continue;
+    if (iso < desde || iso > hoje) continue;
+    const taxa = Number(String(item.valor).replace(",", ".")) / 100; // % ao dia -> fração
+    if (!Number.isFinite(taxa) || taxa <= 0 || taxa >= 0.01) continue;
+    porData.set(iso, taxa);
+  }
+  if (porData.size === 0) return null;
+  const datas = [...porData.keys()].sort();
+  const ultimaData = datas[datas.length - 1];
+  return { porData, ultimaData, ultimaTaxa: porData.get(ultimaData)!, desde };
 }
 /** IOF estimado se retirar `retiradaCents` hoje, por lote (FIFO). */
 export function iofRetiradaCents(lotes: Lote[], rendimentoAcumuladoCents: number, retiradaCents: number, hoje: string): number {

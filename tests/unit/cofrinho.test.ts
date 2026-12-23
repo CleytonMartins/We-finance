@@ -143,3 +143,77 @@ describe("cofrinho persistido: lotes, plano de credito e reconciliacao", () => {
     expect(igual.deltaCents).toBe(0);
   });
 });
+
+import { parseSerieCDI, projetarLotesCents } from "@/lib/cofrinho";
+
+describe("cofrinho: serie oficial do BCB validada", () => {
+  it("aceita a resposta normal e devolve ultima taxa/data", () => {
+    const serie = parseSerieCDI(
+      [
+        { data: "21/12/2026", valor: "0.050788" },
+        { data: "22/12/2026", valor: "0,050900" },
+      ],
+      "2026-12-18",
+      "2026-12-23"
+    );
+    expect(serie?.ultimaData).toBe("2026-12-22");
+    expect(serie?.ultimaTaxa).toBeCloseTo(0.000509);
+    expect(serie?.desde).toBe("2026-12-18");
+  });
+
+  it("linha podre nao vira ultima taxa: futura, inexistente, absurda e fora da janela caem", () => {
+    const serie = parseSerieCDI(
+      [
+        { data: "22/12/2026", valor: "0.050788" },
+        { data: "23/12/2026", valor: "9.99" }, // absurda (>= 1% ao dia)
+        { data: "31/02/2027", valor: "0.05" }, // data inexistente
+        { data: "10/01/2027", valor: "0.05" }, // futura
+        { data: "01/12/2026", valor: "0.05" }, // antes da janela
+        { data: "lixo", valor: "0.05" },
+      ],
+      "2026-12-18",
+      "2026-12-23"
+    );
+    expect(serie?.ultimaData).toBe("2026-12-22");
+    expect(serie?.porData.size).toBe(1);
+  });
+
+  it("sem nenhuma taxa valida devolve null (nao inventa taxa)", () => {
+    expect(parseSerieCDI([], "2026-12-18", "2026-12-23")).toBeNull();
+    expect(parseSerieCDI(null, "2026-12-18", "2026-12-23")).toBeNull();
+    expect(parseSerieCDI([{ data: "22/12/2026", valor: "0" }], "2026-12-18", "2026-12-23")).toBeNull();
+  });
+});
+
+describe("cofrinho: projecao por lote", () => {
+  it("lote antigo projeta com IR menor que lote novo de mesmo valor", () => {
+    const hoje = "2026-12-23";
+    const novo = projetarLotesCents({
+      lotes: [{ valorCents: 500000, dataAporte: "2026-12-20" }],
+      pctCDI: 130, taxaDiaCDI: 0.00050788, diasUteis: 126, hoje,
+    });
+    const antigo = projetarLotesCents({
+      lotes: [{ valorCents: 500000, dataAporte: "2024-01-02" }],
+      pctCDI: 130, taxaDiaCDI: 0.00050788, diasUteis: 126, hoje,
+    });
+    expect(antigo).toBeGreaterThan(novo);
+  });
+
+  it("soma os lotes e o residual; saldo zero projeta zero", () => {
+    const args = { pctCDI: 100, taxaDiaCDI: 0.0005, diasUteis: 21, hoje: "2026-12-23" };
+    const junto = projetarLotesCents({
+      ...args,
+      lotes: [{ valorCents: 100000, dataAporte: "2026-12-01" }],
+      residualCents: 100000, idadeResidualDias: 22,
+    });
+    const separado = projetarLotesCents({
+      ...args,
+      lotes: [
+        { valorCents: 100000, dataAporte: "2026-12-01" },
+        { valorCents: 100000, dataAporte: "2026-12-01" },
+      ],
+    });
+    expect(junto).toBe(separado);
+    expect(projetarLotesCents({ ...args, lotes: [] })).toBe(0);
+  });
+});

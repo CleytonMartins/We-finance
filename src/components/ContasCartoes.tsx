@@ -9,6 +9,7 @@
 import { useState, type ReactNode } from "react";
 import Money from "@/components/Money";
 import ErroBanner from "@/components/ErroBanner";
+import FolhaDetalhe from "@/components/FolhaDetalhe";
 import {
   EstornoForm,
   PagarFaturaForm,
@@ -204,11 +205,14 @@ export function FolhaFatura({
   contas,
   aoFechar,
   aoAtualizar,
+  aoLancar,
 }: {
   cartao: CartaoResumo;
   contas: ContaSimples[];
   aoFechar: () => void;
   aoAtualizar: () => void;
+  /** Lançamento rápido já neste cartão (fecha a folha e abre o formulário). */
+  aoLancar?: () => void;
 }) {
   const principal = faturaPrincipal(cartao);
   const [aba, setAba] = useState<AbaFatura>(
@@ -225,40 +229,32 @@ export function FolhaFatura({
   const visiveis = filtrarFaturas(cartao.faturas, aba, mes || null);
 
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-ink/45"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Faturas do cartão ${cartao.name}`}
-      onClick={aoFechar}
+    <FolhaDetalhe
+      eyebrow="Fatura do cartão"
+      titulo={cartao.name}
+      subtitulo={
+        <>
+          Fecha todo dia {cartao.closingDay} · vence todo dia {cartao.dueDay}
+          {cartao.resumo?.limiteDisponivel != null && (
+            <>
+              {" "}· limite disponível{" "}
+              <Money valor={cartao.resumo.limiteDisponivel} fluxo="neutro" semCor />
+            </>
+          )}
+          {cartao.cardLimit != null && (
+            <>
+              {" "}de <Money valor={cartao.cardLimit} fluxo="neutro" semCor />
+            </>
+          )}
+        </>
+      }
+      aoFechar={aoFechar}
     >
-      <div
-        className="absolute inset-x-0 bottom-0 max-h-[92dvh] overflow-y-auto rounded-t-3xl bg-ivory px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:top-16 sm:w-[520px] sm:rounded-3xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div>
-            <p className="eyebrow">Fatura do cartão</p>
-            <h2 className="font-serif text-2xl text-ink">{cartao.name}</h2>
-            <p className="text-sm text-sage">
-              Fecha todo dia {cartao.closingDay} · vence todo dia {cartao.dueDay}
-              {cartao.resumo?.limiteDisponivel != null && (
-                <>
-                  {" "}· limite disponível{" "}
-                  <Money valor={cartao.resumo.limiteDisponivel} fluxo="neutro" semCor />
-                </>
-              )}
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label="Fechar"
-            onClick={aoFechar}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-pine/[0.07] text-xl"
-          >
-            ×
+        {aoLancar && (
+          <button type="button" className="btn-primary mb-4" onClick={aoLancar}>
+            + Lançar neste cartão
           </button>
-        </div>
+        )}
 
         <ErroBanner mensagem={erro} />
 
@@ -477,7 +473,6 @@ export function FolhaFatura({
             );
           })}
         </div>
-      </div>
-    </div>
+    </FolhaDetalhe>
   );
 }

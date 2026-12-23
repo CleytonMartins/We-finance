@@ -71,7 +71,9 @@ export default function TransferirForm({
     if (salvando) return;
     setErro("");
     const valor = lerValorBR(form.valor);
-    if (valor == null || valor <= 0) {
+    // Em centavos exatos: 0,001 nao pode virar transferencia de R$ 0,00.
+    const cents = valor == null ? 0 : Math.round(valor * 100);
+    if (valor == null || cents < 1) {
       setErro("Informe um valor maior que zero.");
       return;
     }
@@ -79,12 +81,25 @@ export default function TransferirForm({
       setErro("Escolha duas contas diferentes.");
       return;
     }
+    if (form.agendar && !editando) {
+      const dias = Number(form.diasAntes);
+      if (!Number.isInteger(dias) || dias < 0 || dias > 30) {
+        setErro("Dias antes: informe um número inteiro de 0 a 30.");
+        return;
+      }
+      // Programada para hoje/passado executa na hora no servidor; a
+      // tela nao pode prometer "ate la, nenhum saldo muda".
+      if (dataProgramada <= dataDeHojeSP()) {
+        setErro("A data programada precisa ser futura. Para transferir agora, desmarque a programação.");
+        return;
+      }
+    }
     setSalvando(true);
     try {
       if (editando) {
         await patchJson("/api/transferencias", {
           groupId: editando.groupId,
-          amount: valor,
+          amount: cents / 100,
           date: form.data,
           description: form.descricao.trim() || "Transferência",
         });
@@ -92,7 +107,7 @@ export default function TransferirForm({
         await postJson("/api/transferencias", {
           fromAccountId: form.deContaId,
           toAccountId: form.paraContaId,
-          amount: valor,
+          amount: cents / 100,
           description: form.descricao.trim() || null,
           date: dataProgramada,
           scheduledDate: dataProgramada,
@@ -102,7 +117,7 @@ export default function TransferirForm({
         await postJson("/api/transferencias", {
           fromAccountId: form.deContaId,
           toAccountId: form.paraContaId,
-          amount: valor,
+          amount: cents / 100,
           description: form.descricao.trim() || null,
           date: form.data,
         });

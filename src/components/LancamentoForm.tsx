@@ -27,23 +27,27 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
  useEffect(()=>{(async()=>{try{const [a,c,t]=await Promise.all([getJson<ContaLancamento[]>("/api/contas"),getJson<Categoria[]>("/api/categorias"),getJson<any[]>("/api/transacoes?limit=100")]);setContas(a);setCategorias(c);setCompras(t.filter((x:any)=>x.amount<0&&x.type!=="transfer"&&x.type!=="estorno"));}catch(e){setErro(mensagemDeErro(e));}})();},[]);
  useEffect(()=>{if(contaInicialId)setForm(f=>({...f,accountId:contaInicialId}));},[contaInicialId]);
  const conta=contas.find(a=>a.id===form.accountId);
- const valor=lerValorBR(form.amount)??0; const parcelas=Math.max(1,parseInt(form.parcelas||"1",10)||1);
+ const valor=lerValorBR(form.amount)??0;
+ // Parcelado e' so' despesa (receita parcelada virava gasto no servidor).
+ const parcelas=tipo==="despesa"?Math.max(1,parseInt(form.parcelas||"1",10)||1):1;
  const cents=Math.round(Math.abs(valor)*100);
- const parcelasCents=parcelas>1&&cents>0?installmentPlanCents(cents,parcelas,form.modoParcela):null;
+ const parcelasCents=parcelas>1&&parcelas<=420&&cents>0?installmentPlanCents(cents,parcelas,form.modoParcela):null;
  const cats=categorias.filter(c=>tipo==="receita"?c.isIncome:!c.isIncome);
  const cfg=conta?.type==="CARTAO"&&conta.closingDay!=null&&conta.dueDay!=null?{limiteCents:null,diaFechamento:conta.closingDay,diaVencimento:conta.dueDay}:null;
  const fatura=cfg&&tipo==="despesa"?faturaDoLancamento(form.date,cfg):null;
  const previaFaturas=cfg&&parcelasCents?previaParcelasCartao(form.date,parcelasCents,cfg):null;
  const resumo=useMemo(()=>{if(!valor||!form.description)return"";const cat=categorias.find(c=>c.id===form.categoryId)?.name;return `${t("lancar.resumoDe",{tipo:t(tipo==="despesa"?"lancar.despesa":tipo==="receita"?"lancar.receita":"lancar.estorno"),valor:brl(Math.abs(valor))})} · ${form.description}${cat?` · ${cat}`:""}${conta?` · ${conta.name}`:""} · ${formatDateBR(form.date)}${parcelas>1?` · ${parcelas}x`:""}${fatura?` · ${t("lancar.resumoFatura",{mes:mesPorExtenso(Number(fatura.mesFatura.slice(5,7))),ano:fatura.mesFatura.slice(0,4)})}`:""}`;},[valor,form,categorias,conta,tipo,parcelas,fatura]);
  async function salvar(e:React.FormEvent){e.preventDefault();if(salvando)return;setErro("");
-  if(!(valor>0)){setErro(t("lancar.erroValorMaiorZero"));return;}
+  if(!(valor>0)||cents<1){setErro(t("lancar.erroValorMaiorZero"));return;}
+  if(tipo==="despesa"&&form.parcelas!=="1"&&(!/^\d+$/.test(form.parcelas)||parcelas<2||parcelas>420)){setErro(t("lancar.erroParcelas"));return;}
+  if(parcelas>1&&form.modoParcela==="split"&&cents<parcelas){setErro(t("lancar.erroParcelaMinima"));return;}
   setSalvando(true);
   try{
    if(tipo==="estorno"){
     if(!form.compraId)throw new Error(t("lancar.erroEscolhaCompra"));
-    await postJson("/api/estornos",{transactionId:form.compraId,amount:Math.abs(valor),date:form.date,description:form.description||null});
+    await postJson("/api/estornos",{transactionId:form.compraId,amount:cents/100,date:form.date,description:form.description||null});
    }else{
-    await postJson("/api/transacoes",{accountId:form.accountId,categoryId:form.categoryId||null,description:form.description,amount:tipo==="despesa"?-Math.abs(valor):Math.abs(valor),date:form.date,pago:conta?.type==="CARTAO"?undefined:form.pago,divisao:tipo==="despesa"?payloadDivisao(dividir,participantes):null,...(parcelas>1?{installments:parcelas,installmentMode:form.modoParcela}:{})});
+    await postJson("/api/transacoes",{accountId:form.accountId,categoryId:form.categoryId||null,description:form.description,amount:tipo==="despesa"?-cents/100:cents/100,date:form.date,pago:conta?.type==="CARTAO"?undefined:form.pago,divisao:tipo==="despesa"?payloadDivisao(dividir,participantes):null,...(parcelas>1?{installments:parcelas,installmentMode:form.modoParcela}:{})});
    }
    aoSalvar(t(tipo==="despesa"?"lancar.sucessoDespesa":tipo==="receita"?"lancar.sucessoReceita":"lancar.sucessoEstorno"));
    setForm(f=>({...f,categoryId:"",description:"",amount:"",parcelas:"1",compraId:""}));setDividir(false);setParticipantes([]);
@@ -51,7 +55,7 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
  }
  return <div className="space-y-4">
   <div className="grid grid-cols-4 gap-1.5" role="tablist" aria-label={t("lancar.tipoAria")}>
-   {([["despesa","lancar.despesa"],["receita","lancar.receita"],["transferencia","lancar.transferencia"],["estorno","lancar.estorno"]] as [Tipo,ChaveI18n][]).map(([v,r])=><button key={v} type="button" role="tab" aria-selected={tipo===v} onClick={()=>setTipo(v)} className={`rounded-xl px-1 py-2.5 text-[13px] font-semibold ${tipo===v?"bg-pine text-cream":"bg-pine/[0.06] text-ink/70"}`}>{t(r)}</button>)}
+   {([["despesa","lancar.despesa"],["receita","lancar.receita"],["transferencia","lancar.transferencia"],["estorno","lancar.estorno"]] as [Tipo,ChaveI18n][]).map(([v,r])=><button key={v} type="button" role="tab" aria-selected={tipo===v} onClick={()=>{setTipo(v);setForm(f=>({...f,categoryId:"",parcelas:v==="despesa"?f.parcelas:"1"}));}} className={`rounded-xl px-1 py-2.5 text-[13px] font-semibold ${tipo===v?"bg-pine text-cream":"bg-pine/[0.06] text-ink/70"}`}>{t(r)}</button>)}
   </div>
   <ErroBanner mensagem={erro}/>
   {tipo==="transferencia"?<TransferirForm contas={contas} deContaIdInicial={contaInicialId} aoSalvar={()=>aoSalvar(t("lancar.sucessoTransferencia"))}/>:
@@ -75,7 +79,7 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
      <select id="lf-conta" required value={form.accountId} onChange={e=>setForm({...form,accountId:e.target.value})} className="input"><option value="" disabled>{t("comum.escolher")}</option>{contas.map(a=><option key={a.id} value={a.id}>{a.name}{a.entity?` (${a.entity.name})`:""}</option>)}</select></div>
    </div>
    {conta?.type!=="CARTAO"&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.pago} onChange={e=>setForm({...form,pago:e.target.checked})}/> {t("lancar.jaPago")}</label>}
-   <fieldset><legend className="eyebrow">{t("lancar.aVistaOuParcelado")}</legend>
+   {tipo==="despesa"&&<fieldset><legend className="eyebrow">{t("lancar.aVistaOuParcelado")}</legend>
     <div className="mt-1 flex flex-wrap items-center gap-3 text-sm">
      <label className="flex gap-2"><input type="radio" checked={parcelas===1} onChange={()=>setForm({...form,parcelas:"1"})}/> {t("lancar.aVista")}</label>
      <label className="flex gap-2"><input type="radio" checked={parcelas>1} onChange={()=>setForm({...form,parcelas:"2"})}/> {t("lancar.parcelado")}</label>
@@ -83,7 +87,7 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
      <select aria-label={t("lancar.comoParcelarAria")} value={form.modoParcela} onChange={e=>setForm({...form,modoParcela:e.target.value as any})} className="input w-auto"><option value="split">{t("lancar.valorEhTotal")}</option><option value="fixed">{t("lancar.valorCadaParcela")}</option></select></>}
     </div>
     {parcelasCents&&<p className="mt-2 rounded-xl bg-pine/[0.05] px-3 py-2 text-sm">{t("lancar.parcelasResumo",{n:parcelas,valor:brl(parcelasCents[0]/100),total:brl(parcelasCents.reduce((a,b)=>a+b,0)/100)})}{previaFaturas?t("lancar.faturasLista",{meses:previaFaturas.mesesFaturas.map((m:string)=>`${mesPorExtenso(Number(m.slice(5,7)))}/${m.slice(2,4)}`).join(", ")}):""}</p>}
-   </fieldset>
+   </fieldset>}
    {tipo==="despesa"&&<DivisaoForm totalCents={parcelasCents?parcelasCents.reduce((s,x)=>s+x,0):cents} parcelasCents={parcelasCents} ativo={dividir} setAtivo={setDividir} participantes={participantes} setParticipantes={setParticipantes}/>}
    </>}
    {fatura&&parcelas===1&&<p className="rounded-xl bg-pine/[0.05] px-3 py-2 text-sm">{t("lancar.caiNaFatura")} <strong>{t("lancar.caiNaFaturaMesAno",{mes:mesPorExtenso(Number(fatura.mesFatura.slice(5,7))),ano:fatura.mesFatura.slice(0,4)})}</strong>{t("lancar.caiNaFaturaVence",{data:formatDateBR(fatura.vencimento)})}</p>}

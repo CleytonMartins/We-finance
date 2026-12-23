@@ -16,6 +16,8 @@ import Money from "@/components/Money";
 import LancamentoForm from "@/components/LancamentoForm";
 import { t, type ChaveI18n } from "@/lib/i18n";
 import CofrinhoCard from "@/components/CofrinhoCard";
+import FolhaDetalhe from "@/components/FolhaDetalhe";
+import { FolhaConta } from "@/components/DetalheConta";
 
 type Transferencia = {
   groupId: string;
@@ -79,10 +81,12 @@ const accountTypeLabel: Record<string, ChaveI18n> = {
 
 function ContaCompacta({
   conta: a,
+  aoAbrir,
   aoLancar,
   acoes,
 }: {
   conta: Account;
+  aoAbrir: () => void;
   aoLancar: () => void;
   acoes: React.ReactNode;
 }) {
@@ -92,6 +96,12 @@ function ContaCompacta({
         rotulo={t("contas.lancarRapidoContaAria", { nome: a.name })}
         aoClicar={aoLancar}
       />
+      <button
+        type="button"
+        onClick={aoAbrir}
+        aria-label={`${a.name}: tocar para ver os movimentos`}
+        className="block w-full text-left"
+      >
       <p className="pr-10 font-medium text-ink">{a.name}</p>
       <p className="text-xs text-sage">
         {accountTypeLabel[a.type] ? t(accountTypeLabel[a.type]) : a.type}
@@ -115,6 +125,12 @@ function ContaCompacta({
           )}
         </p>
       )}
+      <p className="mt-2 text-xs text-sage">
+        {a.type === "INVESTIMENTO"
+          ? "Toque para ver o rendimento e os movimentos"
+          : "Toque para ver os movimentos"}
+      </p>
+      </button>
       {acoes}
     </div>
   );
@@ -138,6 +154,7 @@ export default function ContasPage() {
   const [novoSaldoTexto, setNovoSaldoTexto] = useState("");
   const [lancandoEm, setLancandoEm] = useState<Account | null>(null);
   const [faturaCartaoId, setFaturaCartaoId] = useState<string | null>(null);
+  const [detalheContaId, setDetalheContaId] = useState<string | null>(null);
   const [aviso, setAviso] = useState("");
 
   function editar(a: Account) {
@@ -308,6 +325,7 @@ export default function ContasPage() {
       })),
   ];
   const cartaoDaFatura = cartoesParaMostrar.find((c) => c.id === faturaCartaoId) ?? null;
+  const contaDoDetalhe = accounts.find((a) => a.id === detalheContaId) ?? null;
 
   // Ações que antes moravam na tabela, agora embaixo de cada card.
   function acoesConta(a: Account) {
@@ -485,7 +503,7 @@ export default function ContasPage() {
         <section className="space-y-3" aria-label={t("contas.contas")}>
           <div>
             <h2 className="font-serif text-2xl text-ink">{t("contas.contas")}</h2>
-            <p className="text-sm text-sage">Saldo de cada conta. Toque no + para lançar nela.</p>
+            <p className="text-sm text-sage">Saldo de cada conta. Toque na conta para ver os movimentos; no + para lançar nela.</p>
           </div>
           {grupos.contas.length === 0 ? (
             <p className="card px-5 py-6 text-center text-sm text-sage">{t("contas.nenhumaConta")}</p>
@@ -495,6 +513,7 @@ export default function ContasPage() {
                 <ContaCompacta
                   key={a.id}
                   conta={a}
+                  aoAbrir={() => setDetalheContaId(a.id)}
                   aoLancar={() => setLancandoEm(a)}
                   acoes={acoesConta(a)}
                 />
@@ -534,7 +553,8 @@ export default function ContasPage() {
             <div>
               <h2 className="font-serif text-2xl text-ink">Investimento / CDI</h2>
               <p className="text-sm text-sage">
-                Dinheiro guardado rendendo. Não entra no saldo disponível do dia a dia.
+                Dinheiro guardado rendendo. Não entra no saldo disponível do dia a dia. Toque
+                para ver o rendimento e os movimentos.
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -542,6 +562,7 @@ export default function ContasPage() {
                 <ContaCompacta
                   key={a.id}
                   conta={a}
+                  aoAbrir={() => setDetalheContaId(a.id)}
                   aoLancar={() => setLancandoEm(a)}
                   acoes={acoesConta(a)}
                 />
@@ -665,13 +686,56 @@ export default function ContasPage() {
         </section>
       </main>
       {lancandoEm && (
-        <div className="fixed inset-0 z-[70] bg-ink/45" role="dialog" aria-modal="true" aria-label={t("contas.lancamentoRapidoEmAria", { nome: lancandoEm.name })} onClick={()=>setLancandoEm(null)}>
-          <div className="absolute inset-x-0 bottom-0 max-h-[92dvh] overflow-y-auto rounded-t-3xl bg-ivory px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 sm:inset-x-auto sm:right-6 sm:top-16 sm:bottom-6 sm:w-[480px] sm:rounded-3xl" onClick={e=>e.stopPropagation()}>
-            <div className="mb-3 flex items-center justify-between"><div><p className="eyebrow">{t("contas.lancamentoRapido")}</p><h2 className="font-serif text-2xl text-ink">{lancandoEm.name}</h2></div>
-            <button type="button" aria-label={t("comum.fechar")} onClick={()=>setLancandoEm(null)} className="flex h-11 w-11 items-center justify-center rounded-full bg-pine/[0.07] text-xl">×</button></div>
-            <LancamentoForm contaInicialId={lancandoEm.id} aoSalvar={async(m)=>{setLancandoEm(null);setAviso(m);await load();setTimeout(()=>setAviso(""),3000);}}/>
-          </div>
-        </div>)}
+        <FolhaDetalhe
+          eyebrow={t("contas.lancamentoRapido")}
+          titulo={lancandoEm.name}
+          aoFechar={() => setLancandoEm(null)}
+        >
+          <LancamentoForm contaInicialId={lancandoEm.id} aoSalvar={async(m)=>{setLancandoEm(null);setAviso(m);await load();setTimeout(()=>setAviso(""),3000);}}/>
+        </FolhaDetalhe>
+      )}
+      {contaDoDetalhe && (
+        <FolhaConta
+          key={contaDoDetalhe.id}
+          conta={contaDoDetalhe}
+          rotuloTipo={
+            accountTypeLabel[contaDoDetalhe.type]
+              ? t(accountTypeLabel[contaDoDetalhe.type])
+              : contaDoDetalhe.type
+          }
+          aoFechar={() => setDetalheContaId(null)}
+          aoLancar={() => {
+            setDetalheContaId(null);
+            setLancandoEm(contaDoDetalhe);
+          }}
+          aoTransferir={() => {
+            setDetalheContaId(null);
+            setTransferindoDe(contaDoDetalhe.id);
+            setEditandoTransf(null);
+            // Espera a folha fechar (destrava a rolagem do fundo).
+            window.setTimeout(
+              () =>
+                document
+                  .getElementById("transferencias")
+                  ?.scrollIntoView({ behavior: "smooth" }),
+              60
+            );
+          }}
+          aoAjustarSaldo={
+            contaDoDetalhe.isManual && contaDoDetalhe.type !== "CARTAO"
+              ? () => {
+                  setDetalheContaId(null);
+                  ajustarSaldoConta(contaDoDetalhe);
+                }
+              : undefined
+          }
+          aoEditar={() => {
+            setDetalheContaId(null);
+            // editar() rola para o formulario: espera a folha fechar.
+            window.setTimeout(() => editar(contaDoDetalhe), 60);
+          }}
+        />
+      )}
       {cartaoDaFatura && (
         <FolhaFatura
           key={cartaoDaFatura.id}
@@ -679,6 +743,11 @@ export default function ContasPage() {
           contas={accounts}
           aoFechar={() => setFaturaCartaoId(null)}
           aoAtualizar={load}
+          aoLancar={() => {
+            const conta = accounts.find((a) => a.id === cartaoDaFatura.id);
+            setFaturaCartaoId(null);
+            if (conta) setLancandoEm(conta);
+          }}
         />
       )}
       <Modal
