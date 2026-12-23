@@ -219,6 +219,8 @@ const ROTAS_PUBLICAS = [
   // Coletor de violacoes CSP: recebe relatorios do navegador sem sessao e
   // nao le nem escreve dado de casa (so registra a violacao).
   "csp-report",
+  // Contador anonimo agregado: sem sessao, sem dado de casa.
+  "contador",
 ];
 
 // A matriz: rota de dados -> operacoes cobertas pelas sondas abaixo.

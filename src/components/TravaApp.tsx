@@ -5,7 +5,12 @@ async function hash(pin:string){const b=await crypto.subtle.digest("SHA-256",new
 export default function TravaApp({children}:{children:React.ReactNode}){
  const {status}=useSession();const [travado,setTravado]=useState(false);const [pin,setPin]=useState("");const [erro,setErro]=useState("");const [tour,setTour]=useState(false);
  useEffect(()=>{if(status==="authenticated"&&localStorage.getItem("wf_pin")&&sessionStorage.getItem("wf_aberto")!=="1")setTravado(true);
-  if(status==="authenticated"&&!localStorage.getItem("wf_tour"))setTour(true);},[status]);
+  if(status==="authenticated"&&!localStorage.getItem("wf_tour"))setTour(true);
+  if(status==="authenticated"&&localStorage.getItem("wf_contador")!=="off"&&navigator.doNotTrack!=="1"){
+    const semana=new Date().toISOString().slice(0,10);
+    if(!localStorage.getItem("wf_ativou")){localStorage.setItem("wf_ativou","1");fetch("/api/contador",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({tipo:"ativacao"})}).catch(()=>{});}
+    if(localStorage.getItem("wf_retorno")!==semana){localStorage.setItem("wf_retorno",semana);fetch("/api/contador",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({tipo:"retorno"})}).catch(()=>{});}
+  }},[status]);
  async function abrir(){if(await hash(pin)===localStorage.getItem("wf_pin")){sessionStorage.setItem("wf_aberto","1");setTravado(false);}else setErro("PIN incorreto.");}
  async function faceId(){try{const credId=localStorage.getItem("wf_cred");if(!credId)throw new Error("sem credencial");
   await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{id:Uint8Array.from(atob(credId),c=>c.charCodeAt(0)),type:"public-key"}],userVerification:"required",timeout:60000}});

@@ -204,6 +204,14 @@ export default function CasaPage() {
             <button type="button" className="btn-ghost" onClick={async()=>{try{await ativarFaceId();alert("Face ID ativado ✓");}catch{alert("Não deu para ativar neste aparelho.");}}}>Ativar Face ID</button>
             <button type="button" className="btn-ghost" onClick={()=>{localStorage.removeItem("wf_pin");localStorage.removeItem("wf_cred");alert("Trava removida.");}}>Remover trava</button>
           </form></details>
+        <details className="card group p-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium text-ink">Idioma e moeda<span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg">+</span></summary>
+          <p className="mt-2 text-sm text-sage">Troca só a exibição — os valores não são convertidos.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <select aria-label="Idioma" defaultValue={typeof window!=="undefined"?localStorage.getItem("wf_idioma")||"pt-BR":"pt-BR"} onChange={e=>{localStorage.setItem("wf_idioma",e.target.value);location.reload();}} className="input w-auto">
+              <option value="pt-BR">Português</option><option value="en-US">English</option><option value="es-ES">Español</option></select>
+            <select aria-label="Moeda" defaultValue={typeof window!=="undefined"?localStorage.getItem("wf_moeda")||"BRL":"BRL"} onChange={e=>{localStorage.setItem("wf_moeda",e.target.value);location.reload();}} className="input w-auto">
+              {["BRL","USD","EUR","GBP","MXN","ARS"].map(m=><option key={m} value={m}>{m}</option>)}</select>
+          </div></details>
         <ErroBanner mensagem={erro} />
 
         {carregando && (
