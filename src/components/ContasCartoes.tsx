@@ -31,6 +31,8 @@ import { formatDateBR, nomesMeses } from "@/lib/formato";
 import { FolhaLancamento, type LancamentoDetalheDados } from "@/components/DetalheLancamento";
 import EditarLancamentoFolha from "@/components/EditarLancamento";
 import { apagarLancamento } from "@/lib/apagarLancamento";
+import { getJson, postJson, mensagemDeErro } from "@/lib/http";
+import NovaCategoriaRapida, { type CategoriaRapida } from "@/components/NovaCategoriaRapida";
 
 type ContaSimples = { id: string; name: string; type: string };
 
@@ -309,6 +311,37 @@ export function FolhaFatura({
   const [detalheItem, setDetalheItem] = useState<{ item: ItemFatura; fatura: Fatura } | null>(null);
   const [editandoItem, setEditandoItem] = useState<ItemFatura | null>(null);
   const [categoriaFiltro, setCategoriaFiltro] = useState<Record<string, string | null>>({});
+  const [trocandoCategoria, setTrocandoCategoria] = useState<ItemFatura | null>(null);
+  const [categoriasTroca, setCategoriasTroca] = useState<CategoriaRapida[]>([]);
+  const [salvandoCategoria, setSalvandoCategoria] = useState(false);
+
+  async function abrirTrocaCategoria(item: ItemFatura) {
+    if (item.tipo === "estorno") {
+      return avisarSemAcao("A categoria do estorno segue a da compra original — troque a categoria na compra que o estorno acompanha.");
+    }
+    setErro("");
+    setTrocandoCategoria(item);
+    try {
+      const todas = await getJson<CategoriaRapida[]>("/api/categorias");
+      setCategoriasTroca(todas.filter((c) => !c.isIncome));
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    }
+  }
+
+  async function trocarCategoria(categoriaId: string | null) {
+    if (!trocandoCategoria || salvandoCategoria) return;
+    setSalvandoCategoria(true);
+    try {
+      await postJson("/api/transacoes", { id: trocandoCategoria.id, categoryId: categoriaId });
+      setTrocandoCategoria(null);
+      aoAtualizar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setSalvandoCategoria(false);
+    }
+  }
 
   function motivoEstornarItem(f: Fatura, item: ItemFatura): string | null {
     const jaEstornado = f.itens
@@ -440,16 +473,62 @@ export function FolhaFatura({
             const itensVisiveis = categoriaSelecionada
               ? f.itens.filter((item) => categoriaEfetivaItemFatura(item, f.itens) === categoriaSelecionada)
               : f.itens;
+            // Linhas auto/auto/1fr: a lista de itens atravessa as linhas 2–3 e
+            // o vão extra cai só na última linha — gráfico e resumo ficam
+            // colados no topo da coluna direita, sem buraco entre eles.
+            // PDF/Pagar moram no cabeçalho da fatura, não no rodapé.
             return (
-              <section key={f.mesFatura} className="card overflow-hidden lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" aria-label={`Fatura de ${nomeMes(f.mesFatura)}`}>
+              <section key={f.mesFatura} className="card overflow-hidden lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:grid-rows-[auto_auto_1fr]" aria-label={`Fatura de ${nomeMes(f.mesFatura)}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 lg:col-span-2">
                   <div>
                     <p className="font-medium text-ink">Fatura de {nomeMes(f.mesFatura).toLowerCase()}</p>
                     <p className="text-xs text-sage">
                       fecha {formatDateBR(f.fechamento)} · vence {formatDateBR(f.vencimento)}
                     </p>
+                    <p className="mt-0.5 text-[11px] text-sage/80">
+                      Toque num item para editar · toque na categoria para trocar
+                    </p>
                   </div>
-                  {chipStatus(f)}
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {chipStatus(f)}
+  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <a
+                      href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${f.mesFatura}`}
+                      className="btn-ghost text-sm"
+                    >
+                      PDF da fatura
+                    </a>
+                    {faltaReal > 0 ? (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => {
+                          setPagandoFatura(pagandoFatura === f.mesFatura ? null : f.mesFatura);
+                          setEstornando(null);
+                          setErro("");
+                        }}
+                      >
+                        {pagandoFatura === f.mesFatura ? "Cancelar" : "Pagar fatura"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-ghost text-sm"
+                        onClick={() =>
+                          avisarSemAcao(
+                            soLegado
+                              ? "Nada a pagar: o que resta nesta fatura é só importado antigo, de antes do início do controle."
+                              : f.total > 0
+                              ? "Esta fatura já está paga — não há nada para pagar aqui."
+                              : "Esta fatura não tem compras — não há nada para pagar aqui."
+                          )
+                        }
+                      >
+                        Fatura já paga
+                      </button>
+                    )}
+                  </div>
+                  </div>
                 </div>
 
                 <div className="lg:col-start-2 lg:row-start-2">
@@ -462,7 +541,7 @@ export function FolhaFatura({
                   />
                 </div>
 
-                <ul className="divide-y divide-pine/8 border-t border-pine/8 lg:col-start-1 lg:row-span-3 lg:row-start-2 lg:border-r lg:border-pine/8">
+                <ul className="divide-y divide-pine/8 border-t border-pine/8 lg:col-start-1 lg:row-span-2 lg:row-start-2 lg:border-r lg:border-pine/8">
                   {categoriaSelecionada && (
                     <li className="flex flex-wrap items-center justify-between gap-2 bg-honey/10 px-4 py-2 text-xs text-ink/80">
                       <span>Mostrando só <strong>{categoriaSelecionada}</strong> · {itensVisiveis.length} item(ns)</span>
@@ -476,7 +555,7 @@ export function FolhaFatura({
                       key={item.id}
                       role="button"
                       tabIndex={0}
-                      aria-label={`Ver detalhe de ${item.descricao}`}
+                      aria-label={`Editar ${item.descricao}`} title="Toque para editar"
                       onClick={() => setDetalheItem({ item, fatura: f })}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
@@ -484,15 +563,25 @@ export function FolhaFatura({
                           setDetalheItem({ item, fatura: f });
                         }
                       }}
-                      className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-sm transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+                      className="group grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-sm transition-colors hover:bg-pine/[0.05] focus-visible:bg-pine/[0.05] focus-visible:outline-none active:bg-pine/[0.08]"
                     >
                       <div className="min-w-0">
                         <p className="break-normal font-medium leading-snug text-ink [hyphens:none]">
                           {item.descricao}
                         </p>
-                        <p className="mt-0.5 text-xs leading-relaxed text-sage">
-                          {formatDateBR(item.data)}
-                          {item.categoria ? ` · ${item.categoriaIcone ? `${item.categoriaIcone} ` : ""}${item.categoria}` : ""}
+                        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-sage">
+                          <span>{formatDateBR(item.data)}</span>
+                          <button
+                            type="button"
+                            aria-label={`Trocar categoria de ${item.descricao}`}
+                            title="Trocar categoria"
+                            onClick={(e) => { e.stopPropagation(); void abrirTrocaCategoria(item); }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className="inline-flex min-h-7 items-center gap-1 rounded-full bg-pine/[0.06] px-2 py-0.5 font-medium text-pine/80 transition-colors hover:bg-pine/15 hover:text-pine active:bg-pine/20"
+                          >
+                            {item.categoria ? `${item.categoriaIcone ? `${item.categoriaIcone} ` : ""}${item.categoria}` : "+ categoria"}
+                            <span aria-hidden="true" className="text-[10px]">▾</span>
+                          </button>
                         </p>
                         {(item.parcelaTotal != null && item.parcelaTotal > 1) || item.tipo === "estorno" || item.legado ? (
                           <p className="mt-1.5 flex flex-wrap gap-1.5">
@@ -518,6 +607,21 @@ export function FolhaFatura({
                             semCor={item.tipo !== "estorno"}
                           />
                         </span>
+                      <span className="flex items-center">
+                      <button
+                        type="button"
+                        aria-label={`Editar ${item.descricao}`}
+                        title="Editar"
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-sage/70 transition-colors hover:bg-pine/10 hover:text-pine group-hover:text-pine"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (item.tipo === "estorno") return avisarSemAcao("Estorno não se edita: apague e registre de novo se o valor estiver errado.");
+                          setEditandoItem(item);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /></svg>
+                      </button>
                       {(() => {
                         const semAcao = motivoEstornarItem(f, item);
                         return (
@@ -539,6 +643,8 @@ export function FolhaFatura({
                           </button>
                         );
                         })()}
+                      <span aria-hidden="true" className="flex h-9 w-5 items-center justify-center text-lg leading-none text-sage/60 transition-all group-hover:translate-x-0.5 group-hover:text-pine">›</span>
+                      </span>
                       </div>
                     </li>
                   ))}
@@ -609,43 +715,6 @@ export function FolhaFatura({
                   )}
                 </dl>
 
-                <div className="flex flex-wrap justify-end gap-2 border-t border-pine/8 px-4 py-3 lg:col-start-2 lg:row-start-4 lg:self-end">
-                  <a
-                    href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${f.mesFatura}`}
-                    className="btn-ghost text-sm"
-                  >
-                    PDF da fatura
-                  </a>
-                  {faltaReal > 0 ? (
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => {
-                        setPagandoFatura(pagandoFatura === f.mesFatura ? null : f.mesFatura);
-                        setEstornando(null);
-                        setErro("");
-                      }}
-                    >
-                      {pagandoFatura === f.mesFatura ? "Cancelar" : "Pagar fatura"}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn-ghost text-sm"
-                      onClick={() =>
-                        avisarSemAcao(
-                          soLegado
-                            ? "Nada a pagar: o que resta nesta fatura é só importado antigo, de antes do início do controle."
-                            : f.total > 0
-                            ? "Esta fatura já está paga — não há nada para pagar aqui."
-                            : "Esta fatura não tem compras — não há nada para pagar aqui."
-                        )
-                      }
-                    >
-                      Fatura já paga
-                    </button>
-                  )}
-                </div>
 
                 {pagandoFatura === f.mesFatura && (
                   <FolhaDetalhe
@@ -672,6 +741,46 @@ export function FolhaFatura({
             );
           })}
         </div>
+      {trocandoCategoria && (
+        <FolhaDetalhe
+          tamanho="media"
+          eyebrow="Categoria"
+          titulo="Trocar categoria"
+          subtitulo={trocandoCategoria.descricao}
+          aoFechar={() => setTrocandoCategoria(null)}
+        >
+          <ErroBanner mensagem={erro} />
+          <div className="flex flex-wrap gap-1.5" aria-label="Escolher categoria">
+            <button
+              type="button"
+              disabled={salvandoCategoria}
+              onClick={() => void trocarCategoria(null)}
+              className={`chip disabled:opacity-60 ${!trocandoCategoria.categoria ? "bg-pine text-cream" : "bg-pine/[0.06] text-ink/75 hover:bg-pine/15"}`}
+            >
+              Sem categoria
+            </button>
+            {categoriasTroca.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                disabled={salvandoCategoria}
+                aria-pressed={trocandoCategoria.categoria === c.name}
+                onClick={() => void trocarCategoria(c.id)}
+                className={`chip disabled:opacity-60 ${trocandoCategoria.categoria === c.name ? "bg-pine text-cream" : "bg-pine/[0.06] text-ink/75 hover:bg-pine/15"}`}
+              >
+                {c.icon} {c.name}
+              </button>
+            ))}
+            <NovaCategoriaRapida
+              aoCriar={(c) => {
+                setCategoriasTroca((cs) => (cs.some((x) => x.id === c.id) ? cs : [...cs, c]));
+                void trocarCategoria(c.id);
+              }}
+            />
+          </div>
+          {salvandoCategoria && <p className="mt-3 text-sm text-sage">Salvando…</p>}
+        </FolhaDetalhe>
+      )}
       {detalheItem && (
         <FolhaLancamento
           lancamento={paraDetalhe(detalheItem.item)}

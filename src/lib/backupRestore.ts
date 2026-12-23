@@ -53,6 +53,7 @@
 import { createHash } from "node:crypto";
 import { converterBackupMeuControle, ehBackupMeuControle } from "./meuControleBackup";
 import { magnitudeBigintTexto, mesD0Valido } from "./inicioControle";
+import { iconeCategoria, iconeGenerico, nomeCategoriaPt } from "./categorias";
 
 export const FORMATO_BACKUP = "we-finance/v1";
 export const MAX_LINHAS_BACKUP = 250_000;
@@ -872,7 +873,9 @@ export function planejarRestauracao(
   // --- categorias utilizaveis ---------------------------------------------
   const categoriaUtilizavel = new Map(estado.categoriasUtilizaveis.map((c) => [c.id, c]));
   const categoriaPorNome = new Map(
-    estado.categoriasUtilizaveis.map((c) => [normalizarNomeCategoria(c.name), c.id])
+    // Chave pelo nome em portugues: categoria importada em ingles
+    // (Health) mescla na equivalente (Saude) sem duplicar lancamento.
+    estado.categoriasUtilizaveis.map((c) => [normalizarNomeCategoria(nomeCategoriaPt(c.name)), c.id])
   );
   let categoriasOrfasNuladas = 0;
   let categoriasOrfasIgnoradas = 0;
@@ -1035,7 +1038,7 @@ export function planejarRestauracao(
 
       switch (secao) {
         case "categorias": {
-          const nome = linha.name as string;
+          const nome = nomeCategoriaPt(linha.name as string);
           const existentePorNome = categoriaPorNome.get(normalizarNomeCategoria(nome));
           if (existentePorNome) {
             registrar(secao, idOriginal, {
@@ -1049,7 +1052,7 @@ export function planejarRestauracao(
           registrar(secao, idOriginal, decisao, {
             id: idFinal,
             name: nome,
-            icon: texto(linha, "icon") ?? "💸",
+            icon: iconeGenerico(texto(linha, "icon")) ? iconeCategoria(nome) : texto(linha, "icon"),
             is_income: bool(linha, "is_income", false),
             household_id: householdId,
             painel_fatia: texto(linha, "painel_fatia"),

@@ -12,6 +12,7 @@ import {
   painelFatiaPorNome,
 } from "./inicioControle";
 import { faturaAtual, faturaDoLancamento } from "./cartao";
+import { iconeCategoria, nomeCategoriaPt } from "./categorias";
 
 type Obj = Record<string, any>;
 
@@ -57,22 +58,24 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
 
   const contaPorId = new Map(contasOrigem.map((c) => [String(c.id), c]));
   const contaId = (id: unknown) => `mc-conta-${String(id)}`;
-  const catId = (nome: string) => `mc-cat-${slug(nome)}`;
+  // Categoria em ingles (backup em outro idioma) mescla na equivalente
+  // em portugues: Health e Saude viram uma categoria so, sem duplicar.
+  const catId = (nome: string) => `mc-cat-${slug(nomeCategoriaPt(nome))}`;
 
   const nomesCategorias = new Set<string>();
-  for (const c of Array.isArray(db.cats) ? db.cats : []) if (typeof c === "string" && c.trim()) nomesCategorias.add(c.trim());
-  for (const l of [...lancOrigem, ...recOrigem]) if (texto(l.cat)) nomesCategorias.add(texto(l.cat));
-  for (const nome of Object.keys(obj(db.orc))) nomesCategorias.add(nome);
+  for (const c of Array.isArray(db.cats) ? db.cats : []) if (typeof c === "string" && c.trim()) nomesCategorias.add(nomeCategoriaPt(c.trim()));
+  for (const l of [...lancOrigem, ...recOrigem]) if (texto(l.cat)) nomesCategorias.add(nomeCategoriaPt(texto(l.cat)));
+  for (const nome of Object.keys(obj(db.orc))) nomesCategorias.add(nomeCategoriaPt(nome));
   const categorias = [...nomesCategorias].sort().map((nome) => ({
     id: catId(nome),
     name: nome,
-    icon: null,
+    icon: iconeCategoria(nome),
     // Salario/vale e' receita por definicao, mesmo se so existe como
     // fixa futura (ocorrencia excluida) ou veio com valor negativo.
     is_income:
       ehCategoriaReceita(nome) ||
-      lancOrigem.some((l) => l.cat === nome && l.tipo === "R") ||
-      recOrigem.some((r) => r.cat === nome && r.tipo === "R"),
+      lancOrigem.some((l) => nomeCategoriaPt(texto(l.cat)) === nome && l.tipo === "R") ||
+      recOrigem.some((r) => nomeCategoriaPt(texto(r.cat)) === nome && r.tipo === "R"),
     household_id: null,
     // Sem a fatia, o salario importado caia em "outras entradas" e a
     // linha Salario do painel ficava zerada/negativa na leitura.
