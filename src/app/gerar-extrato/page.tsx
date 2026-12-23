@@ -11,6 +11,7 @@ import { useSearchParams } from "next/navigation";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
 import Money from "@/components/Money";
+import { BotaoPreviaPdf } from "@/components/PreviaPdf";
 import { getJson, mensagemDeErro } from "@/lib/http";
 import { formatDateBR, rotuloMesCurto } from "@/lib/formato";
 import { dataDeHojeSP } from "@/lib/rules";
@@ -208,16 +209,13 @@ function GerarExtrato() {
         await navigator.share({ files: [arquivo], title: titulo, text: titulo });
         return;
       }
-      // Sem compartilhamento de arquivo (desktop/navegador antigo):
-      // abre o PDF para salvar, imprimir ou compartilhar pelo visualizador.
+      // Sem compartilhamento de arquivo: baixa direto, sem prender a
+      // pessoa no visualizador do navegador.
       const url = URL.createObjectURL(blob);
-      const janela = window.open(url, "_blank", "noopener,noreferrer");
-      if (!janela) {
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = nome;
-        a.click();
-      }
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nome;
+      a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
       if ((e as Error)?.name !== "AbortError") setErro(mensagemDeErro(e));
@@ -455,17 +453,14 @@ function GerarExtrato() {
               >
                 Baixar CSV
               </a>
-              <a
-                href={faltaEscolha ? undefined : `/api/extrato/exportar?formato=pdf&${qs}`}
-                target="_blank"
-                rel="noreferrer"
-                aria-disabled={faltaEscolha}
-                data-motivo-sem-acao={faltaEscolha ? "Faça a escolha acima primeiro (conta, cartão, fatura ou divisão); aí o arquivo libera." : undefined}
-                tabIndex={faltaEscolha ? 0 : undefined}
+              <BotaoPreviaPdf
+                href={`/api/extrato/exportar?formato=pdf&${qs}`}
+                titulo={escopo === "fatura" ? "Fatura WeFinance" : "Extrato WeFinance"}
+                disabled={faltaEscolha}
                 className={`btn-ghost text-sm ${faltaEscolha ? "opacity-50" : ""}`}
               >
-                Abrir para imprimir
-              </a>
+                Ver prévia do PDF
+              </BotaoPreviaPdf>
             </div>
           </div>
 

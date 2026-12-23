@@ -33,6 +33,7 @@ import EditarLancamentoFolha from "@/components/EditarLancamento";
 import { apagarLancamento } from "@/lib/apagarLancamento";
 import { getJson, postJson, mensagemDeErro } from "@/lib/http";
 import NovaCategoriaRapida, { type CategoriaRapida } from "@/components/NovaCategoriaRapida";
+import { BotaoPreviaPdf } from "@/components/PreviaPdf";
 
 type ContaSimples = { id: string; name: string; type: string };
 
@@ -495,13 +496,14 @@ export function FolhaFatura({
                   <span className="flex flex-wrap items-center justify-end gap-2">
                     {chipStatus(f)}
           <span className="flex flex-wrap items-center justify-end gap-2">
-            <a
+            <BotaoPreviaPdf
               href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${f.mesFatura}`}
               className="btn-ghost text-sm"
+              titulo={`Fatura — ${cartao.name} · ${nomeMes(f.mesFatura)}`}
               title={`PDF da fatura de ${nomeMes(f.mesFatura).toLowerCase()}`}
             >
               PDF da fatura
-            </a>
+            </BotaoPreviaPdf>
             {faltaReal > 0 ? (
               <button
                 type="button"
