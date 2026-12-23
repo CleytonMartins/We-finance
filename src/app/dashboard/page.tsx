@@ -934,6 +934,8 @@ export default function DashboardPage() {
 
               <Atalhos />
 
+              {ehMesAtual && <Cofrinho saldo={dados?.saldo} />}
+
               <EntrouSaiuResultado casal={casal} pessoas={pessoas} mes={mes} />
 
               {ehMesAtual && (
@@ -946,7 +948,6 @@ export default function DashboardPage() {
                       setRevalidacao((n) => n + 1);
                     }}
                   />
-                  <Cofrinho saldo={dados?.saldo} />
                 </>
               )}
 
