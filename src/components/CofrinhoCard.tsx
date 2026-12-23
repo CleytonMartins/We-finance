@@ -216,7 +216,7 @@ function ContaItem({ conta, aoSalvar }: { conta: ContaCofrinho; aoSalvar: (e: Es
   );
 }
 
-export default function CofrinhoCard() {
+export default function CofrinhoCard({ semTitulo = false }: { semTitulo?: boolean } = {}) {
   const [estado, setEstado] = useState<Estado | null>(null);
 
   useEffect(() => {
@@ -236,7 +236,7 @@ export default function CofrinhoCard() {
   if (!estado || estado.contas.length === 0) return null;
   return (
     <section className="space-y-3">
-      <h2 className="font-serif text-2xl text-ink">Cofrinho rendendo</h2>
+      {!semTitulo && <h2 className="font-serif text-2xl text-ink">Cofrinho rendendo</h2>}
       <div className="grid gap-3">
         {estado.contas.map((c) => (
           <ContaItem key={c.accountId} conta={c} aoSalvar={setEstado} />

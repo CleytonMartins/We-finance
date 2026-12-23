@@ -85,7 +85,50 @@ export type LancamentoCartao = {
   pago?: boolean;
   /** false = fixa futura que so consome limite quando a fatura abrir. */
   consumirLimite?: boolean;
+  /**
+   * Legado da primeira importacao do Meu Controle (futuro na importacao
+   * ou anterior a trava D0) que a conversao atual exclui e o restore
+   * apaga ao reimportar (removerTransacoesMc/reconciliar). Enquanto o
+   * restore nao roda, ele continua no total/restante (o saldo tambem
+   * inclui), mas NUNCA faz a fatura parecer vencida nem alerta no sino.
+   */
+  legado?: boolean;
 };
+
+export type SinaisLegado = {
+  fingerprint?: string | null;
+  /** Data em que a linha entrou no clone ('YYYY-MM-DD'). */
+  criadoEm?: string | null;
+  billId?: string | null;
+  /** Competencia da ocorrencia de fixa ('YYYY-MM'). */
+  occurrenceMonth?: string | null;
+  /** gerar_a_partir_de do molde da fixa ('YYYY-MM'). */
+  gerarAPartirDe?: string | null;
+  installmentGroupId?: string | null;
+};
+
+/**
+ * A linha e' legado importado futuro/pre-D0? Mesmo criterio da limpeza
+ * do restore, so com os sinais que a leitura tem:
+ * - importada do Meu Controle (fingerprint mc-lanc-*) anterior a trava
+ *   D0, ou com data posterior ao dia em que entrou (era futura na
+ *   importacao) sem ser parcela de cartao ja assumida (grupo/parcela,
+ *   que a conversao mantem futura de proposito);
+ * - ocorrencia de fixa anterior ao mes em que o molde comeca a gerar
+ *   (gerada/importada antes da trava; geracao legitima nunca faz isso).
+ * Lancamento manual e parcela futura nunca sao legado.
+ */
+export function ehLegadoImportado(
+  l: { data: string; parcelaTotal?: number | null } & SinaisLegado,
+  d0: string | null
+): boolean {
+  const mesOcorrencia = l.occurrenceMonth ?? l.data.slice(0, 7);
+  if (l.billId && l.gerarAPartirDe && mesOcorrencia < l.gerarAPartirDe) return true;
+  if (!l.fingerprint?.startsWith("mc-lanc-")) return false;
+  if (d0 && l.data.slice(0, 7) < d0) return true;
+  const parcelaAssumida = !!l.installmentGroupId || (l.parcelaTotal ?? 0) > 1;
+  return !!l.criadoEm && l.data > l.criadoEm && !parcelaAssumida;
+}
 
 export type PagamentoFatura = {
   mesFatura: string;
@@ -103,8 +146,15 @@ export type Fatura = {
   totalCents: number;
   /** Quanto ja foi pago (pagamentos + credito vindo de faturas anteriores). */
   pagoCents: number;
-  /** Quanto ainda falta pagar. */
+  /** Quanto ainda falta pagar (inclui legado, igual ao saldo). */
   restanteCents: number;
+  /** Parte do total que e' legado importado aguardando limpeza do restore. */
+  legadoCents: number;
+  /**
+   * Quanto falta pagar sem contar o legado: e' este numero que decide
+   * "vencida" e o alerta do sino. Sem legado, igual a restanteCents.
+   */
+  restanteRealCents: number;
   status: StatusFatura;
   itens: LancamentoCartao[];
 };
@@ -161,15 +211,25 @@ export function montarFaturas(
       credito = 0;
     }
 
+    // Legado importado (futuro/pre-D0) nao vira "vencida": o restante
+    // real tira o legado do total antes de descontar o que ja foi pago.
+    const legadoCents = itens.filter((i) => i.legado).reduce((s, i) => s + i.valorCents, 0);
+    const restanteRealCents = Math.max(
+      0,
+      Math.min(restanteCents, totalCents - legadoCents - disponivel)
+    );
+
     let status: StatusFatura;
     if (restanteCents === 0) {
       status = "paga";
     } else if (info.vencimento < hoje) {
-      status = pagoCents > 0 ? "parcial" : "vencida";
+      // So o restante real vencido chama de vencida/parcial; fatura que
+      // so deve legado fica "fechada" (a conferir), nunca vencida.
+      status = restanteRealCents === 0 ? "fechada" : pagoCents > 0 ? "parcial" : "vencida";
     } else if (hoje > info.fechamento) {
-      status = pagoCents > 0 ? "parcial" : "fechada";
+      status = pagoCents > 0 && restanteRealCents > 0 ? "parcial" : "fechada";
     } else if (mes === atual.mesFatura) {
-      status = pagoCents > 0 ? "parcial" : "aberta";
+      status = pagoCents > 0 && restanteRealCents > 0 ? "parcial" : "aberta";
     } else {
       status = "futura";
     }
@@ -181,6 +241,8 @@ export function montarFaturas(
       totalCents,
       pagoCents,
       restanteCents,
+      legadoCents,
+      restanteRealCents,
       status,
       itens,
     });
@@ -223,8 +285,11 @@ export function resumirCartao(faturas: Fatura[], cfg: ConfigCartao, hoje?: strin
       ? null
       : Math.round((usadoCents / cfg.limiteCents) * 100);
   const faturaAberta = faturas.find((f) => f.status === "aberta") ?? null;
+  // Fatura que so deve legado nao e' "a pagar agora" (some no restore).
   const faturaAPagar =
-    faturas.find((f) => ["vencida", "fechada", "parcial"].includes(f.status)) ?? null;
+    faturas.find(
+      (f) => f.restanteRealCents > 0 && ["vencida", "fechada", "parcial"].includes(f.status)
+    ) ?? null;
   const futurasCents = faturas
     .filter((f) => f.status === "futura")
     .reduce((s, f) => s + f.restanteCents, 0);

@@ -43,12 +43,15 @@ export type GrupoSino = {
 export const JANELA_SINO_DIAS = 7;
 
 /** Conta entra no sino: nao paga E (vencida OU vence em 0..7 dias). */
-export function contaEhAlerta(b: ContaAlerta, mesAtualArg?: string): boolean {
+export function contaEhAlerta(b: ContaAlerta, mesAtualArg?: unknown): boolean {
   if (b.pagoEsteMes) return false;
   if (b.ativa === false || b.estado === "pausada" || b.estado === "encerrada") return false;
   const agora = new Date();
+  // unknown: a funcao tambem e' usada direto no .filter (indice numerico).
   const mesAtual =
-    mesAtualArg ?? `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}`;
+    typeof mesAtualArg === "string"
+      ? mesAtualArg
+      : `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}`;
   if (mesAtual) {
     if (b.inicio && b.inicio > mesAtual) return false;
     if (b.gerarAPartirDe && b.gerarAPartirDe > mesAtual) return false;

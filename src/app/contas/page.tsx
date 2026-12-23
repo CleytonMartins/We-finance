@@ -7,7 +7,9 @@ import { getJson, postJson, deleteJson, mensagemDeErro } from "@/lib/http";
 import Modal from "@/components/Modal";
 import AcoesDaLinha from "@/components/AcoesDaLinha";
 import TransferirForm, { type TransferenciaEditavel } from "@/components/TransferirForm";
-import CartaoVisual, { type CartaoResumo } from "@/components/CartaoVisual";
+import { type CartaoResumo } from "@/components/CartaoVisual";
+import { BotaoLancamentoRapido, CartaoCompacto, FolhaFatura } from "@/components/ContasCartoes";
+import { agruparContas } from "@/lib/contasCartoes";
 import { lerValorBR } from "@/lib/rules";
 import { formatDateBR } from "@/lib/formato";
 import Money from "@/components/Money";
@@ -52,7 +54,6 @@ type Account = {
   dueDay?: number | null;
 };
 
-const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const accountTypes = [
   "CORRENTE",
   "POUPANCA",
@@ -76,6 +77,50 @@ const accountTypeLabel: Record<string, ChaveI18n> = {
   OUTRO: "contas.tipoOutro",
 };
 
+function ContaCompacta({
+  conta: a,
+  aoLancar,
+  acoes,
+}: {
+  conta: Account;
+  aoLancar: () => void;
+  acoes: React.ReactNode;
+}) {
+  return (
+    <div className="card relative p-4">
+      <BotaoLancamentoRapido
+        rotulo={t("contas.lancarRapidoContaAria", { nome: a.name })}
+        aoClicar={aoLancar}
+      />
+      <p className="pr-10 font-medium text-ink">{a.name}</p>
+      <p className="text-xs text-sage">
+        {accountTypeLabel[a.type] ? t(accountTypeLabel[a.type]) : a.type}
+        {a.entity ? ` · ${a.entity.name}` : ""}
+        {a.institution ? ` · ${a.institution}` : ""}
+        {a.isManual ? "" : " · Pluggy"}
+      </p>
+      <p className="mt-2 font-serif text-2xl text-ink">
+        <Money valor={a.balance} fluxo="auto" />
+      </p>
+      <p className="text-xs text-sage">{t("contas.saldoAtual")}</p>
+      {a.composicao && (
+        <p className="mt-1 text-xs text-sage">
+          inicial <Money valor={a.composicao.inicial} fluxo="neutro" semCor /> · entrou{" "}
+          <Money valor={a.composicao.entrou} fluxo="neutro" semCor /> · saiu{" "}
+          <Money valor={a.composicao.saiu} fluxo="neutro" semCor />
+          {a.composicao.ajustes !== 0 && (
+            <>
+              {" "}· ajustes <Money valor={a.composicao.ajustes} fluxo="neutro" semCor />
+            </>
+          )}
+        </p>
+      )}
+      {acoes}
+    </div>
+  );
+}
+
+
 export default function ContasPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [entities, setEntities] = useState<Entity[]>([]);
@@ -92,6 +137,7 @@ export default function ContasPage() {
   const [ajustando, setAjustando] = useState<Account | null>(null);
   const [novoSaldoTexto, setNovoSaldoTexto] = useState("");
   const [lancandoEm, setLancandoEm] = useState<Account | null>(null);
+  const [faturaCartaoId, setFaturaCartaoId] = useState<string | null>(null);
   const [aviso, setAviso] = useState("");
 
   function editar(a: Account) {
@@ -242,6 +288,59 @@ export default function ContasPage() {
   }
 
   const unassigned = accounts.filter((a) => !a.entityId);
+  const grupos = agruparContas(accounts);
+  // Cartão que a API de faturas não devolveu (ex.: falhou) não some da
+  // tela: entra como não configurado a partir da conta.
+  const cartoesParaMostrar: CartaoResumo[] = [
+    ...cartoes,
+    ...grupos.cartoes
+      .filter((a) => !cartoes.some((c) => c.id === a.id))
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        institution: a.institution ?? null,
+        cardLimit: a.cardLimit ?? null,
+        closingDay: a.closingDay ?? null,
+        dueDay: a.dueDay ?? null,
+        configurado: false,
+        resumo: null,
+        faturas: [],
+      })),
+  ];
+  const cartaoDaFatura = cartoesParaMostrar.find((c) => c.id === faturaCartaoId) ?? null;
+
+  // Ações que antes moravam na tabela, agora embaixo de cada card.
+  function acoesConta(a: Account) {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-pine/8 pt-2 text-sm">
+        {a.isManual && a.type !== "CARTAO" && (
+          <button type="button" onClick={() => ajustarSaldoConta(a)} className="text-sage hover:text-pine">
+            {t("contas.ajustarSaldo")}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setTransferindoDe(a.id);
+            setEditandoTransf(null);
+            document.getElementById("transferencias")?.scrollIntoView({ behavior: "smooth" });
+          }}
+          className="text-sage hover:text-pine"
+        >
+          {t("comum.transferir")}
+        </button>
+        <span className="ml-auto">
+          <AcoesDaLinha
+            tipo="a conta"
+            nome={a.name}
+            ocupado={ocupado === a.id}
+            aoEditar={() => editar(a)}
+            aoApagar={() => apagar(a)}
+          />
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -378,109 +477,81 @@ export default function ContasPage() {
           </section>
         )}
 
-        {/* Cartoes visuais (1.2.0): toque para virar e ver fechamento,
-            vencimento e faturas; pagar e estornar acontecem aqui. */}
-        {cartoes.length > 0 && (
-          <section id="cartoes" className="space-y-4">
+        {aviso && <p className="rounded-xl bg-pine/10 px-4 py-3 text-sm font-medium text-pine">{aviso}</p>}
+
+        {/* Agrupado e compacto (sem tabela): Contas, Cartões de crédito
+            e Investimento/CDI. O + discreto abre a folha de lançamento
+            já com a conta/cartão escolhido; tocar no cartão abre a fatura. */}
+        <section className="space-y-3" aria-label={t("contas.contas")}>
+          <div>
+            <h2 className="font-serif text-2xl text-ink">{t("contas.contas")}</h2>
+            <p className="text-sm text-sage">Saldo de cada conta. Toque no + para lançar nela.</p>
+          </div>
+          {grupos.contas.length === 0 ? (
+            <p className="card px-5 py-6 text-center text-sm text-sage">{t("contas.nenhumaConta")}</p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {grupos.contas.map((a) => (
+                <ContaCompacta
+                  key={a.id}
+                  conta={a}
+                  aoLancar={() => setLancandoEm(a)}
+                  acoes={acoesConta(a)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {cartoesParaMostrar.length > 0 && (
+          <section id="cartoes" className="space-y-3" aria-label="Cartões de crédito">
             <div>
-              <h2 className="font-serif text-2xl text-ink">{t("inicio.meusCartoes")}</h2>
+              <h2 className="font-serif text-2xl text-ink">Cartões de crédito</h2>
               <p className="text-sm text-sage">
-                Toque no cartão para virar e ver o fechamento, o vencimento e as faturas.
+                Fatura, limite disponível e vencimento. Toque no cartão para ver a fatura por mês.
               </p>
             </div>
-            <div className="grid gap-6 lg:grid-cols-2">
-              {cartoes.map((c) => (
-                <div key={c.id} className="relative">
-                <button type="button" aria-label={t("contas.lancarRapidoCartaoAria", { nome: c.name })} title={t("contas.lancamentoRapido")} onClick={()=>{const a=accounts.find(x=>x.id===c.id); if(a) setLancandoEm(a);}} className="absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-cream/25 text-lg font-medium text-cream backdrop-blur-sm">+</span></button>
-                <CartaoVisual
-                  key={c.id}
-                  cartao={c}
-                  contas={accounts}
-                  aoAtualizar={load}
-                  aoConfigurar={() => {
-                    const conta = accounts.find((a) => a.id === c.id);
-                    if (conta) editar(conta);
-                  }}
-                />
-                </div>
-              ))}
+            <div className="grid gap-3 sm:grid-cols-2">
+              {cartoesParaMostrar.map((c) => {
+                const conta = accounts.find((a) => a.id === c.id);
+                return (
+                  <CartaoCompacto
+                    key={c.id}
+                    cartao={c}
+                    aoAbrir={() => (c.configurado ? setFaturaCartaoId(c.id) : conta && editar(conta))}
+                    aoLancar={() => conta && setLancandoEm(conta)}
+                    aoConfigurar={() => conta && editar(conta)}
+                    acoes={conta ? acoesConta(conta) : undefined}
+                  />
+                );
+              })}
             </div>
           </section>
         )}
 
-        {aviso && <p className="rounded-xl bg-pine/10 px-4 py-3 text-sm font-medium text-pine">{aviso}</p>}
-        <section className="space-y-3"><h2 className="font-serif text-2xl text-ink">{t("contas.contas")}</h2>
-          <div className="grid gap-3 sm:grid-cols-2">{accounts.filter(a=>a.type!=="CARTAO").map(a=>(
-            <div key={a.id} className="card relative p-4">
-              <button type="button" aria-label={t("contas.lancarRapidoContaAria", { nome: a.name })} title={t("contas.lancamentoRapido")} onClick={()=>setLancandoEm(a)} className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg font-medium text-pine">+</span></button>
-              <p className="pr-10 text-sm text-sage">{a.name}{a.entity?` · ${a.entity.name}`:""}</p>
-              <p className="mt-1 font-serif text-2xl text-ink"><Money valor={a.balance} fluxo="auto"/></p>
-              <p className="text-xs text-sage">{t("contas.saldoAtual")}</p>
-            </div>))}</div>
-        </section>
-        {/* Cofrinho CDI: so aparece se houver conta de investimento;
-            abrir a tela credita os dias uteis decorridos. */}
-        <CofrinhoCard />
-        {/* No celular a tabela rola na horizontal em vez de espremer as colunas. */}
-        <div className="card overflow-x-auto">
-          <table className="w-full min-w-[600px] text-sm">
-            <thead className="bg-pine/[0.04] text-left text-sage">
-              <tr>
-                <th className="px-4 py-2">{t("comum.conta")}</th>
-                <th className="px-4 py-2">{t("contas.tipo")}</th>
-                <th className="px-4 py-2">{t("contas.divisao")}</th>
-                <th className="px-4 py-2">{t("contas.origem")}</th>
-                <th className="px-4 py-2 text-right">{t("contas.saldo")}</th>
-                <th className="px-4 py-2 text-right">{t("comum.acoes")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {accounts.map((a) => (
-                <tr key={a.id} className="border-t border-pine/8">
-                  <td className="px-4 py-2 font-medium">{a.name}</td>
-                  <td className="px-4 py-2 text-sage">{accountTypeLabel[a.type] ? t(accountTypeLabel[a.type]) : a.type}</td>
-                  <td className="px-4 py-2 text-sage">{a.entity?.name || "-"}</td>
-                  <td className="px-4 py-2 text-sage">{a.isManual ? t("contas.manual") : "Pluggy"}</td>
-                  <td className="px-4 py-2 text-right font-medium">
-                    <Money valor={a.balance} fluxo="auto" />
-                    {a.composicao && (
-                      <span className="block text-xs font-normal text-sage">
-                        inicial {a.composicao.inicial.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · entrou {a.composicao.entrou.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · saiu {a.composicao.saiu.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
-                        {a.composicao.ajustes !== 0 && <> · ajustes {a.composicao.ajustes.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</>}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      {a.isManual && (
-                        <button onClick={() => ajustarSaldoConta(a)} className="btn-ghost text-xs">
-                          {t("contas.ajustarSaldo")}
-                        </button>
-                      )}
-                      <button
-                        onClick={() => {
-                          setTransferindoDe(a.id);
-                          setEditandoTransf(null);
-                        }}
-                        className="btn-ghost text-xs"
-                      >
-                        {t("comum.transferir")}
-                      </button>
-                      <AcoesDaLinha tipo="a conta" nome={a.name} ocupado={ocupado === a.id} aoEditar={() => editar(a)} aoApagar={() => apagar(a)} />
-                    </div>
-                  </td>
-                </tr>
+        {grupos.investimentos.length > 0 && (
+          <section className="space-y-3" aria-label="Investimento e CDI">
+            <div>
+              <h2 className="font-serif text-2xl text-ink">Investimento / CDI</h2>
+              <p className="text-sm text-sage">
+                Dinheiro guardado rendendo. Não entra no saldo disponível do dia a dia.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {grupos.investimentos.map((a) => (
+                <ContaCompacta
+                  key={a.id}
+                  conta={a}
+                  aoLancar={() => setLancandoEm(a)}
+                  acoes={acoesConta(a)}
+                />
               ))}
-              {accounts.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-sage">
-                    {t("contas.nenhumaConta")}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+            </div>
+            {/* Cofrinho CDI: rendimento, projeção e IOF estimado;
+                abrir a tela credita os dias úteis decorridos. */}
+            <CofrinhoCard semTitulo />
+          </section>
+        )}
 
         {/* Transferencias: mover dinheiro entre contas (inclusive
             investimento/reserva e entre Casa/Pessoal/PJ) sem virar
@@ -523,92 +594,73 @@ export default function ContasPage() {
           )}
 
           {programadas.filter((p) => p.status === "pendente").length > 0 && (
-            <div className="card overflow-x-auto">
-              <h3 className="px-4 pt-4 font-medium text-ink">{t("contas.programadas")}</h3>
-              <table className="w-full min-w-[600px] text-sm">
-                <tbody>
-                  {programadas
-                    .filter((p) => p.status === "pendente")
-                    .map((p) => (
-                      <tr key={p.id} className="border-t border-pine/8">
-                        <td className="px-4 py-2 text-sage">{formatDateBR(p.dataProgramada)}</td>
-                        <td className="px-4 py-2">
-                          {p.deConta} → {p.paraConta}
-                          <span className="ml-2 chip bg-honey/15 text-honey-deep">{t("contas.programada")}</span>
-                        </td>
-                        <td className="px-4 py-2 text-right font-medium">
-                          <Money valor={p.valor} fluxo="neutro" semCor />
-                        </td>
-                        <td className="px-4 py-2 text-right">
-                          <button
-                            onClick={() => cancelarProgramada(p)}
-                            disabled={ocupado === p.id}
-                            className="btn-ghost text-xs text-clay disabled:opacity-60"
-                          >
-                            {t("comum.cancelar")}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
+            <div className="card p-4">
+              <h3 className="font-medium text-ink">{t("contas.programadas")}</h3>
+              <ul className="mt-2 divide-y divide-pine/8">
+                {programadas
+                  .filter((p) => p.status === "pendente")
+                  .map((p) => (
+                    <li key={p.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+                      <span className="text-sage">{formatDateBR(p.dataProgramada)}</span>
+                      <span className="min-w-0 flex-1">
+                        {p.deConta} → {p.paraConta}
+                        <span className="ml-2 chip bg-honey/15 text-honey-deep">{t("contas.programada")}</span>
+                      </span>
+                      <span className="font-medium">
+                        <Money valor={p.valor} fluxo="neutro" semCor />
+                      </span>
+                      <button
+                        onClick={() => cancelarProgramada(p)}
+                        disabled={ocupado === p.id}
+                        className="btn-ghost px-2 py-1 text-xs text-clay disabled:opacity-60"
+                      >
+                        {t("comum.cancelar")}
+                      </button>
+                    </li>
+                  ))}
+              </ul>
             </div>
           )}
 
-          <div className="card overflow-x-auto">
-            <table className="w-full min-w-[600px] text-sm">
-              <thead className="bg-pine/[0.04] text-left text-sage">
-                <tr>
-                  <th className="px-4 py-2">{t("comum.data")}</th>
-                  <th className="px-4 py-2">{t("contas.dePara")}</th>
-                  <th className="px-4 py-2 text-right">{t("comum.valor")}</th>
-                  <th className="px-4 py-2 text-right">{t("comum.acoes")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {transferencias.map((t) => (
-                  <tr key={t.groupId} className="border-t border-pine/8">
-                    <td className="px-4 py-2 text-sage">{formatDateBR(t.data)}</td>
-                    <td className="px-4 py-2">
-                      {t.deConta} → {t.paraConta}
-                      {t.descricao !== "Transferência" && (
-                        <span className="ml-2 text-xs text-sage">{t.descricao}</span>
+          <div className="card p-4">
+            {transferencias.length === 0 ? (
+              <p className="py-2 text-center text-sm text-sage">{t("contas.nenhumaTransferencia")}</p>
+            ) : (
+              <ul className="divide-y divide-pine/8">
+                {transferencias.map((tr) => (
+                  <li key={tr.groupId} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+                    <span className="text-sage">{formatDateBR(tr.data)}</span>
+                    <span className="min-w-0 flex-1">
+                      {tr.deConta} → {tr.paraConta}
+                      {tr.descricao !== "Transferência" && (
+                        <span className="ml-2 text-xs text-sage">{tr.descricao}</span>
                       )}
-                    </td>
-                    <td className="px-4 py-2 text-right font-medium">
-                      <Money valor={t.valor} fluxo="neutro" semCor />
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      <AcoesDaLinha
-                        tipo="a transferência"
-                        nome={`${t.deConta} → ${t.paraConta}`}
-                        consequencia="Os dois lados serão apagados e os saldos voltam ao que eram."
-                        ocupado={ocupado === t.groupId}
-                        aoEditar={() => {
-                          setTransferindoDe(null);
-                          setEditandoTransf({
-                            groupId: t.groupId,
-                            deContaId: t.deContaId,
-                            paraContaId: t.paraContaId,
-                            valor: t.valor,
-                            data: t.data,
-                            descricao: t.descricao,
-                          });
-                        }}
-                        aoApagar={() => apagarTransferencia(t)}
-                      />
-                    </td>
-                  </tr>
+                    </span>
+                    <span className="font-medium">
+                      <Money valor={tr.valor} fluxo="neutro" semCor />
+                    </span>
+                    <AcoesDaLinha
+                      tipo="a transferência"
+                      nome={`${tr.deConta} → ${tr.paraConta}`}
+                      consequencia="Os dois lados serão apagados e os saldos voltam ao que eram."
+                      ocupado={ocupado === tr.groupId}
+                      aoEditar={() => {
+                        setTransferindoDe(null);
+                        setEditandoTransf({
+                          groupId: tr.groupId,
+                          deContaId: tr.deContaId,
+                          paraContaId: tr.paraContaId,
+                          valor: tr.valor,
+                          data: tr.data,
+                          descricao: tr.descricao,
+                        });
+                      }}
+                      aoApagar={() => apagarTransferencia(tr)}
+                    />
+                  </li>
                 ))}
-                {transferencias.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="px-4 py-6 text-center text-sage">
-                      {t("contas.nenhumaTransferencia")}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+              </ul>
+            )}
           </div>
         </section>
       </main>
@@ -620,6 +672,46 @@ export default function ContasPage() {
             <LancamentoForm contaInicialId={lancandoEm.id} aoSalvar={async(m)=>{setLancandoEm(null);setAviso(m);await load();setTimeout(()=>setAviso(""),3000);}}/>
           </div>
         </div>)}
+      {cartaoDaFatura && (
+        <FolhaFatura
+          key={cartaoDaFatura.id}
+          cartao={cartaoDaFatura}
+          contas={accounts}
+          aoFechar={() => setFaturaCartaoId(null)}
+          aoAtualizar={load}
+        />
+      )}
+      <Modal
+        aberto={ajustando !== null}
+        titulo={ajustando ? `Ajustar saldo de ${ajustando.name}` : "Ajustar saldo"}
+        aoFechar={() => setAjustando(null)}
+      >
+        <p className="text-sm text-ink/80">
+          Informe o saldo certo de hoje. A diferença entra como ajuste, sem virar gasto nem receita.
+        </p>
+        <label className="mt-4 block text-sm">
+          <span className="mb-1 block text-sage">Saldo certo</span>
+          <input
+            value={novoSaldoTexto}
+            onChange={(e) => setNovoSaldoTexto(e.target.value)}
+            inputMode="decimal"
+            className="input w-full"
+          />
+        </label>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => setAjustando(null)} className="btn-ghost text-sm">
+            {t("comum.cancelar")}
+          </button>
+          <button
+            type="button"
+            onClick={confirmarAjuste}
+            disabled={ajustando !== null && ocupado === ajustando.id}
+            className="btn-primary text-sm disabled:opacity-60"
+          >
+            {t("contas.ajustarSaldo")}
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }

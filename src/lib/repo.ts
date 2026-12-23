@@ -33,6 +33,7 @@ import {
   addMonths,
   billStatus,
   dataDeHojeSP,
+  fixaVigenteNoMes,
   goalPercent,
   installmentPlanCents,
   mesDeHojeSP,
@@ -72,6 +73,7 @@ import {
   type ParticipanteDivisao,
 } from "./divisao";
 import {
+  ehLegadoImportado,
   estornoMaximoCents,
   faturaDoLancamento,
   montarFaturas,
@@ -4150,18 +4152,39 @@ async function shapeBill(
     categorias?: Map<string, Row>;
     geradas?: Map<string, number>;
     fallback?: Map<string, Row>;
+    /** Bills cuja ocorrencia do mes atual ja esta paga (importada ou nao). */
+    ocorrenciaPagaMes?: Set<string>;
   }
 ): Promise<Row> {
   const conta = row.account_id ? extras?.contas?.get(row.account_id) ?? null : null;
   const categoria = row.category_id ? extras?.categorias?.get(row.category_id) ?? null : null;
   const geradas = extras?.geradas?.get(row.id) ?? 0;
   const parcelasTotal = mesesEntre(row.inicio ?? null, row.fim ?? null);
-  const mesAtual = mesDeHojeSP();
+  const mesAtual = dataDeHojeSP(hoje).slice(0, 7);
   const estado = !row.ativa
     ? "pausada"
     : row.fim && row.fim < mesAtual
     ? "encerrada"
     : "ativa";
+  // Legado futuro/pre-D0, pausada ou encerrada nunca e' "vencida"; e
+  // ocorrencia do mes ja paga (ex.: importada paga, last_paid_at vazio)
+  // tambem nao alerta no sino.
+  const vigente = fixaVigenteNoMes(
+    {
+      ativa: row.ativa !== false,
+      inicio: row.inicio ?? null,
+      fim: row.fim ?? null,
+      gerarAPartirDe: row.gerar_a_partir_de ?? null,
+    },
+    mesAtual
+  );
+  const statusBase = billStatus(row.due_day, row.last_paid_at, hoje);
+  const pagoEsteMes = statusBase.pagoEsteMes || (extras?.ocorrenciaPagaMes?.has(row.id) ?? false);
+  const statusMes = !vigente
+    ? { pagoEsteMes, vencido: false, diasAteVencer: null, vencimentoISO: statusBase.vencimentoISO }
+    : pagoEsteMes
+      ? { ...statusBase, pagoEsteMes: true, vencido: false, diasAteVencer: null }
+      : statusBase;
   return {
     id: row.id,
     entityId: row.entity_id,
@@ -4192,22 +4215,30 @@ async function shapeBill(
     parcelasTotal,
     parcelasFaltam: parcelasTotal === null ? null : Math.max(0, parcelasTotal - geradas),
     lastPaidAt: row.last_paid_at,
-    ...billStatus(row.due_day, row.last_paid_at, hoje),
+    ...statusMes,
     entity: mapa ? daMapa(mapa, row.entity_id) : await entidadeResumo(row.entity_id),
   };
 }
 
 async function extrasBills(householdId: string, rows: Row[]) {
-  const [contasRows, categoriasRows, geradasRows] = await Promise.all([
+  const mesAtual = mesDeHojeSP();
+  const [contasRows, categoriasRows, geradasRows, pagasRows] = await Promise.all([
     sql`SELECT id, name, type, entity_id, created_at FROM accounts
         WHERE household_id = ${householdId} AND archived = false ORDER BY created_at ASC`,
     sql`SELECT id, name, icon FROM categories WHERE household_id = ${householdId} OR household_id IS NULL`,
     sql`SELECT bill_id, count(*)::int AS n FROM transactions
         WHERE bill_id IS NOT NULL GROUP BY bill_id`,
+    // Ocorrencia do mes ja paga (inclusive importada): o sino nao pode
+    // chamar de vencida so porque last_paid_at veio vazio da importacao.
+    sql`SELECT DISTINCT t.bill_id FROM transactions t
+        JOIN bills b ON b.id = t.bill_id
+        WHERE b.household_id = ${householdId} AND t.paid_at IS NOT NULL
+          AND coalesce(t.occurrence_month, substr(t.date, 1, 7)) = ${mesAtual}`,
   ]);
   const contas = new Map(contasRows.map((c) => [c.id as string, c]));
   const categorias = new Map(categoriasRows.map((c) => [c.id as string, c]));
   const geradas = new Map(geradasRows.map((g) => [g.bill_id as string, Number(g.n)]));
+  const ocorrenciaPagaMes = new Set(pagasRows.map((g) => g.bill_id as string));
   // Fallback espelhando gerarContasFixasDoMes: 1a conta da divisao,
   // senao 1a conta da casa.
   const fallback = new Map<string, Row>();
@@ -4217,7 +4248,7 @@ async function extrasBills(householdId: string, rows: Row[]) {
     const alvo = daDivisao ?? contasRows[0];
     if (alvo) fallback.set(r.id, alvo);
   }
-  return { contas, categorias, geradas, fallback };
+  return { contas, categorias, geradas, fallback, ocorrenciaPagaMes };
 }
 
 export async function listBills(householdId: string): Promise<Row[]> {
@@ -4627,8 +4658,15 @@ async function lancamentosDoCartao(accountId: string, executor: typeof sql | pos
   const rows = await executor`
     SELECT t.id, t.description, t.date, t.type, t.amount_cents, t.paid_at, t.consumir_limite,
            t.installment_number, t.installment_total, t.estorno_of_id,
+           t.fingerprint, t.created_at, t.bill_id, t.occurrence_month,
+           t.installment_group_id, b.gerar_a_partir_de AS bill_gerar,
+           (SELECT min(b2.gerar_a_partir_de) FROM bills b2
+             WHERE b2.household_id = a.household_id
+               AND b2.gerar_a_partir_de IS NOT NULL) AS d0,
            c.name AS categoria_nome, c.icon AS categoria_icone
     FROM transactions t
+    JOIN accounts a ON a.id = t.account_id
+    LEFT JOIN bills b ON b.id = t.bill_id
     LEFT JOIN categories c ON c.id = t.category_id
     WHERE t.account_id = ${accountId} AND t.type IN ('expense', 'estorno')
     ORDER BY t.date ASC, t.id ASC
@@ -4646,6 +4684,24 @@ async function lancamentosDoCartao(accountId: string, executor: typeof sql | pos
     categoriaIcone: r.categoria_icone ?? null,
     pago: r.paid_at != null,
     consumirLimite: r.consumir_limite !== false,
+    // Legado futuro/pre-D0 da primeira importacao: nao vira vencida
+    // aqui nem no sino; quem apaga e' o restore ao reimportar.
+    legado: ehLegadoImportado(
+      {
+        data: r.date,
+        parcelaTotal: r.installment_total,
+        fingerprint: r.fingerprint ?? null,
+        // created_at e' ISO UTC; a data da importacao em Sao Paulo.
+        criadoEm: r.created_at
+          ? new Date(new Date(r.created_at).getTime() - 3 * 3600_000).toISOString().slice(0, 10)
+          : null,
+        billId: r.bill_id ?? null,
+        occurrenceMonth: r.occurrence_month ?? null,
+        gerarAPartirDe: r.bill_gerar ?? null,
+        installmentGroupId: r.installment_group_id ?? null,
+      },
+      r.d0 ?? null
+    ),
   }));
 }
 
@@ -4669,6 +4725,10 @@ function shapeFatura(f: ReturnType<typeof montarFaturas>[number]): Row {
     total: toReais(f.totalCents),
     pago: toReais(f.pagoCents),
     restante: toReais(f.restanteCents),
+    // Legado importado aguardando limpeza do restore + restante sem ele
+    // (e' o restanteReal que decide vencida/alerta do sino).
+    legado: toReais(f.legadoCents),
+    restanteReal: toReais(f.restanteRealCents),
     status: f.status,
     itens: f.itens.map((i) => ({
       id: i.id,
@@ -4681,6 +4741,7 @@ function shapeFatura(f: ReturnType<typeof montarFaturas>[number]): Row {
       estornoDeId: i.estornoDeId ?? null,
       categoria: i.categoriaNome ?? null,
       categoriaIcone: i.categoriaIcone ?? null,
+      legado: i.legado === true,
     })),
   };
 }
@@ -4767,8 +4828,13 @@ async function faturasAPagarDoMes(householdId: string, month: string): Promise<R
     for (const f of dados.faturas) {
       if (f.mesFatura !== month) continue;
       if (f.totalCents <= 0 && f.restanteCents === 0) continue;
+      // Legado importado nao vira "atrasado": so o restante real atrasa.
       const status =
-        f.restanteCents === 0 ? "pago" : f.vencimento < hoje ? "atrasado" : "em_aberto";
+        f.restanteCents === 0
+          ? "pago"
+          : f.vencimento < hoje && f.restanteRealCents > 0
+            ? "atrasado"
+            : "em_aberto";
       const pagamentos = await pagamentosDoCartao(conta.id);
       const ultimoPagamento = pagamentos.filter((p) => p.mesFatura === month).at(-1);
       itens.push({
@@ -4800,7 +4866,10 @@ export async function alertasDeFatura(householdId: string): Promise<Row[]> {
   for (const cartao of cartoes) {
     if (!cartao.configurado) continue;
     for (const f of cartao.faturas as Row[]) {
-      if (f.restante <= 0) continue;
+      // Sino so alerta o restante real: legado futuro/pre-D0 nao alerta
+      // como vencida (quem limpa e' o restore ao reimportar).
+      const restanteReal = f.restanteReal ?? f.restante;
+      if (restanteReal <= 0) continue;
       const dias = Math.round(
         (new Date(`${f.vencimento}T12:00:00Z`).getTime() - new Date(`${hoje}T12:00:00Z`).getTime()) / 86_400_000
       );
@@ -4809,7 +4878,7 @@ export async function alertasDeFatura(householdId: string): Promise<Row[]> {
           accountId: cartao.id,
           cartao: cartao.name,
           mesFatura: f.mesFatura,
-          valor: f.restante,
+          valor: restanteReal,
           vencimento: f.vencimento,
           vencida: dias < 0,
           diasAteVencer: dias,
