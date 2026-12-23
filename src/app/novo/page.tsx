@@ -81,7 +81,7 @@ function Lancar() {
           <div className="space-y-3 lg:col-span-5">
             <Link href="/recorrencias" className="card flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-pine/[0.03]">
               <span>
-                <span className="block text-sm font-semibold text-ink">🔁 Recorrências / fixas cadastradas</span>
+                <span className="block text-sm font-semibold text-ink">🔁 Recorrências cadastradas</span>
                 <span className="block text-xs text-sage">Salário, aluguel e assinaturas que se repetem todo mês — ver, editar ou cadastrar</span>
               </span>
               <span aria-hidden className="text-lg text-pine">›</span>

@@ -167,13 +167,16 @@ const ATALHOS: { href: string; rotulo: ChaveI18n; tracos: React.ReactNode }[] = 
     ),
   },
   {
-    href: "/a-pagar",
-    rotulo: "nav.aPagar",
+    href: "/vencimentos",
+    rotulo: "nav.vencimentosRecorrencias",
     tracos: (
       <>
         <rect x="4" y="6" width="16" height="14" rx="2.5" />
         <path d="M4 10.5h16M8.5 4v4M15.5 4v4" />
-        <path d="m9.5 15.5 2 2 3.5-4" />
+        <path d="M9.7 13.8a2.9 2.9 0 0 1 4.6-1" />
+        <path d="M14.7 10.9v2.1h-2.1" />
+        <path d="M14.3 16.2a2.9 2.9 0 0 1-4.6 1" />
+        <path d="M9.3 19.1v-2.1h2.1" />
       </>
     ),
   },
@@ -326,7 +329,7 @@ function HeroSaldo({ saldo }: { saldo?: SaldoDados }) {
       {aberto && (
         <ul className="mt-3 border-t border-pine/10 pt-2 text-sm">
           <LinhaConta rotulo={t("inicio.saldoNasContas")} valor={saldo.saldoContas} sinal="+" />
-          <LinhaConta rotulo={t("inicio.pendentesMes")} valor={saldo.pendentes} sinal="−" href="/a-pagar" />
+          <LinhaConta rotulo={t("inicio.pendentesMes")} valor={saldo.pendentes} sinal="−" href="/vencimentos" />
           <LinhaConta rotulo={t("inicio.faturasFechadas")} valor={saldo.faturasFechadas} sinal="−" href="/contas#cartoes" />
           <LinhaConta rotulo={t("inicio.faturaAbertaReserva")} valor={saldo.faturaAberta} sinal="−" href="/contas#cartoes" />
           <li className="mt-1 flex items-baseline justify-between gap-3 border-t border-pine/15 pt-2 font-semibold">
@@ -538,7 +541,7 @@ function PendentesEFaturas({ saldo, cartoes }: { saldo?: SaldoDados; cartoes?: C
           {saldo.pendentes > 0 ? t("inicio.pendentesDetalhe") : t("inicio.nadaPendente")}
         </p>
         <ListaVencendo itens={pendentes} />
-        <Link href="/a-pagar" className="link-honey mt-auto inline-block pt-2 text-xs">
+        <Link href="/vencimentos" className="link-honey mt-auto inline-block pt-2 text-xs">
           {t("inicio.verAPagar")} ›
         </Link>
       </div>
