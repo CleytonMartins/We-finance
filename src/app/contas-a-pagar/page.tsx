@@ -767,7 +767,8 @@ function Recorrencias({ aoMudar }: { aoMudar: () => void }) {
       accountId: f.accountId || null,
       categoryId: f.categoryId || null,
       name: f.name,
-      amount: parseFloat(f.amount.replace(",", ".")),
+      // Tipo define o sinal: magnitude sempre positiva (salario receita +).
+      amount: Math.abs(parseFloat(f.amount.replace(",", "."))),
       dueDay: parseInt(f.dueDay, 10),
       inicio: f.inicio || null,
       fim: f.fim || null,
@@ -822,7 +823,7 @@ function Recorrencias({ aoMudar }: { aoMudar: () => void }) {
       accountId: b.accountId ?? b.contaFallback?.id ?? "",
       categoryId: b.categoryId ?? "",
       name: b.name,
-      amount: String(b.amount).replace(".", ","),
+      amount: String(Math.abs(b.amount)).replace(".", ","),
       dueDay: String(b.dueDay),
       inicio: b.inicio ?? "",
       fim: b.fim ?? "",

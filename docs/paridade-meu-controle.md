@@ -62,13 +62,23 @@ colaboração, RLS, Pluggy futuro, assinatura). Produção/Gabriel intocados.
 16. Conferido e já existia: patrimônio líquido com composição, gráfico
     de evolução, gastos por categoria e ajuste de saldo neutro
     (lançamento de ajuste fora de receita/despesa).
+17. Salário pelo tipo + D0 (migration 0038): receita/salário é positivo
+    mesmo se a origem gravou negativo (importação com modelo, categoria
+    Salário sem tipo, fixa receita e reimportação do backup corrigem
+    tipo/valor já gravados; categoria Salário ganha a fatia do painel).
+    A trava D0 (`db.inicio` do Meu Controle) vira
+    `households.inicio_controle`: saldo inicial é o saldo na data de
+    corte e saldo/resultado/pendentes/faturas/acerto só contam
+    competência >= D0 (views `v_transaction_scope`/`v_contas_a_pagar`
+    e consultas de fatura/saldo comprometido); fixa antiga só gera a
+    partir do D0 e fixa encerrada antes dele nasce pausada.
 
 ## Restante honesto
-- Data de corte D0 (trava de início de uso para dívida antiga não sujar
-  o número do mês): NÃO implementada. Os números do mês já são por mês,
-  mas não há uma data de corte configurável filtrando pendentes/faturas
-  anteriores a ela; fazer isso direito pede mexer nas views agregadas
-  e nos vencidos, com prova própria — não entrou nesta rodada.
+- Data de corte D0 configurável na tela (mudar o D0 depois de importar):
+  não há UI; o D0 vem do backup do Meu Controle (ou do export
+  WeFinance) e é aplicado nas leituras. Lançamento manual pré-D0
+  continua no extrato (histórico), fora de saldo/resultado/pendente/
+  fatura.
 - i18n: parágrafos longos de ajuda, subcomponentes (captura rápida,
   cartão visual, sino, tour, cofrinho, restaurar backup) e telas fora
   das principais (A pagar, Dividir, Metas, login etc.) seguem pt-BR;

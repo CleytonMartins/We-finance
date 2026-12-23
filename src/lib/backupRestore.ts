@@ -52,6 +52,7 @@
 
 import { createHash } from "node:crypto";
 import { converterBackupMeuControle, ehBackupMeuControle } from "./meuControleBackup";
+import { magnitudeBigintTexto, mesD0Valido } from "./inicioControle";
 
 export const FORMATO_BACKUP = "we-finance/v1";
 export const MAX_LINHAS_BACKUP = 250_000;
@@ -117,6 +118,8 @@ export type LinhaBackup = Record<string, unknown>;
 
 export type BackupValidado = {
   exportadoEm: string | null;
+  /** D0 (inicio do controle, 'YYYY-MM'): passado anterior nao conta. */
+  inicioControle?: string | null;
   casaOrigem: { id: string | null; name: string | null } | null;
   membros: { id: string; name: string | null; email: string | null }[];
   secoes: Record<SecaoBackup, LinhaBackup[]>;
@@ -303,7 +306,8 @@ const COLUNAS: Record<SecaoBackup, Record<string, Coluna>> = {
     category_id: { tipo: "texto" },
     description: { tipo: "texto", obrigatorio: true },
     type: { tipo: "texto", obrigatorio: true, enum: ["income", "expense", "transfer", "estorno", "ajuste"] },
-    amount_cents: { tipo: "bigint", obrigatorio: true, min: 0 },
+    // Sem min: negativo e normalizado para magnitude abaixo (tipo manda).
+    amount_cents: { tipo: "bigint", obrigatorio: true },
     date: { tipo: "data", obrigatorio: true },
     due_date: { tipo: "data" },
     paid_at: { tipo: "timestamp" },
@@ -574,6 +578,9 @@ export function validarBackup(bruto: unknown): BackupValidado {
     if (ehBackupMeuControle(bruto)) {
       const brutoConvertido = converterBackupMeuControle(bruto);
       const convertido = validarBackup(brutoConvertido);
+      convertido.inicioControle = mesD0Valido(brutoConvertido.inicioControle)
+        ? brutoConvertido.inicioControle
+        : null;
       convertido.removerTransacoesMc = Array.isArray(brutoConvertido.removerTransacoesMc)
         ? brutoConvertido.removerTransacoesMc.filter((x: unknown) => typeof x === "string")
         : [];
@@ -594,6 +601,16 @@ export function validarBackup(bruto: unknown): BackupValidado {
     } else {
       problemas.push("exportadoEm não é uma data válida");
     }
+  }
+
+  const inicioControleBruto =
+    bruto.inicioControle ??
+    (ehObjeto(bruto.casa) ? bruto.casa.inicio_controle : null);
+  const inicioControle = mesD0Valido(inicioControleBruto)
+    ? inicioControleBruto
+    : null;
+  if (inicioControleBruto != null && !inicioControle) {
+    problemas.push("inicioControle inválido (use AAAA-MM)");
   }
 
   let casaOrigem: BackupValidado["casaOrigem"] = null;
@@ -659,6 +676,20 @@ export function validarBackup(bruto: unknown): BackupValidado {
           linha[coluna] = r.valor;
         }
       }
+      // Magnitude pelo tipo: salario/fixa/receita gravados negativos na
+      // origem entram positivos (o sinal mora no tipo, nao no valor).
+      // Saldo/inicial e aporte de meta sao assinados de verdade e ficam.
+      const camposMagnitude: Record<string, string[]> = {
+        contasAPagar: ["amount"],
+        transacoes: ["amount_cents"],
+        metas: ["target_amount", "current_amount", "monthly_amount"],
+        orcamentos: ["amount"],
+      };
+      for (const campo of camposMagnitude[secao] ?? []) {
+        if (typeof linha[campo] === "string") {
+          linha[campo] = magnitudeBigintTexto(linha[campo] as string);
+        }
+      }
       // Checks cruzados que o banco tambem impoe (0019/0020/0031): melhor
       // recusar o arquivo com erro claro do que abortar a transacao.
       if (secao === "transacoes") {
@@ -686,6 +717,7 @@ export function validarBackup(bruto: unknown): BackupValidado {
 
   const conhecidas = new Set<string>([
     "exportadoEm",
+    "inicioControle",
     "formato",
     "casa",
     "membros",
@@ -713,7 +745,7 @@ export function validarBackup(bruto: unknown): BackupValidado {
       "O backup não tem nenhum registro para restaurar.",
     ]);
   }
-  return { exportadoEm, casaOrigem, membros, secoes, avisosValidacao: avisos };
+  return { exportadoEm, inicioControle, casaOrigem, membros, secoes, avisosValidacao: avisos };
 }
 
 // ---------------------------------------------------------------------------
@@ -1474,6 +1506,7 @@ export function resumirPlano(backup: BackupValidado, plano: PlanoRestauracao) {
     origem: {
       casa: backup.casaOrigem?.name ?? null,
       exportadoEm: backup.exportadoEm,
+      inicioControle: backup.inicioControle ?? null,
       mesmaCasa: plano.mesmaCasa,
     },
     secoes: SECOES_BACKUP.map(({ secao }) => ({ secao, ...plano.secoes[secao] })),

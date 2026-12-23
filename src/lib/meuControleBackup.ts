@@ -4,6 +4,14 @@
 // duplica (ids mc-* estaveis + remapeamento da restauracao).
 // A chave Pix do backup NUNCA e' lida nem copiada.
 
+import {
+  antesDoInicioControle,
+  clampMesD0,
+  ehCategoriaReceita,
+  mesD0Valido,
+  painelFatiaPorNome,
+} from "./inicioControle";
+
 type Obj = Record<string, any>;
 
 const obj = (v: unknown): Obj => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : {});
@@ -38,7 +46,7 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
   const hoje = new Date(new Date(exportadoEm).getTime() - 3 * 3600_000).toISOString().slice(0, 10);
   // Trava D0 da origem: lancamento de mes anterior ao inicio de uso nao
   // move saldo nem entra em pendente/resultado - nao carregar.
-  const inicioUso = mesOk(db.inicio) ? String(db.inicio) : null;
+  const inicioUso = mesD0Valido(db.inicio) ? String(db.inicio) : null;
   const contasOrigem = lista(db.contas);
   const lancOrigem = lista(db.lanc);
   const recOrigem = lista(db.rec);
@@ -58,8 +66,16 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     id: catId(nome),
     name: nome,
     icon: null,
-    is_income: lancOrigem.some((l) => l.cat === nome && l.tipo === "R"),
+    // Salario/vale e' receita por definicao, mesmo se so existe como
+    // fixa futura (ocorrencia excluida) ou veio com valor negativo.
+    is_income:
+      ehCategoriaReceita(nome) ||
+      lancOrigem.some((l) => l.cat === nome && l.tipo === "R") ||
+      recOrigem.some((r) => r.cat === nome && r.tipo === "R"),
     household_id: null,
+    // Sem a fatia, o salario importado caia em "outras entradas" e a
+    // linha Salario do painel ficava zerada/negativa na leitura.
+    painel_fatia: painelFatiaPorNome(nome),
   }));
 
   const contas = contasOrigem.map((c) => ({
@@ -71,6 +87,8 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     // todo o resto = conta corrente.
     type: c.tipo === "Cartão" ? "CARTAO" : c.tipo === "Investimento" || Number(c.cdiPct) > 0 ? "INVESTIMENTO" : "CORRENTE",
     institution: null,
+    // saldoInicial e' o saldo NA data de corte (D0): o presente nasce
+    // dele + movimentos >= D0. Pre-D0 nao entra de novo (ver lanc/pag).
     balance: String(cents(c.saldoInicial)),
     initial_balance_cents: String(cents(c.saldoInicial)),
     currency: "BRL",
@@ -81,7 +99,12 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     due_day: c.tipo === "Cartão" && Number(c.venc) >= 1 ? Math.min(31, Number(c.venc)) : null,
   }));
 
-  const contasAPagar = recOrigem.map((r) => ({
+  const contasAPagar = recOrigem.map((r) => {
+    const fimRec = mesOk(r.fim) ? r.fim : mesOk(r.inicio) && Number(r.parcelas) > 0 ? addMes(r.inicio, Number(r.parcelas) - 1) : null;
+    // Tipo define o sinal: R (ou categoria de receita sem tipo) e'
+    // receita positiva, mesmo com valor negativo na origem.
+    const ehReceita = r.tipo === "R" || (r.tipo !== "D" && ehCategoriaReceita(texto(r.cat)));
+    return {
     id: `mc-fixa-${String(r.id)}`,
     household_id: null,
     entity_id: entidadeId,
@@ -93,13 +116,16 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     account_id: contaPorId.has(String(r.conta)) ? contaId(r.conta) : null,
     inicio: mesOk(r.inicio) ? r.inicio : null,
     // Parcelas do modelo tem fim: sem isto o clone gera IPTU (10x) para sempre.
-    fim: mesOk(r.fim) ? r.fim : mesOk(r.inicio) && Number(r.parcelas) > 0 ? addMes(r.inicio, Number(r.parcelas) - 1) : null,
-    ativa: true,
-    tipo: r.tipo === "R" ? "receita" : "despesa",
+    fim: fimRec,
+    // Fixa que ja encerrou antes do D0 e' passado: nao gera, nao
+    // aparece vencida, nao suja pendente/fatura do presente.
+    ativa: !(fimRec && antesDoInicioControle(fimRec, inicioUso)),
+    tipo: ehReceita ? "receita" : "despesa",
     consumir_limite: r.consumirLimite !== false,
     // Clone so gera ocorrencia a partir da trava D0 (nunca retroativo).
-    gerar_a_partir_de: mesOk(r.inicio) ? (inicioUso && inicioUso > r.inicio ? inicioUso : r.inicio) : inicioUso,
-  }));
+    gerar_a_partir_de: clampMesD0(mesOk(r.inicio) ? r.inicio : null, inicioUso),
+    };
+  });
 
   const metas = metasOrigem.map((m) => ({
     id: `mc-meta-${String(m.id)}`,
@@ -157,7 +183,7 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
       removerTransacoesMc.push(base, `${base}-saida`, `${base}-entrada`, `${base}-original`);
     };
     if (!dataOk(l.data) || !contaPorId.has(String(l.conta)) || cents(l.valor) === 0) { marcarRemocao(); continue; }
-    if (inicioUso && String(l.data).slice(0, 7) < inicioUso) { marcarRemocao(); continue; } // antes da trava D0
+    if (antesDoInicioControle(l.data, inicioUso)) { marcarRemocao(); continue; } // antes da trava D0: passado nao suja saldo/resultado/pendente/fatura
     if (l.fatK) { marcarRemocao(); continue; } // pagamento de fatura entra por db.pag
     // Regra do Cleyton: nao levar lancamento futuro (principalmente fixa),
     // senao duplica com a geracao do clone. So parcela de cartao ja assumida
@@ -170,9 +196,18 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     const conta = contaPorId.get(String(l.conta))!;
     const ehCartao = conta.tipo === "Cartão";
     const id = `mc-lanc-${String(l.id)}`;
+    // Tipo define o sinal (magnitude em baseTx): R e' receita positiva
+    // mesmo com valor negativo; sem tipo, categoria de receita
+    // (Salario/vale/renda) tambem e' receita, nunca despesa negativa.
+    const tipoEfetivo =
+      l.tipo === "R" || l.tipo === "D" || l.tipo === "T"
+        ? l.tipo
+        : ehCategoriaReceita(texto(l.cat))
+          ? "R"
+          : "D";
 
-    if (l.tipo === "T") {
-      if (!contaPorId.has(String(l.dest))) continue;
+    if (tipoEfetivo === "T") {
+      if (!contaPorId.has(String(l.dest))) { marcarRemocao(); continue; }
       if (l.data > hoje) {
         transferenciasProgramadas.push({
           id: `mc-prog-${String(l.id)}`,
@@ -198,7 +233,7 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
       continue;
     }
 
-    const ehEstorno = l.tipo === "R" && (l.estorno || l.cat === "Estorno" || ehCartao && l.cat === "Estorno");
+    const ehEstorno = tipoEfetivo === "R" && (l.estorno || l.cat === "Estorno");
     if (ehEstorno) {
       const candidatos = despesas
         .filter((d) => String(d.conta) === String(l.conta) && d.data <= l.data && Math.abs(cents(d.valor)) >= Math.abs(cents(l.valor)))
@@ -232,7 +267,7 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     }
 
     const parcela = /\((\d+)\s*\/\s*(\d+)\)\s*$/.exec(texto(l.desc));
-    const tipo = l.ignorarNoDashboard ? "ajuste" : l.tipo === "R" ? "income" : "expense";
+    const tipo = l.ignorarNoDashboard ? "ajuste" : tipoEfetivo === "R" ? "income" : "expense";
     transacoes.push({
       ...baseTx(l, id),
       account_id: contaId(l.conta),
@@ -241,7 +276,7 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
       // (fatura antiga nao vira vencida). Nao pago segue null (fatura paga).
       paid_at: l.pago ? (dataOk(l.payData) ? l.payData : l.data) : null,
       due_date: !l.pago && !ehCartao ? l.data : null,
-      transfer_direction: tipo === "ajuste" ? (l.tipo === "R" ? "entrada" : "saida") : null,
+      transfer_direction: tipo === "ajuste" ? (tipoEfetivo === "R" ? "entrada" : "saida") : null,
       installment_group_id: l.grp ? `mc-parcelas-${String(l.grp)}` : null,
       installment_number: parcela ? Number(parcela[1]) : null,
       installment_total: parcela ? Number(parcela[2]) : null,
@@ -266,7 +301,15 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
 
   const pagamentosDeFatura: Obj[] = [];
   for (const p of pagOrigem) {
-    if (!dataOk(p.data) || !contaPorId.has(String(p.cid)) || !contaPorId.has(String(p.conta)) || cents(p.valor) <= 0) continue;
+    // Pagamento pre-D0 ja esta refletido no saldoInicial da data de
+    // corte e nos itens pagos da fatura: carregar de novo debitava a
+    // conta e abatia a fatura duas vezes. Futuro idem (ainda nao saiu).
+    if (dataOk(p.data) && (antesDoInicioControle(p.data, inicioUso) || p.data > hoje)) {
+      const grupoRemover = `mc-pagfat-${String(p.id)}`;
+      removerTransacoesMc.push(`${grupoRemover}-saida`, `${grupoRemover}-entrada`);
+      continue;
+    }
+    if (!dataOk(p.data) || !contaPorId.has(String(p.cid)) || !contaPorId.has(String(p.conta)) || cents(p.valor) === 0) continue;
     const cartao = contaPorId.get(String(p.cid))!;
     const grupo = `mc-pagfat-${String(p.id)}`;
     const desc = `Pagamento da fatura ${texto(cartao.nome, "cartão")}`;
@@ -298,10 +341,15 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
   const cofrinhoCreditos: Obj[] = [];
   for (const c of contasOrigem) {
     if (c.tipo !== "Investimento" || !(Number(c.cdiPct) > 0)) continue;
+    // Guardado = saldoInicial (na data de corte) + movimentos >= D0.
+    // Pre-D0 ja esta no saldoInicial; somar de novo duplicava o cofre.
+    // Magnitude pelo tipo: receita entra +, despesa sai -, venha o
+    // valor com o sinal que vier.
     const guardado = cents(c.saldoInicial) + lancOrigem.reduce((s, l) => {
-      if (l.data > hoje) return s;
-      if (l.tipo === "T") return s + (String(l.dest) === String(c.id) ? cents(l.valor) : 0) - (String(l.conta) === String(c.id) ? cents(l.valor) : 0);
-      if (String(l.conta) === String(c.id) && l.pago && !l.fatK) return s + (l.tipo === "R" ? cents(l.valor) : -cents(l.valor));
+      if (!dataOk(l.data) || l.data > hoje || antesDoInicioControle(l.data, inicioUso)) return s;
+      const magnitude = Math.abs(cents(l.valor));
+      if (l.tipo === "T") return s + (String(l.dest) === String(c.id) ? magnitude : 0) - (String(l.conta) === String(c.id) ? magnitude : 0);
+      if (String(l.conta) === String(c.id) && l.pago && !l.fatK) return s + (l.tipo === "R" ? magnitude : -magnitude);
       return s;
     }, 0);
     const rendimento = cents(c.cdiAcum);
@@ -346,6 +394,9 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
   return {
     formato: "we-finance/v1",
     exportadoEm,
+    // D0 da origem: a casa de destino grava em households.inicio_controle
+    // e todas as leituras (saldo/resultado/pendente/fatura) cortam nele.
+    inicioControle: inicioUso,
     casa: { id: "meu-controle-financeiro", name: "Meu Controle Financeiro" },
     membros: [],
     categorias,

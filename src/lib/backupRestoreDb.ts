@@ -280,7 +280,11 @@ async function executarPlano(
             when t.type = 'ajuste' and t.transfer_direction = 'entrada' then t.amount_cents
             when t.type = 'ajuste' and t.transfer_direction = 'saida' then -t.amount_cents
             else 0 end)
-          FROM transactions t WHERE t.account_id = a.id
+          FROM transactions t
+          JOIN households h ON h.id = a.household_id
+          WHERE t.account_id = a.id
+            AND (h.inicio_controle IS NULL
+                 OR substr(t.date, 1, 7) >= h.inicio_controle)
         ), 0),
         updated_at = ${nowIso()}
       WHERE a.id = ANY(${plano.contasAfetadas})
@@ -313,6 +317,12 @@ export async function restaurarBackup(
       // O plano e' remontado DENTRO da transacao, com o estado do
       // momento da confirmacao - previa velha nao grava numero errado
       // nem duplica se alguem restaurou no meio do caminho.
+      // D0 do backup vira a trava da casa: saldo/resultado/pendente/
+      // fatura cortam nele. Backup sem D0 nao apaga a trava existente.
+      if (backup.inicioControle) {
+        await tx`UPDATE households SET inicio_controle = ${backup.inicioControle}
+                 WHERE id = ${householdId}`;
+      }
       const estado = await carregarEstado(tx, householdId, userId, backup);
       const plano = planejarRestauracao(backup, estado, nowIso());
       await executarPlano(tx, householdId, plano);
@@ -349,7 +359,13 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
   const fixas = backup.secoes.contasAPagar.filter((x) => String(x.id).startsWith("mc-fixa-"));
   const fixaIds = fixas.map((b) => idFinal("contasAPagar", String(b.id)));
   const hoje = new Date(new Date(backup.exportadoEm ?? nowIso()).getTime() - 3 * 3600_000).toISOString().slice(0, 10);
-  const d0 = fixas.map((b) => b.gerar_a_partir_de as string).filter(Boolean).sort()[0] ?? null;
+  // D0 explicito do backup; o menor gerar_a_partir_de e' so fallback
+  // de backup antigo (inferir dele apagava ocorrencia legitima entre
+  // o D0 real e a primeira fixa).
+  const d0 =
+    backup.inicioControle ??
+    fixas.map((b) => b.gerar_a_partir_de as string).filter(Boolean).sort()[0] ??
+    null;
 
   // Updates em lote via unnest: antes era 1 UPDATE por linha (~400
   // round-trips no pooler), estourando o timeout da funcao e revertendo
@@ -359,36 +375,94 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
   for (let i = 0; i < contas.length; i += LOTE) {
     const lote = contas.slice(i, i + LOTE);
     await tx`
-      UPDATE accounts a SET type = v.type
+      UPDATE accounts a SET type = v.type,
+        initial_balance_cents = v.inicial,
+        card_limit_cents = coalesce(v.limite, a.card_limit_cents),
+        closing_day = coalesce(v.fechamento, a.closing_day),
+        due_day = coalesce(v.vencimento, a.due_day)
       FROM unnest(${lote.map((c) => idFinal("contas", String(c.id)))}::text[],
-                  ${lote.map((c) => String(c.type))}::text[]) AS v(id, type)
+                  ${lote.map((c) => String(c.type))}::text[],
+                  ${lote.map((c) => String(c.initial_balance_cents ?? c.balance ?? "0"))}::bigint[],
+                  ${lote.map((c) => (c.card_limit_cents as string | null) ?? null)}::bigint[],
+                  ${lote.map((c) => (c.closing_day as number | null) ?? null)}::int[],
+                  ${lote.map((c) => (c.due_day as number | null) ?? null)}::int[])
+        AS v(id, type, inicial, limite, fechamento, vencimento)
       WHERE a.id = v.id AND a.household_id = ${householdId}`;
   }
   for (let i = 0; i < fixas.length; i += LOTE) {
     const lote = fixas.slice(i, i + LOTE);
+    // Tipo/valor tambem: fixa salario importada antes como despesa ou
+    // negativa corrige na reimportacao (sinal pelo tipo, magnitude +).
     await tx`
       UPDATE bills b SET fim = v.fim, gerar_a_partir_de = v.gerar,
-        consumir_limite = v.consumir
+        consumir_limite = v.consumir, amount = abs(v.amount),
+        tipo = v.tipo, inicio = v.inicio, due_day = v.due_day,
+        ativa = v.ativa
       FROM unnest(${lote.map((b) => idFinal("contasAPagar", String(b.id)))}::text[],
                   ${lote.map((b) => (b.fim as string | null) ?? null)}::text[],
                   ${lote.map((b) => (b.gerar_a_partir_de as string | null) ?? null)}::text[],
-                  ${lote.map((b) => b.consumir_limite !== false)}::boolean[])
-        AS v(id, fim, gerar, consumir)
+                  ${lote.map((b) => b.consumir_limite !== false)}::boolean[],
+                  ${lote.map((b) => String(b.amount))}::bigint[],
+                  ${lote.map((b) => String(b.tipo ?? "despesa"))}::text[],
+                  ${lote.map((b) => (b.inicio as string | null) ?? null)}::text[],
+                  ${lote.map((b) => Number(b.due_day))}::int[],
+                  ${lote.map((b) => b.ativa !== false)}::boolean[])
+        AS v(id, fim, gerar, consumir, amount, tipo, inicio, due_day, ativa)
       WHERE b.id = v.id AND b.household_id = ${householdId}`;
   }
   for (let i = 0; i < txs.length; i += LOTE) {
     const lote = txs.slice(i, i + LOTE);
+    // Tipo/valor/conta tambem: salario que entrou como despesa na
+    // primeira importacao vira income positivo na reimportacao.
     await tx`
       UPDATE transactions t SET paid_at = v.paid_at,
         consumir_limite = v.consumir, occurrence_month = v.mes,
-        fingerprint = v.fingerprint
+        fingerprint = v.fingerprint, type = v.type,
+        amount_cents = abs(v.amount_cents), date = v.date,
+        due_date = v.due_date,
+        account_id = CASE WHEN EXISTS (SELECT 1 FROM accounts ac WHERE ac.id = v.account_id)
+                          THEN v.account_id ELSE t.account_id END,
+        bill_id = CASE WHEN v.bill_id IS NULL THEN NULL
+                       WHEN EXISTS (SELECT 1 FROM bills bl WHERE bl.id = v.bill_id)
+                       THEN v.bill_id ELSE t.bill_id END,
+        estorno_of_id = CASE WHEN v.estorno_of_id IS NULL THEN NULL
+                             WHEN EXISTS (SELECT 1 FROM transactions eo WHERE eo.id = v.estorno_of_id)
+                             THEN v.estorno_of_id ELSE t.estorno_of_id END,
+        transfer_direction = v.transfer_direction
       FROM unnest(${lote.map((t) => idFinal("transacoes", String(t.id)))}::text[],
                   ${lote.map((t) => (t.paid_at as string | null) ?? null)}::text[],
                   ${lote.map((t) => t.consumir_limite !== false)}::boolean[],
                   ${lote.map((t) => (t.occurrence_month as string | null) ?? null)}::text[],
-                  ${lote.map((t) => String(t.id))}::text[])
-        AS v(id, paid_at, consumir, mes, fingerprint)
+                  ${lote.map((t) => String(t.id))}::text[],
+                  ${lote.map((t) => String(t.type))}::text[],
+                  ${lote.map((t) => String(t.amount_cents))}::bigint[],
+                  ${lote.map((t) => String(t.date))}::text[],
+                  ${lote.map((t) => (t.due_date as string | null) ?? null)}::text[],
+                  ${lote.map((t) => idFinal("contas", String(t.account_id)))}::text[],
+                  ${lote.map((t) => t.bill_id ? idFinal("contasAPagar", String(t.bill_id)) : null)}::text[],
+                  ${lote.map((t) => t.estorno_of_id ? idFinal("transacoes", String(t.estorno_of_id)) : null)}::text[],
+                  ${lote.map((t) => (t.transfer_direction as string | null) ?? null)}::text[])
+        AS v(id, paid_at, consumir, mes, fingerprint, type, amount_cents,
+             date, due_date, account_id, bill_id, estorno_of_id,
+             transfer_direction)
       WHERE t.id = v.id`;
+  }
+  // Categoria salario/vale: fatia + is_income na reimportacao tambem
+  // (so atualiza se a linha remapeada existe; dedup por nome pode ter
+  // reaproveitado a categoria padrao, que ja tem a fatia da 0038).
+  const categoriasMc = backup.secoes.categorias.filter((c) =>
+    String(c.id).startsWith("mc-cat-")
+  );
+  for (let i = 0; i < categoriasMc.length; i += LOTE) {
+    const lote = categoriasMc.slice(i, i + LOTE);
+    await tx`
+      UPDATE categories c SET is_income = c.is_income OR v.is_income,
+        painel_fatia = coalesce(v.painel_fatia, c.painel_fatia)
+      FROM unnest(${lote.map((c) => idFinal("categorias", String(c.id)))}::text[],
+                  ${lote.map((c) => c.is_income === true)}::boolean[],
+                  ${lote.map((c) => (c.painel_fatia as string | null) ?? null)}::text[])
+        AS v(id, is_income, painel_fatia)
+      WHERE c.id = v.id`;
   }
   // Legados determinísticos: ids que a conversão atual exclui
   // (futuro/pré-D0) mas a primeira importação gravou. Apaga só esses
@@ -400,6 +474,14 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
     await tx`
       DELETE FROM transactions
       WHERE id = ANY(${removerIds}) AND account_id = ANY(${contaIds})`;
+  }
+  if (d0 && contaIds.length > 0) {
+    await tx`
+      DELETE FROM transactions
+      WHERE account_id = ANY(${contaIds})
+        AND fingerprint LIKE 'mc-lanc-%'
+        AND substr(date, 1, 7) < ${d0}
+        AND id <> ALL(${ids})`;
   }
   // Futuros/pre-D0 da primeira importacao e ocorrencias geradas alem do
   // mes seguinte: so linha de fixa importada (bill_id) ou parcela
@@ -449,7 +531,11 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
           when t.type = 'ajuste' and t.transfer_direction = 'entrada' then t.amount_cents
           when t.type = 'ajuste' and t.transfer_direction = 'saida' then -t.amount_cents
           else 0 end)
-        FROM transactions t WHERE t.account_id = a.id
+        FROM transactions t
+        JOIN households h ON h.id = a.household_id
+        WHERE t.account_id = a.id
+          AND (h.inicio_controle IS NULL
+               OR substr(t.date, 1, 7) >= h.inicio_controle)
       ), 0),
       updated_at = ${nowIso()}
     WHERE a.household_id = ${householdId} AND a.id = ANY(${contaIds}) AND a.is_manual = true
