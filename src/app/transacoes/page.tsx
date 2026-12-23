@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Fragment, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import NavBar from "@/components/NavBar";
@@ -23,6 +23,8 @@ import { faturaDoLancamento, previaParcelasCartao } from "@/lib/cartao";
 import AcoesDaLinha from "@/components/AcoesDaLinha";
 import Money from "@/components/Money";
 import DivisaoForm, { payloadDivisao, type ParticipanteForm } from "@/components/DivisaoForm";
+import { agruparLancamentosPorDia } from "@/lib/inicio";
+import { idiomaAtual } from "@/lib/dinheiro";
 
 type Category = { id: string; name: string; icon: string };
 type Account = { id: string; name: string; type?: string; closingDay?: number | null; dueDay?: number | null; entity?: { id: string; name: string } | null };
@@ -304,6 +306,8 @@ function TransacoesLista() {
       installmentMode: toqueiNoModo ? f.installmentMode : modoPadraoDaCategoria(nome),
     }));
   }
+
+  const transacoesPorDia = agruparLancamentosPorDia(transactions, dataDeHojeSP(), idiomaAtual());
 
   return (
     <div>
@@ -589,7 +593,14 @@ function TransacoesLista() {
               </tr>
             </thead>
             <tbody>
-              {transactions.map((t) => (
+              {transacoesPorDia.map((grupo) => (
+                <Fragment key={grupo.chave}>
+                  <tr className="border-t border-pine/8 bg-pine/[0.03]">
+                    <td colSpan={7} className="px-4 pb-1 pt-3">
+                      <span className="eyebrow">{grupo.rotulo}</span>
+                    </td>
+                  </tr>
+                  {grupo.itens.map((t) => (
                 <tr key={t.id} className="border-t border-pine/8">
                   <td className="px-4 py-2 text-sage">{formatDateBR(t.date)}</td>
                   <td className="px-4 py-2">
@@ -674,6 +685,8 @@ function TransacoesLista() {
                     </div>
                   </td>
                 </tr>
+                  ))}
+                </Fragment>
               ))}
               {carregando &&
                 Array.from({ length: 6 }, (_, i) => (

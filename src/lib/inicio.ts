@@ -57,6 +57,60 @@ export function ordenarUltimosDesc<T extends LancamentoMinimo>(itens: T[]): T[] 
   });
 }
 
+export type GrupoDia<T> = { chave: string; rotulo: string; itens: T[] };
+
+const RELATIVOS: Record<string, { hoje: string; ontem: string; amanha: string }> = {
+  "pt-BR": { hoje: "Hoje", ontem: "Ontem", amanha: "Amanhã" },
+  "en-US": { hoje: "Today", ontem: "Yesterday", amanha: "Tomorrow" },
+  "es-ES": { hoje: "Hoy", ontem: "Ayer", amanha: "Mañana" },
+};
+
+function normalizarIdiomaDia(idioma?: string | null): keyof typeof RELATIVOS {
+  const i = (idioma ?? "").toLowerCase();
+  if (i.startsWith("en")) return "en-US";
+  if (i.startsWith("es")) return "es-ES";
+  return "pt-BR";
+}
+
+function deslocarDia(iso: string, dias: number): string {
+  const [ano, mes, dia] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(ano, mes - 1, dia + dias)).toISOString().slice(0, 10);
+}
+
+/** Rotulo espelho Meu Controle: Hoje/Ontem/Amanha com dia/mes; nos
+ *  demais dias, dia da semana por extenso e data completa. */
+export function rotuloDia(iso: string, hojeIso: string, idioma?: string | null): string {
+  const chave = String(iso).slice(0, 10);
+  const [ano, mes, dia] = chave.split("-");
+  const id = normalizarIdiomaDia(idioma);
+  const relativos = RELATIVOS[id];
+  if (chave === hojeIso) return `${relativos.hoje} · ${dia}/${mes}`;
+  if (chave === deslocarDia(hojeIso, -1)) return `${relativos.ontem} · ${dia}/${mes}`;
+  if (chave === deslocarDia(hojeIso, 1)) return `${relativos.amanha} · ${dia}/${mes}`;
+  const semana = new Intl.DateTimeFormat(id, { weekday: "long", timeZone: "UTC" }).format(
+    new Date(Date.UTC(Number(ano), Number(mes) - 1, Number(dia)))
+  );
+  const semanaCapitalizada = semana.charAt(0).toUpperCase() + semana.slice(1);
+  return `${semanaCapitalizada} · ${dia}/${mes}/${ano}`;
+}
+
+/** Segregacao por dia das listas (Inicio e Extrato): sempre data
+ *  decrescente, grupos na mesma ordem, sem mutar a lista original. */
+export function agruparLancamentosPorDia<T extends LancamentoMinimo>(
+  itens: T[],
+  hojeIso: string,
+  idioma?: string | null
+): GrupoDia<T>[] {
+  const grupos: GrupoDia<T>[] = [];
+  for (const item of ordenarUltimosDesc(itens ?? [])) {
+    const chave = String(item.date).slice(0, 10);
+    const ultimo = grupos[grupos.length - 1];
+    if (ultimo?.chave === chave) ultimo.itens.push(item);
+    else grupos.push({ chave, rotulo: rotuloDia(chave, hojeIso, idioma), itens: [item] });
+  }
+  return grupos;
+}
+
 // ---------- Cache de sessao do Inicio (percebido < 3s) ----------
 //
 // Voltar para o Inicio nao pode custar um skeleton de novo: o ultimo

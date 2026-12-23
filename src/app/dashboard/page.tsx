@@ -26,12 +26,13 @@ import Money from "@/components/Money";
 import { FolhaCofrinho } from "@/components/CofrinhoCard";
 import CartoesInicio, { type CartaoLeveInicio } from "@/components/CartoesInicio";
 import type { Fluxo } from "@/lib/dinheiro";
-import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
+import { addMonthKey, dataDeHojeSP, mesDeHojeSP } from "@/lib/rules";
+import { idiomaAtual } from "@/lib/dinheiro";
 import {
   cacheFresco,
   gravarCacheInicio,
   lerCacheInicio,
-  ordenarUltimosDesc,
+  agruparLancamentosPorDia,
   separarVencendo,
   totalFaturasReservado,
   type VencendoItem,
@@ -809,7 +810,8 @@ export default function DashboardPage() {
 
   const primeiraCarga = carregando && !dados;
   const meses = dados?.mesesDisponiveis?.length ? dados.mesesDisponiveis : [mes];
-  const ultimos = ordenarUltimosDesc(dados?.ultimosLancamentos ?? []);
+  const ultimos = dados?.ultimosLancamentos ?? [];
+  const ultimosPorDia = agruparLancamentosPorDia(ultimos, dataDeHojeSP(), idiomaAtual());
 
   return (
     <div>
@@ -991,7 +993,11 @@ export default function DashboardPage() {
                   </Link>
                 </div>
                 <div className="card divide-y divide-pine/8">
-                  {ultimos.map((l) => (
+                  {ultimosPorDia.map((grupo) => (
+                    <div key={grupo.chave}>
+                      <h3 className="eyebrow px-4 pb-1 pt-3">{grupo.rotulo}</h3>
+                      <div className="divide-y divide-pine/8">
+                        {grupo.itens.map((l) => (
                     <div key={l.id} className="flex items-center gap-3 px-4 py-3">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pine/6 text-base">
                         {l.category?.icon ?? "*"}
@@ -1014,9 +1020,12 @@ export default function DashboardPage() {
                               : ""}
                         </p>
                       </div>
-                      <span className="shrink-0 text-sm font-semibold">
-                        <Money valor={l.amount} fluxo="auto" />
-                      </span>
+                          <span className="shrink-0 text-sm font-semibold">
+                            <Money valor={l.amount} fluxo="auto" />
+                          </span>
+                        </div>
+                        ))}
+                      </div>
                     </div>
                   ))}
                   {ultimos.length === 0 && (

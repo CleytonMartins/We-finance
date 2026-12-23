@@ -4,7 +4,9 @@ import {
   chaveCacheInicio,
   gravarCacheInicio,
   lerCacheInicio,
+  agruparLancamentosPorDia,
   ordenarUltimosDesc,
+  rotuloDia,
   separarVencendo,
   totalFaturasReservado,
 } from "@/lib/inicio";
@@ -42,6 +44,32 @@ describe("inicio - ultimos lancamentos decrescentes", () => {
     ];
     expect(ordenarUltimosDesc(original).map((i) => i.id)).toEqual(["c", "a", "b", "d"]);
     expect(original.map((i) => i.id)).toEqual(["b", "a", "c", "d"]);
+  });
+});
+
+describe("listas - segregacao por dia (Hoje/Ontem/semana)", () => {
+  it("agrupa decrescente com rotulos do Meu Controle, sem mutar", () => {
+    const original = [
+      { id: "seg", date: "2026-12-21" },
+      { id: "hoje", date: "2026-12-23" },
+      { id: "ontem-b", date: "2026-12-22" },
+      { id: "ontem-a", date: "2026-12-22" },
+      { id: "amanha", date: "2026-12-24" },
+    ];
+    const grupos = agruparLancamentosPorDia(original, "2026-12-23", "pt-BR");
+    expect(grupos.map((g) => g.rotulo)).toEqual([
+      "Amanhã · 24/12",
+      "Hoje · 23/12",
+      "Ontem · 22/12",
+      "Segunda-feira · 21/12/2026",
+    ]);
+    expect(grupos[2].itens.map((i) => i.id)).toEqual(["ontem-b", "ontem-a"]);
+    expect(original.map((i) => i.id)).toEqual(["seg", "hoje", "ontem-b", "ontem-a", "amanha"]);
+  });
+
+  it("rotulo acompanha o idioma", () => {
+    expect(rotuloDia("2026-12-23", "2026-12-23", "en-US")).toBe("Today · 23/12");
+    expect(rotuloDia("2026-12-22", "2026-12-23", "es-ES")).toBe("Ayer · 22/12");
   });
 });
 
