@@ -4,6 +4,8 @@ import {
   composicaoFatura,
   faturaPrincipal,
   filtrarFaturas,
+  gastosPorCategoriaFatura,
+  categoriaEfetivaItemFatura,
   resumoMovimentos,
   rotuloMovimento,
   rotuloStatusFatura,
@@ -271,5 +273,25 @@ describe("rotuloMovimento", () => {
     expect(rotuloMovimento({ amount: 10, type: "income" })).toBe("Entrou");
     expect(rotuloMovimento({ amount: -10, type: "expense" })).toBe("Saiu");
     expect(rotuloMovimento({ amount: -10 })).toBe("Saiu");
+  });
+});
+
+describe("gastosPorCategoriaFatura", () => {
+  it("líquido de estorno na categoria da compra, percentual e ordem", () => {
+    const itens = [
+      { id: "a", valor: 100, tipo: "compra" as const, categoria: "Alimentação", categoriaIcone: "🍽️" },
+      { id: "b", valor: 50, tipo: "compra" as const, categoria: "Transporte" },
+      { id: "e", valor: -20, tipo: "estorno" as const, categoria: "Estorno", estornoDeId: "a" },
+      { id: "c", valor: 10, tipo: "compra" as const, categoria: null },
+    ];
+    const g = gastosPorCategoriaFatura(itens);
+    expect(g.map((x) => [x.categoria, x.liquidoCents])).toEqual([
+      ["Alimentação", 8000],
+      ["Transporte", 5000],
+      ["Sem categoria", 1000],
+    ]);
+    expect(g[0].percentual).toBeCloseTo(57.142857);
+    expect(g[0].estornosCents).toBe(2000);
+    expect(categoriaEfetivaItemFatura(itens[2], itens)).toBe("Alimentação");
   });
 });
