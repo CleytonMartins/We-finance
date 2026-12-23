@@ -180,16 +180,25 @@ export function contarFiltrosAtivos(f: FiltrosExtrato): number {
  */
 export function filtrosValidos(f: FiltrosExtrato): FiltrosExtrato {
   let { valorMinCents, valorMaxCents } = f;
-  if (valorMinCents != null && (!Number.isFinite(valorMinCents) || valorMinCents < 0)) {
+  if (valorMinCents != null && (!Number.isFinite(valorMinCents) || valorMinCents <= 0)) {
     valorMinCents = null;
   }
-  if (valorMaxCents != null && (!Number.isFinite(valorMaxCents) || valorMaxCents < 0)) {
+  if (valorMaxCents != null && (!Number.isFinite(valorMaxCents) || valorMaxCents <= 0)) {
     valorMaxCents = null;
   }
   if (valorMinCents != null && valorMaxCents != null && valorMinCents > valorMaxCents) {
     [valorMinCents, valorMaxCents] = [valorMaxCents, valorMinCents];
   }
   return { ...f, busca: f.busca.trim(), valorMinCents, valorMaxCents };
+}
+
+/** Parametro de faixa ausente/vazio = sem limite (nunca 0: Number(null)
+ * e' 0 e a faixa 0..0 esvaziava o Extrato inteiro). Zero explicito
+ * tambem nao e' faixa util. */
+export function centsDoParametro(v: string | null | undefined): number | null {
+  if (v == null || v.trim() === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : null;
 }
 
 export function queryDosFiltros(f: FiltrosExtrato): string {

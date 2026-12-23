@@ -1896,8 +1896,8 @@ function condicoesTransacoes(householdId: string, filters: FiltrosListagemTransa
     ${filters.tipo ? sql`AND t.type = ${TIPO_BANCO_DO_FILTRO[filters.tipo]}` : sql``}
     ${filters.status === "pendente" ? sql`AND ${pendente}` : sql``}
     ${filters.status === "pago" ? sql`AND NOT ${pendente}` : sql``}
-    ${filters.valorMinCents != null ? sql`AND t.amount_cents >= ${filters.valorMinCents}` : sql``}
-    ${filters.valorMaxCents != null ? sql`AND t.amount_cents <= ${filters.valorMaxCents}` : sql``}
+    ${filters.valorMinCents != null ? sql`AND abs(t.amount_cents) >= ${filters.valorMinCents}` : sql``}
+    ${filters.valorMaxCents != null ? sql`AND abs(t.amount_cents) <= ${filters.valorMaxCents}` : sql``}
     ${palavras.map((w) => sql`AND ${alvoBusca} LIKE ${w} ESCAPE '\\'`).reduce((acc, c) => sql`${acc} ${c}`, sql``)}
   `;
 }
