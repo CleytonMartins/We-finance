@@ -1,29 +1,39 @@
 "use client";
 
-// Dashboard mes a mes.
+// Inicio espelho Meu Controle: a resposta primeiro, compacto no celular.
 //
-// Um request por mes (/api/dashboard?mes=AAAA-MM) e NADA e' somado aqui: os
-// numeros ja vem agregados pelas views. O dashboard antigo puxava ate 2000
-// transacoes e recalculava tudo no cliente, o que ficava lento e podia divergir
-// da tela de lancamentos. Mes ja visitado fica em cache, entao voltar e' instantaneo.
+// Ordem: saldo disponivel (hero tocavel, abre a composicao) ->
+// atalhos -> entrou/saiu/resultado (tocaveis, composicao no lugar,
+// sem tabela de desktop) -> pendentes e faturas SEPARADOS ->
+// cofrinho -> acerto (se houver) -> ultimos lancamentos decrescentes
+// -> patrimonio compacto. Linguagem do dia a dia, nenhum numero e'
+// somado aqui alem de juntar os baldes que o servidor ja manda.
+//
+// Um request por mes (/api/dashboard?mes=AAAA-MM). Ao voltar para a
+// tela, o ultimo payload do mes (sessionStorage) pinta o hero na
+// hora e revalida em segundo plano - skeleton so na primeira vez.
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
-import GraficoEvolucao, { type PontoEvolucao } from "@/components/GraficoEvolucao";
-import GastosPorCategoria from "@/components/GastosPorCategoria";
-import CompromissosDoMes, { type Compromissos } from "@/components/CompromissosDoMes";
-import CartaoVisual, { type CartaoResumo } from "@/components/CartaoVisual";
-import SaldoComprometido, { type SaldoDados } from "@/components/SaldoComprometido";
 import SetupGuiado, { type SetupDados } from "@/components/SetupGuiado";
-import { Recarregando, SkeletonCards, SkeletonTabela } from "@/components/Skeleton";
+import { Recarregando, SkeletonLinha } from "@/components/Skeleton";
 import { getJson, mensagemDeErro } from "@/lib/http";
 import { formatDateBR } from "@/lib/formato";
 import { t, tituloDoMes, rotuloMesCurtoI18n, type ChaveI18n } from "@/lib/i18n";
 import Money from "@/components/Money";
 import type { Fluxo } from "@/lib/dinheiro";
 import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
+import {
+  cacheFresco,
+  gravarCacheInicio,
+  lerCacheInicio,
+  ordenarUltimosDesc,
+  separarVencendo,
+  totalFaturasReservado,
+  type VencendoItem,
+} from "@/lib/inicio";
 
 type Coluna = {
   key: string;
@@ -36,38 +46,63 @@ type Coluna = {
   parcelas: number;
   contasFixas: number;
   outrosGastos: number;
-  dividas: number;
   investido: number;
   aportes: number;
   entrou: number;
   saiu: number;
   guardado: number;
-  receitas: number;
-  despesas: number;
   sobra: number;
 };
 
 type ItemPatrimonio = { rotulo: string; valor: number; detalhe: string | null };
 
-type Meta = {
-  id: string;
-  nome: string;
-  alvo: number;
-  guardado: number;
+type FaturaResumo = {
+  mesFatura: string;
+  fechamento: string;
+  vencimento: string;
+  total: number;
   restante: number;
-  aporteDoMes: number;
-  planejadoMes: number;
-  percent: number;
-  targetDate: string | null;
+  status: string;
+};
+
+type CartaoLeve = {
+  id: string;
+  name: string;
+  configurado: boolean;
+  resumo: {
+    faturaAberta: FaturaResumo | null;
+    faturaAPagar: FaturaResumo | null;
+  } | null;
+};
+
+type SaldoDados = {
+  saldoContas: number;
+  pendentes: number;
+  faturasFechadas: number;
+  faturaAberta: number;
+  disponivel: number;
+  cofrinho?: number;
+  podeGastarPorDia: number;
+  diasRestantes: number;
+  comprometidoPct: number;
+  vencendoEm7Dias: VencendoItem[];
+};
+
+type Lancamento = {
+  id: string;
+  description: string;
+  amount: number;
+  date: string;
+  installmentNumber?: number | null;
+  installmentTotal?: number | null;
+  category?: { icon?: string | null; name?: string | null } | null;
+  account?: { name?: string | null; entity?: { name?: string | null } | null } | null;
 };
 
 type Dados = {
   month: string;
   mesesDisponiveis: string[];
   colunas: Coluna[];
-  evolucao: PontoEvolucao[];
-  categorias: { id: string | null; nome: string; icone: string | null; total: number }[];
-  metas: Meta[];
   contas: { saldoEmContas: number; investimentos: number; total: number; semEntidade: number };
   patrimonio: {
     ativos: number;
@@ -76,176 +111,578 @@ type Dados = {
     itensAtivos: ItemPatrimonio[];
     itensPassivos: ItemPatrimonio[];
   };
-  compromissos: Compromissos;
-  bills: { id: string; name: string; amount: number; dueDay: number }[];
-  ultimosLancamentos: any[];
-  cartoes?: CartaoResumo[];
+  ultimosLancamentos: Lancamento[];
+  cartoes?: CartaoLeve[];
   saldo?: SaldoDados;
   setup?: SetupDados;
 };
 
 const mesAtual = mesDeHojeSP;
 
-// Quanto tempo um mes ja carregado continua valendo sem ir ao servidor.
-const TTL_CACHE_MS = 60_000;
+// ---------- Atalhos com icone (renderizam na hora, sem esperar dado) ----------
 
-function tituloMes(chave: string) {
-  return tituloDoMes(chave);
+function Icone({ tracos }: { tracos: React.ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-6 w-6"
+      aria-hidden
+    >
+      {tracos}
+    </svg>
+  );
 }
 
-// A tabela antiga misturava pedacos da receita com coisas de outra natureza e
-// nada somava com nada - nao dava para conferir. Agora sao tres blocos que se
-// somam, cada um com seu subtotal, e a sobra sai da conta dos tres.
-type Linha = { rotulo: ChaveI18n; campo: keyof Coluna; dica: ChaveI18n };
-type Bloco = {
-  titulo: ChaveI18n;
-  linhas: Linha[];
-  totalCampo: keyof Coluna;
-  totalRotulo: ChaveI18n;
-  fluxo: Fluxo;
-  /** Guardado subtrai da sobra, entao leva sinal - mas nao e' perda, e por isso
-   *  nao leva vermelho. Pintar poupanca de vermelho seria mentir sobre ela. */
-  semCor?: boolean;
-};
-
-const BLOCOS: Bloco[] = [
+const ATALHOS: { href: string; rotulo: ChaveI18n; tracos: React.ReactNode }[] = [
   {
-    titulo: "inicio.entrou",
-    totalCampo: "entrou",
-    totalRotulo: "inicio.totalEntrou",
-    fluxo: "entrada",
-    linhas: [
-      { rotulo: "inicio.salario", campo: "salario", dica: "inicio.dicaSalario" },
-      { rotulo: "inicio.va", campo: "va", dica: "inicio.dicaVa" },
-      { rotulo: "inicio.vr", campo: "vr", dica: "inicio.dicaVr" },
-      {
-        rotulo: "inicio.investimentos",
-        campo: "investido",
-        dica: "inicio.dicaInvestimentos",
-      },
-      { rotulo: "inicio.outrasEntradas", campo: "outrasEntradas", dica: "inicio.dicaOutrasEntradas" },
-    ],
+    href: "/novo",
+    rotulo: "nav.lancar",
+    tracos: <path d="M12 5v14M5 12h14" />,
   },
   {
-    titulo: "inicio.saiu",
-    totalCampo: "saiu",
-    totalRotulo: "inicio.totalSaiu",
-    fluxo: "saida",
-    linhas: [
-      { rotulo: "inicio.parcelas", campo: "parcelas", dica: "inicio.dicaParcelas" },
-      { rotulo: "inicio.contasFixas", campo: "contasFixas", dica: "inicio.dicaContasFixas" },
-      { rotulo: "inicio.outrosGastos", campo: "outrosGastos", dica: "inicio.dicaOutrosGastos" },
-    ],
+    href: "/extrato",
+    rotulo: "nav.extrato",
+    tracos: (
+      <>
+        <path d="M6 3h9l3 3v15H6z" />
+        <path d="M15 3v3h3" />
+        <path d="M9 10h6M9 14h6M9 18h4" />
+      </>
+    ),
   },
   {
-    titulo: "inicio.guardado",
-    totalCampo: "guardado",
-    totalRotulo: "inicio.totalGuardado",
-    fluxo: "saida",
-    semCor: true,
-    linhas: [
-      { rotulo: "inicio.aportesMetas", campo: "aportes", dica: "inicio.dicaAportes" },
-    ],
+    href: "/a-pagar",
+    rotulo: "nav.aPagar",
+    tracos: (
+      <>
+        <rect x="4" y="6" width="16" height="14" rx="2.5" />
+        <path d="M4 10.5h16M8.5 4v4M15.5 4v4" />
+        <path d="m9.5 15.5 2 2 3.5-4" />
+      </>
+    ),
+  },
+  {
+    href: "/dividir",
+    rotulo: "nav.dividirGastos",
+    tracos: (
+      <>
+        <circle cx="7" cy="8" r="3" />
+        <path d="M2.5 20c.6-3 2.3-4.5 4.5-4.5s3.9 1.5 4.5 4.5" />
+        <circle cx="17" cy="8" r="3" />
+        <path d="M12.5 20c.6-3 2.3-4.5 4.5-4.5s3.9 1.5 4.5 4.5" />
+      </>
+    ),
+  },
+  {
+    href: "/metas",
+    rotulo: "nav.metas",
+    tracos: (
+      <>
+        <circle cx="12" cy="12" r="8.5" />
+        <circle cx="12" cy="12" r="4.5" />
+        <circle cx="12" cy="12" r="0.5" fill="currentColor" />
+      </>
+    ),
+  },
+  {
+    href: "/contas",
+    rotulo: "nav.contasECartoes",
+    tracos: (
+      <>
+        <rect x="3" y="6" width="18" height="13" rx="2.5" />
+        <path d="M3 10h18" />
+        <path d="M7 15h4" />
+      </>
+    ),
   },
 ];
 
-// Patrimonio LIQUIDO = ativos − passivos. O card abre porque um numero so nao
-// da para conferir: quem ve "R$ 12.000" precisa poder perguntar "de onde?" sem
-// sair da tela. Cada item que compoe os dois lados aparece aqui.
-function CardPatrimonio({ patrimonio }: { patrimonio?: Dados["patrimonio"] }) {
+function Atalhos() {
+  return (
+    <nav aria-label={t("inicio.atalhos")} className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+      {ATALHOS.map((a) => (
+        <Link
+          key={a.href}
+          href={a.href}
+          className="card flex flex-col items-center gap-1.5 px-2 py-3 text-center text-pine transition-colors hover:bg-pine/[0.03] active:scale-[0.98]"
+        >
+          <Icone tracos={a.tracos} />
+          <span className="text-xs font-semibold leading-tight text-ink">{t(a.rotulo)}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+// ---------- Hero: saldo disponivel tocavel ----------
+
+function LinhaConta({
+  rotulo,
+  valor,
+  sinal,
+  href,
+}: {
+  rotulo: string;
+  valor: number;
+  sinal: "+" | "−" | "=";
+  href?: string;
+}) {
+  const conteudo = (
+    <>
+      <span className="min-w-0">
+        <span className="mr-1.5 text-sage">{sinal}</span>
+        {rotulo}
+        {href && <span className="ml-1 text-honey-deep" aria-hidden>›</span>}
+      </span>
+      <Money valor={valor} fluxo="neutro" semCor />
+    </>
+  );
+  return (
+    <li>
+      {href ? (
+        <Link href={href} className="flex items-baseline justify-between gap-3 py-1">
+          {conteudo}
+        </Link>
+      ) : (
+        <span className="flex items-baseline justify-between gap-3 py-1">{conteudo}</span>
+      )}
+    </li>
+  );
+}
+
+function HeroSaldo({ saldo }: { saldo?: SaldoDados }) {
   const [aberto, setAberto] = useState(false);
-  const p = patrimonio;
+  if (!saldo) return null;
+  const negativo = saldo.disponivel < 0;
+  const pctBarra = Math.min(100, Math.max(0, saldo.comprometidoPct));
 
   return (
-    <div className="card p-5">
-      <p className="eyebrow">{t("inicio.patrimonioLiquido")}</p>
-      <p className="mt-2 font-serif text-3xl">
-        <Money valor={p?.liquido ?? 0} fluxo="auto" />
-      </p>
-      <p className="mt-1 text-xs text-sage">
-        <Money valor={p?.ativos ?? 0} fluxo="neutro" semCor /> {t("inicio.emAtivos")} −{" "}
-        <Money valor={p?.passivos ?? 0} fluxo="neutro" semCor /> {t("inicio.emDividas")}
-      </p>
-
-      {p && (p.itensAtivos.length > 0 || p.itensPassivos.length > 0) && (
-        <>
-          <button
-            onClick={() => setAberto((v) => !v)}
-            aria-expanded={aberto}
-            className="link-honey mt-3 text-xs"
+    <section className="card p-5">
+      <button
+        onClick={() => setAberto((v) => !v)}
+        aria-expanded={aberto}
+        aria-label={t("inicio.verComposicaoAria", { rotulo: t("inicio.saldoDisponivel") })}
+        className="block w-full text-left"
+      >
+        <span className="flex items-start justify-between gap-3">
+          <span>
+            <span className="eyebrow block">{t("inicio.saldoDisponivel")}</span>
+            <span className={`mt-1 block font-serif text-4xl leading-none ${negativo ? "text-clay" : "text-ink"}`}>
+              <Money valor={saldo.disponivel} fluxo="auto" />
+            </span>
+          </span>
+          <span className="shrink-0 text-right">
+            <span className="eyebrow block">{t("inicio.podeGastarDia")}</span>
+            <span className="mt-1 block font-serif text-2xl leading-none text-ink">
+              <Money valor={saldo.podeGastarPorDia} fluxo="neutro" semCor />
+            </span>
+          </span>
+        </span>
+        <span className="mt-2 block text-sm text-sage">
+          {negativo ? t("inicio.saldoNegativo") : t("inicio.saldoDetalhe")}
+        </span>
+        <span className="mt-1 block text-xs text-sage">
+          {t("inicio.podeGastarDetalhe", { n: saldo.diasRestantes })}
+        </span>
+        <span className="mt-3 block">
+          <span
+            className="block h-2 w-full overflow-hidden rounded-full bg-pine/10"
+            role="progressbar"
+            aria-valuenow={pctBarra}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={t("inicio.comprometidoPct", { pct: saldo.comprometidoPct })}
           >
-            {aberto ? t("inicio.esconderConta") : t("inicio.verDeOndeVem")}
-          </button>
+            <span
+              className={`block h-full ${negativo ? "bg-clay" : "bg-honey"}`}
+              style={{ width: `${pctBarra}%` }}
+            />
+          </span>
+          <span className="mt-1.5 flex items-baseline justify-between gap-3 text-xs text-sage">
+            <span>{t("inicio.comprometidoPct", { pct: saldo.comprometidoPct })}</span>
+            <span className="font-semibold text-honey-deep">
+              {aberto ? t("inicio.esconderConta") : t("inicio.verComposicao")}
+            </span>
+          </span>
+        </span>
+      </button>
 
-          {aberto && (
-            <div className="mt-3 space-y-3 border-t border-pine/10 pt-3 text-sm">
-              <Lado titulo={t("inicio.ativos")} itens={p.itensAtivos} total={p.ativos} fluxo="entrada" />
-              <Lado titulo={t("inicio.dividas")} itens={p.itensPassivos} total={p.passivos} fluxo="saida" />
-              <div className="flex items-baseline justify-between border-t border-pine/15 pt-2 font-semibold">
-                <span>{t("inicio.liquido")}</span>
-                <Money valor={p.liquido} fluxo="auto" />
-              </div>
-            </div>
-          )}
-        </>
+      {aberto && (
+        <ul className="mt-3 border-t border-pine/10 pt-2 text-sm">
+          <LinhaConta rotulo={t("inicio.saldoNasContas")} valor={saldo.saldoContas} sinal="+" />
+          <LinhaConta rotulo={t("inicio.pendentesMes")} valor={saldo.pendentes} sinal="−" href="/a-pagar" />
+          <LinhaConta rotulo={t("inicio.faturasFechadas")} valor={saldo.faturasFechadas} sinal="−" href="/contas#cartoes" />
+          <LinhaConta rotulo={t("inicio.faturaAbertaReserva")} valor={saldo.faturaAberta} sinal="−" href="/contas#cartoes" />
+          <li className="mt-1 flex items-baseline justify-between gap-3 border-t border-pine/15 pt-2 font-semibold">
+            <span>
+              <span className="mr-1.5 text-sage">=</span>
+              {t("inicio.saldoDisponivel")}
+            </span>
+            <Money valor={saldo.disponivel} fluxo="auto" />
+          </li>
+        </ul>
       )}
+    </section>
+  );
+}
+
+// ---------- Entrou / Saiu / Resultado tocaveis ----------
+
+type BlocoMes = "entrou" | "saiu" | "resultado";
+
+function ComposicaoMes({
+  bloco,
+  casal,
+  pessoas,
+  mes,
+}: {
+  bloco: BlocoMes;
+  casal?: Coluna;
+  pessoas: Coluna[];
+  mes: string;
+}) {
+  const linhas: { rotulo: ChaveI18n; campo: keyof Coluna; fluxo: Fluxo }[] =
+    bloco === "entrou"
+      ? [
+          { rotulo: "inicio.salario", campo: "salario", fluxo: "entrada" },
+          { rotulo: "inicio.va", campo: "va", fluxo: "entrada" },
+          { rotulo: "inicio.vr", campo: "vr", fluxo: "entrada" },
+          { rotulo: "inicio.investimentos", campo: "investido", fluxo: "entrada" },
+          { rotulo: "inicio.outrasEntradas", campo: "outrasEntradas", fluxo: "entrada" },
+        ]
+      : bloco === "saiu"
+        ? [
+            { rotulo: "inicio.parcelas", campo: "parcelas", fluxo: "saida" },
+            { rotulo: "inicio.contasFixas", campo: "contasFixas", fluxo: "saida" },
+            { rotulo: "inicio.outrosGastos", campo: "outrosGastos", fluxo: "saida" },
+          ]
+        : [
+            { rotulo: "inicio.entrou", campo: "entrou", fluxo: "entrada" },
+            { rotulo: "inicio.saiu", campo: "saiu", fluxo: "saida" },
+            { rotulo: "inicio.guardado", campo: "guardado", fluxo: "saida" },
+          ];
+  const totalCampo: keyof Coluna =
+    bloco === "entrou" ? "entrou" : bloco === "saiu" ? "saiu" : "sobra";
+  const totalRotulo: ChaveI18n =
+    bloco === "entrou"
+      ? "inicio.totalEntrou"
+      : bloco === "saiu"
+        ? "inicio.totalSaiu"
+        : "inicio.sobra";
+
+  return (
+    <div className="card p-4 text-sm">
+      <ul>
+        {linhas.map((l) => (
+          <li key={l.campo} className="flex items-baseline justify-between gap-3 py-1">
+            <span className="min-w-0">
+              {bloco === "resultado" && l.campo !== "entrou" && (
+                <span className="mr-1.5 text-sage">−</span>
+              )}
+              {t(l.rotulo)}
+            </span>
+            <Money valor={(casal?.[l.campo] as number) ?? 0} fluxo={l.fluxo} />
+          </li>
+        ))}
+        <li className="mt-1 flex items-baseline justify-between gap-3 border-t border-pine/15 pt-2 font-semibold">
+          <span>{t(totalRotulo)}</span>
+          <Money valor={(casal?.[totalCampo] as number) ?? 0} fluxo="auto" />
+        </li>
+      </ul>
+
+      {pessoas.length > 0 && (
+        <div className="mt-3 border-t border-pine/10 pt-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-sage">
+            {t("inicio.porPessoa")}
+          </p>
+          <ul>
+            {pessoas.map((p) => (
+              <li key={p.key} className="flex items-baseline justify-between gap-3 py-1">
+                <span className="truncate">{p.nome}</span>
+                <Money valor={p[totalCampo] as number} fluxo="auto" />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <Link href={`/extrato?mes=${mes}`} className="link-honey mt-2 inline-block text-xs">
+        {t("inicio.verExtratoMes")} ›
+      </Link>
     </div>
   );
 }
 
-function Lado({
-  titulo,
-  itens,
-  total,
-  fluxo,
+function EntrouSaiuResultado({
+  casal,
+  pessoas,
+  mes,
 }: {
-  titulo: string;
-  itens: ItemPatrimonio[];
-  total: number;
-  fluxo: Fluxo;
+  casal?: Coluna;
+  pessoas: Coluna[];
+  mes: string;
 }) {
-  if (itens.length === 0) {
-    return (
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-sage">{titulo}</p>
-        <p className="mt-1 text-xs text-sage">{t("inicio.nadaAqui")}</p>
-      </div>
-    );
-  }
+  const [aberto, setAberto] = useState<BlocoMes | null>(null);
+  const cards: { bloco: BlocoMes; rotulo: ChaveI18n; valor: number; detalhe: ChaveI18n; fluxo: Fluxo }[] = [
+    { bloco: "entrou", rotulo: "inicio.entrou", valor: casal?.entrou ?? 0, detalhe: "inicio.detalheEntrou", fluxo: "entrada" },
+    { bloco: "saiu", rotulo: "inicio.saiu", valor: casal?.saiu ?? 0, detalhe: "inicio.detalheSaiu", fluxo: "saida" },
+    { bloco: "resultado", rotulo: "inicio.resultadoMes", valor: casal?.sobra ?? 0, detalhe: "inicio.detalheResultado", fluxo: "auto" },
+  ];
   return (
-    <div>
-      <p className="text-xs font-semibold uppercase tracking-wider text-sage">{titulo}</p>
-      <ul className="mt-1 space-y-1">
-        {itens.map((i, idx) => (
-          <li key={`${i.rotulo}-${idx}`} className="flex items-baseline justify-between gap-3">
-            <span className="min-w-0 flex-1 truncate">
-              {i.rotulo}
-              {i.detalhe && <span className="ml-1.5 text-xs text-sage">{i.detalhe}</span>}
+    <section className="space-y-2">
+      <div className="grid grid-cols-3 gap-2">
+        {cards.map((c) => (
+          <button
+            key={c.bloco}
+            onClick={() => setAberto((v) => (v === c.bloco ? null : c.bloco))}
+            aria-expanded={aberto === c.bloco}
+            aria-label={t("inicio.verComposicaoAria", { rotulo: t(c.rotulo) })}
+            className={`card min-w-0 p-3 text-left transition-colors hover:bg-pine/[0.03] active:scale-[0.98] sm:p-4 ${
+              aberto === c.bloco ? "ring-2 ring-honey/50" : ""
+            }`}
+          >
+            <span className="eyebrow block truncate">{t(c.rotulo)}</span>
+            <span className="mt-1 block truncate font-serif text-lg leading-tight sm:text-2xl">
+              <Money valor={c.valor} fluxo={c.fluxo} />
             </span>
-            <Money valor={i.valor} fluxo={fluxo} />
+            <span className="mt-1 hidden text-xs text-sage sm:block">{t(c.detalhe)}</span>
+            <span className="mt-1 block text-xs font-semibold text-honey-deep">
+              {t("inicio.verComposicao")}
+            </span>
+          </button>
+        ))}
+      </div>
+      {aberto && <ComposicaoMes bloco={aberto} casal={casal} pessoas={pessoas} mes={mes} />}
+    </section>
+  );
+}
+
+// ---------- Pendentes e faturas separados ----------
+
+function ListaVencendo({ itens }: { itens: VencendoItem[] }) {
+  if (itens.length === 0) return null;
+  return (
+    <div className="mt-3 border-t border-pine/10 pt-2">
+      <p className="text-xs font-semibold uppercase tracking-wider text-sage">
+        {t("inicio.vencendo7Dias")}
+      </p>
+      <ul className="mt-1 text-sm">
+        {itens.map((v, i) => (
+          <li key={`${v.descricao}-${i}`} className="flex items-baseline justify-between gap-3 py-1">
+            <span className="min-w-0 flex-1 truncate">
+              {v.descricao}
+              <span className="ml-1.5 text-xs text-sage">
+                {t("inicio.venceEm", { data: formatDateBR(v.vencimento) })}
+              </span>
+            </span>
+            <Money valor={v.valor} fluxo="saida" />
           </li>
         ))}
       </ul>
-      <p className="mt-1 flex items-baseline justify-between border-t border-pine/8 pt-1 font-medium">
-        <span>{t("comum.total")}</span>
-        <Money valor={total} fluxo={fluxo} />
-      </p>
     </div>
   );
 }
 
-function MetricCard(props: { label: string; value: number; detail?: string; fluxo?: Fluxo; href?: string }) {
+function PendentesEFaturas({ saldo, cartoes }: { saldo?: SaldoDados; cartoes?: CartaoLeve[] }) {
+  if (!saldo) return null;
+  const { pendentes, faturas } = separarVencendo(saldo.vencendoEm7Dias ?? []);
+  const totalFaturas = totalFaturasReservado(saldo.faturasFechadas, saldo.faturaAberta);
+  const linhasCartao = (cartoes ?? []).flatMap((c) => {
+    if (!c.configurado || !c.resumo) return [];
+    const linhas: { chave: string; nome: string; detalhe: string; valor: number }[] = [];
+    const aPagar = c.resumo.faturaAPagar;
+    if (aPagar && aPagar.restante > 0) {
+      linhas.push({
+        chave: `${c.id}-fechada`,
+        nome: c.name,
+        detalhe: t("inicio.fechadaVence", { data: formatDateBR(aPagar.vencimento) }),
+        valor: aPagar.restante,
+      });
+    }
+    const aberta = c.resumo.faturaAberta;
+    if (aberta && aberta.restante > 0) {
+      linhas.push({
+        chave: `${c.id}-aberta`,
+        nome: c.name,
+        detalhe: t("inicio.abertaFecha", { data: formatDateBR(aberta.fechamento) }),
+        valor: aberta.restante,
+      });
+    }
+    return linhas;
+  });
+
   return (
-    <Link href={props.href ?? "/extrato"} className="card block p-5 transition-colors hover:bg-pine/[0.03]" aria-label={t("inicio.verComposicaoAria", { rotulo: props.label })}>
-      <p className="eyebrow">{props.label}</p>
-      <p className="mt-2 font-serif text-3xl">
-        <Money valor={props.value} fluxo={props.fluxo ?? "auto"} />
-      </p>
-      {props.detail && <p className="mt-1 text-xs text-sage">{props.detail}</p>}
-      <p className="mt-2 text-xs font-semibold text-honey-deep">{t("inicio.verComposicao")}</p>
+    <section className="grid gap-2 sm:grid-cols-2">
+      <div className="card p-4">
+        <p className="eyebrow">{t("inicio.pendentes")}</p>
+        <p className="mt-1 font-serif text-2xl leading-tight">
+          <Money valor={saldo.pendentes} fluxo={saldo.pendentes > 0 ? "saida" : "auto"} />
+        </p>
+        <p className="mt-1 text-xs text-sage">
+          {saldo.pendentes > 0 ? t("inicio.pendentesDetalhe") : t("inicio.nadaPendente")}
+        </p>
+        <ListaVencendo itens={pendentes} />
+        <Link href="/a-pagar" className="link-honey mt-2 inline-block text-xs">
+          {t("inicio.verAPagar")} ›
+        </Link>
+      </div>
+
+      <div className="card p-4">
+        <p className="eyebrow">{t("inicio.faturas")}</p>
+        <p className="mt-1 font-serif text-2xl leading-tight">
+          <Money valor={totalFaturas} fluxo={totalFaturas > 0 ? "saida" : "auto"} />
+        </p>
+        <p className="mt-1 text-xs text-sage">
+          {totalFaturas > 0 ? t("inicio.faturasDetalhe") : t("inicio.nenhumaFatura")}
+        </p>
+        {totalFaturas > 0 && (
+          <ul className="mt-2 text-sm">
+            <li className="flex items-baseline justify-between gap-3 py-1">
+              <span>{t("inicio.faturasFechadas")}</span>
+              <Money valor={saldo.faturasFechadas} fluxo="neutro" semCor />
+            </li>
+            <li className="flex items-baseline justify-between gap-3 py-1">
+              <span>{t("inicio.faturaAbertaReserva")}</span>
+              <Money valor={saldo.faturaAberta} fluxo="neutro" semCor />
+            </li>
+          </ul>
+        )}
+        {linhasCartao.length > 0 && (
+          <ul className="mt-2 border-t border-pine/10 pt-1 text-sm">
+            {linhasCartao.map((l) => (
+              <li key={l.chave} className="flex items-baseline justify-between gap-3 py-1">
+                <span className="min-w-0 flex-1 truncate">
+                  {l.nome}
+                  <span className="ml-1.5 text-xs text-sage">{l.detalhe}</span>
+                </span>
+                <Money valor={l.valor} fluxo="saida" />
+              </li>
+            ))}
+          </ul>
+        )}
+        <ListaVencendo itens={faturas} />
+        <Link href="/contas#cartoes" className="link-honey mt-2 inline-block text-xs">
+          {t("inicio.verFaturas")} ›
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+// ---------- Cofrinho ----------
+
+function Cofrinho({ saldo }: { saldo?: SaldoDados }) {
+  if (!saldo) return null;
+  const valor = saldo.cofrinho ?? 0;
+  return (
+    <Link
+      href="/contas"
+      className="card flex items-center justify-between gap-3 p-4 transition-colors hover:bg-pine/[0.03] active:scale-[0.99]"
+    >
+      <span className="min-w-0">
+        <span className="eyebrow block">{t("inicio.cofrinho")}</span>
+        <span className="mt-1 block font-serif text-2xl leading-tight">
+          <Money valor={valor} fluxo="auto" />
+        </span>
+        <span className="mt-1 block text-xs text-sage">
+          {valor > 0 ? t("inicio.cofrinhoDetalhe") : t("inicio.cofrinhoVazio")}
+        </span>
+      </span>
+      <span className="shrink-0 text-xs font-semibold text-honey-deep">
+        {t("inicio.verCofrinho")} ›
+      </span>
     </Link>
   );
 }
+
+// ---------- Patrimonio compacto (tocavel, no fim) ----------
+
+function Patrimonio({ patrimonio }: { patrimonio?: Dados["patrimonio"] }) {
+  const [aberto, setAberto] = useState(false);
+  if (!patrimonio) return null;
+  const lados: { titulo: ChaveI18n; itens: ItemPatrimonio[]; total: number; fluxo: Fluxo }[] = [
+    { titulo: "inicio.ativos", itens: patrimonio.itensAtivos, total: patrimonio.ativos, fluxo: "entrada" },
+    { titulo: "inicio.dividas", itens: patrimonio.itensPassivos, total: patrimonio.passivos, fluxo: "saida" },
+  ];
+  return (
+    <section className="card p-4">
+      <button
+        onClick={() => setAberto((v) => !v)}
+        aria-expanded={aberto}
+        className="block w-full text-left"
+      >
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="eyebrow">{t("inicio.patrimonioLiquido")}</span>
+          <span className="text-xs font-semibold text-honey-deep">
+            {aberto ? t("inicio.esconderConta") : t("inicio.verDeOndeVem")}
+          </span>
+        </span>
+        <span className="mt-1 block font-serif text-2xl leading-tight">
+          <Money valor={patrimonio.liquido} fluxo="auto" />
+        </span>
+        <span className="mt-1 block text-xs text-sage">
+          <Money valor={patrimonio.ativos} fluxo="neutro" semCor /> {t("inicio.emAtivos")} −{" "}
+          <Money valor={patrimonio.passivos} fluxo="neutro" semCor /> {t("inicio.emDividas")}
+        </span>
+      </button>
+      {aberto && (
+        <div className="mt-3 space-y-3 border-t border-pine/10 pt-3 text-sm">
+          {lados.map((lado) => (
+            <div key={lado.titulo}>
+              <p className="text-xs font-semibold uppercase tracking-wider text-sage">
+                {t(lado.titulo)}
+              </p>
+              {lado.itens.length === 0 ? (
+                <p className="mt-1 text-xs text-sage">{t("inicio.nadaAqui")}</p>
+              ) : (
+                <ul className="mt-1">
+                  {lado.itens.map((i, idx) => (
+                    <li key={`${i.rotulo}-${idx}`} className="flex items-baseline justify-between gap-3 py-0.5">
+                      <span className="min-w-0 flex-1 truncate">
+                        {i.rotulo}
+                        {i.detalhe && <span className="ml-1.5 text-xs text-sage">{i.detalhe}</span>}
+                      </span>
+                      <Money valor={i.valor} fluxo={lado.fluxo} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------- Skeleton curto (so primeira vez, sem cache) ----------
+
+function SkeletonInicio() {
+  return (
+    <div className="space-y-2" aria-busy="true">
+      <div className="card p-5">
+        <SkeletonLinha className="h-3 w-32" />
+        <SkeletonLinha className="mt-3 h-10 w-44" />
+        <SkeletonLinha className="mt-3 h-3 w-56" />
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="card p-3">
+            <SkeletonLinha className="h-3 w-14" />
+            <SkeletonLinha className="mt-2 h-6 w-20" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Tela ----------
 
 export default function DashboardPage() {
   const [mes, setMes] = useState(mesAtual);
@@ -253,24 +690,14 @@ export default function DashboardPage() {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
   const cache = useRef(new Map<string, { dados: Dados; em: number }>());
-  // Bump manual/automatico que forca uma nova busca ignorando o cache.
   const [revalidacao, setRevalidacao] = useState(0);
-
-  // Guarda qual mes e' o pedido VALIDO agora. Sem isso, clicar rapido em "›"
-  // deixa a resposta mais LENTA chegar por ultimo e sobrescrever a do mes que o
-  // usuario esta vendo - numeros de um mes sob o titulo de outro, sem erro nenhum.
   const pedidoAtual = useRef(mes);
 
-  // O cache existe para a troca de mes ser instantanea, mas dado de dinheiro nao
-  // pode envelhecer calado: lancar um gasto em /transacoes e voltar mostrava o
-  // numero velho ate dar F5. Ao reabrir a aba, o que estiver vencido e' descartado.
+  // Voltar para a aba revalida so o que venceu - nao pisca nem busca
+  // de novo a cada foco com dado fresco.
   useEffect(() => {
     function aoVoltar() {
       if (document.visibilityState !== "visible") return;
-      const agora = Date.now();
-      for (const [chave, item] of cache.current) {
-        if (agora - item.em > TTL_CACHE_MS) cache.current.delete(chave);
-      }
       setRevalidacao((n) => n + 1);
     }
     document.addEventListener("visibilitychange", aoVoltar);
@@ -284,28 +711,45 @@ export default function DashboardPage() {
   useEffect(() => {
     pedidoAtual.current = mes;
     let cancelado = false;
+    const agora = Date.now();
 
-    const emCache = cache.current.get(mes);
-    if (emCache && Date.now() - emCache.em <= TTL_CACHE_MS) {
+    // 1) Memoria, 2) sessionStorage: hero pinta na hora ao voltar.
+    let emCache = cache.current.get(mes) ?? null;
+    if (!emCache && typeof window !== "undefined") {
+      const daSessao = lerCacheInicio<Dados>(window.sessionStorage, mes);
+      if (daSessao) {
+        emCache = daSessao;
+        cache.current.set(mes, daSessao);
+      }
+    }
+    if (emCache) {
       setDados(emCache.dados);
-      setCarregando(false);
       setErro("");
-      return;
+      if (cacheFresco(emCache.em, agora)) {
+        setCarregando(false);
+        return;
+      }
+      // Velho: mostra o que tem e revalida em segundo plano.
+    } else {
+      setCarregando(true);
     }
 
-    setCarregando(true);
     getJson<Dados>(`/api/dashboard?mes=${mes}`)
       .then((res) => {
-        cache.current.set(mes, { dados: res, em: Date.now() });
+        const em = Date.now();
+        cache.current.set(mes, { dados: res, em });
+        if (typeof window !== "undefined") {
+          gravarCacheInicio(window.sessionStorage, mes, res, em);
+        }
         if (cancelado || pedidoAtual.current !== mes) return;
         setDados(res);
         setErro("");
       })
       .catch((e) => {
         if (cancelado || pedidoAtual.current !== mes) return;
-        // Sem dado do mes pedido, mostrar o do mes anterior sob o titulo novo
-        // seria pior que mostrar nada: o usuario leria dinheiro do mes errado.
-        setDados(null);
+        // Com cache na tela, erro de revalidacao nao apaga o hero:
+        // mostra o aviso e mantem o ultimo numero conhecido.
+        if (!cache.current.has(mes)) setDados(null);
         setErro(mensagemDeErro(e));
       })
       .finally(() => {
@@ -319,9 +763,10 @@ export default function DashboardPage() {
 
   const casal = dados?.colunas.find((c) => c.isTotal);
   const pessoas = dados?.colunas.filter((c) => !c.isTotal) ?? [];
+  const ehMesAtual = mes === mesAtual();
 
-  // Acerto do mes (1.1.0): card so aparece quando ha divisao pendente -
-  // quem nao divide gasto nao precisa ver um card zerado todo dia.
+  // Acerto do mes: busca em paralelo, nunca segura o hero. Card so
+  // aparece quando ha divisao pendente.
   const [acerto, setAcerto] = useState<{ receber: number; pagar: number; pessoas: number } | null>(null);
   useEffect(() => {
     let cancelado = false;
@@ -340,93 +785,109 @@ export default function DashboardPage() {
       cancelado = true;
     };
   }, [mes]);
-  // Primeira carga = esqueleto. Troca de mes = mantem o mes anterior esmaecido.
+
   const primeiraCarga = carregando && !dados;
   const meses = dados?.mesesDisponiveis?.length ? dados.mesesDisponiveis : [mes];
+  const ultimos = ordenarUltimosDesc(dados?.ultimosLancamentos ?? []);
 
   return (
     <div>
       <NavBar />
-      <main className="mx-auto max-w-6xl space-y-8 px-4 py-8">
+      <main className="mx-auto max-w-4xl space-y-3 px-4 py-5">
         <ErroBanner mensagem={erro} />
-        {erro && !dados && <button className="btn-primary" onClick={() => { cache.current.delete(mes); setRevalidacao(n=>n+1); }}>Tentar de novo</button>}
-
-        <section className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="eyebrow text-honey-deep">{t("nav.inicio")}</p>
-            <h1 className="mt-1 font-serif text-4xl text-ink">{tituloMes(mes)}</h1>
-            <p className="mt-1 text-sm text-sage">
-              {dados ? t("inicio.contasCadastradas", { n: dados.contas.total }) : t("comum.carregando")}
-            </p>
-          </div>
-          <Link href="/novo" className="btn-primary">{t("nav.lancar")}</Link>
-        </section>
-
-        {/* Primeiros passos (1.4.0): so casa nova ve, e some sozinho
-            quando a casa ja tem dados. Nunca bloqueia o resto da tela. */}
-        <SetupGuiado dados={dados?.setup} />
-
-        {/* Filtro unico acima de tudo que ele afeta - nunca dentro de um card. */}
-        <section className="flex flex-wrap items-center gap-2">
+        {erro && !dados && (
           <button
-            onClick={() => setMes((m) => addMonthKey(m, -1))}
-            className="btn-ghost"
-            aria-label={t("comum.mesAnterior")}
-          >
-            ‹
-          </button>
-          <select
-            value={mes}
-            onChange={(e) => setMes(e.target.value)}
-            className="input w-auto"
-            aria-label={t("comum.mesExibido")}
-          >
-            {(meses.includes(mes) ? meses : [mes, ...meses]).map((m) => (
-              <option key={m} value={m}>{rotuloMesCurtoI18n(m)}</option>
-            ))}
-          </select>
-          <button
-            onClick={() => setMes((m) => addMonthKey(m, 1))}
-            className="btn-ghost"
-            aria-label={t("comum.proximoMes")}
-          >
-            ›
-          </button>
-          {mes !== mesAtual() && (
-            <button onClick={() => setMes(mesAtual())} className="link-honey text-sm">
-              {t("comum.voltarMesAtual")}
-            </button>
-          )}
-          <button
+            className="btn-primary"
             onClick={() => {
               cache.current.delete(mes);
               setRevalidacao((n) => n + 1);
             }}
-            disabled={carregando}
-            className="btn-ghost ml-auto text-sm disabled:opacity-50"
-            title={t("inicio.buscarNumerosTitle")}
           >
-            {carregando ? t("comum.atualizando") : t("comum.atualizar")}
+            Tentar de novo
           </button>
+        )}
+
+        <section className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="eyebrow text-honey-deep">{t("nav.inicio")}</p>
+            <h1 className="mt-0.5 font-serif text-3xl leading-tight text-ink">
+              {tituloDoMes(mes)}
+            </h1>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setMes((m) => addMonthKey(m, -1))}
+              className="btn-ghost px-3 py-2"
+              aria-label={t("comum.mesAnterior")}
+            >
+              ‹
+            </button>
+            <select
+              value={mes}
+              onChange={(e) => setMes(e.target.value)}
+              className="input w-auto py-2"
+              aria-label={t("comum.mesExibido")}
+            >
+              {(meses.includes(mes) ? meses : [mes, ...meses]).map((m) => (
+                <option key={m} value={m}>
+                  {rotuloMesCurtoI18n(m)}
+                </option>
+              ))}
+            </select>
+            <button
+              onClick={() => setMes((m) => addMonthKey(m, 1))}
+              className="btn-ghost px-3 py-2"
+              aria-label={t("comum.proximoMes")}
+            >
+              ›
+            </button>
+            <button
+              onClick={() => {
+                cache.current.delete(mes);
+                setRevalidacao((n) => n + 1);
+              }}
+              disabled={carregando}
+              className="btn-ghost px-3 py-2 text-sm disabled:opacity-50"
+              title={t("inicio.buscarNumerosTitle")}
+              aria-label={t("comum.atualizar")}
+            >
+              {carregando && dados ? t("comum.atualizando") : "↻"}
+            </button>
+          </div>
         </section>
 
-        {/* O caso que mais confunde: a pessoa cadastra a conta com o salario no
-            campo de saldo e espera ver o resumo preenchido. Saldo e' uma FOTO
-            (quanto tem hoje); o resumo e' o FILME (o que entrou e saiu no mes).
-            Sem este aviso a tela mostra R$ 0,00 e nao explica por que. */}
-        {dados && !primeiraCarga && casal?.entrou === 0 && dados.contas.saldoEmContas > 0 && (
-          <div className="rounded-xl border border-honey/35 bg-honey/10 px-4 py-4">
+        {!ehMesAtual && (
+          <p className="text-sm text-sage">
+            {t("inicio.saldoFotoHoje")}{" "}
+            <button onClick={() => setMes(mesAtual())} className="link-honey">
+              {t("comum.voltarMesAtual")}
+            </button>
+          </p>
+        )}
+
+        <SetupGuiado dados={dados?.setup} />
+
+        {dados && casal?.entrou === 0 && dados.contas.saldoEmContas > 0 && (
+          <div className="rounded-xl border border-honey/35 bg-honey/10 px-4 py-3">
             <p className="text-sm font-medium text-honey-deep">
-              Nenhuma entrada lançada em {tituloMes(mes).toLowerCase()}.
+              Nenhuma entrada lançada em {tituloDoMes(mes).toLowerCase()}.
             </p>
-            <p className="mt-1.5 text-sm text-ink/75">
-              Você tem <strong><Money valor={dados.contas.saldoEmContas} fluxo="neutro" semCor /></strong> somando os saldos
-              das contas, mas saldo é quanto existe <em>hoje</em> — o resumo do mês mostra o que
-              entrou e saiu <em>neste mês</em>. Para o salário aparecer aqui, lance-o como entrada.
+            <p className="mt-1 text-sm text-ink/75">
+              Você tem{" "}
+              <strong>
+                <Money valor={dados.contas.saldoEmContas} fluxo="neutro" semCor />
+              </strong>{" "}
+              somando os saldos das contas, mas saldo é quanto existe <em>hoje</em> — o resumo
+              do mês mostra o que entrou e saiu <em>neste mês</em>. Para o salário aparecer
+              aqui, lance-o como entrada.
             </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Link href="/novo" className="btn-primary text-sm">{t("inicio.lancarSalario")}</Link>
-              <Link href="/importar-extrato" className="btn-ghost text-sm">{t("inicio.importarExtratoBotao")}</Link>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Link href="/novo" className="btn-primary text-sm">
+                {t("inicio.lancarSalario")}
+              </Link>
+              <Link href="/importar-extrato" className="btn-ghost text-sm">
+                {t("inicio.importarExtratoBotao")}
+              </Link>
             </div>
           </div>
         )}
@@ -442,255 +903,102 @@ export default function DashboardPage() {
 
         {primeiraCarga ? (
           <>
-            <SkeletonCards n={4} />
-            <SkeletonTabela linhas={6} />
-            <SkeletonTabela linhas={4} />
+            <SkeletonInicio />
+            <Atalhos />
           </>
         ) : (
-          <Recarregando ativo={carregando}>
-            <div className="space-y-8">
-              {/* A resposta principal vem primeiro e sozinha. Eram quatro
-                  cartoes concorrendo pela atencao, sendo que "Dívidas do mês"
-                  repetia o que Compromissos e Contas fixas ja diziam - tres
-                  lugares para a mesma pergunta. Ficaram os tres numeros que
-                  fecham a conta: entrou − saiu = sobra. */}
-              <section className="grid gap-4 sm:grid-cols-3">
-                <MetricCard href={`/extrato?mes=${mes}`} label={t("inicio.entrou")} value={casal?.entrou ?? 0} detail={t("inicio.detalheEntrou")} fluxo="entrada" />
-                <MetricCard href={`/extrato?mes=${mes}`} label={t("inicio.saiu")} value={casal?.saiu ?? 0} detail={t("inicio.detalheSaiu")} fluxo="saida" />
-                <MetricCard
-                  href={`/extrato?mes=${mes}`}
-                  label={t("inicio.resultadoMes")}
-                  value={casal?.sobra ?? 0}
-                  detail={t("inicio.detalheResultado")}
-                  fluxo="auto"
-                />
-              </section>
+          <Recarregando ativo={carregando && !dados}>
+            <div className="space-y-3">
+              {ehMesAtual && <HeroSaldo saldo={dados?.saldo} />}
 
-              {/* Saldo disponível (1.4.0, renomeado na Fase B): foto de hoje, entao so no mes
-                  corrente - em mes passado ela responderia outra pergunta. */}
-              {mes === mesAtual() && <SaldoComprometido dados={dados?.saldo} />}
+              <Atalhos />
 
-              <CompromissosDoMes dados={dados?.compromissos} />
+              <EntrouSaiuResultado casal={casal} pessoas={pessoas} mes={mes} />
+
+              {ehMesAtual && (
+                <>
+                  <PendentesEFaturas saldo={dados?.saldo} cartoes={dados?.cartoes} />
+                  <Cofrinho saldo={dados?.saldo} />
+                </>
+              )}
 
               {acerto && (
                 <Link
                   href="/dividir"
-                  className="card flex flex-wrap items-center justify-between gap-3 p-5 transition-colors hover:bg-pine/[0.03]"
+                  className="card flex flex-wrap items-center justify-between gap-3 p-4 transition-colors hover:bg-pine/[0.03]"
                 >
-                  <div>
-                    <p className="eyebrow">{t("inicio.acertoMes")}</p>
-                    <p className="mt-1 text-sm text-ink/80">
+                  <span>
+                    <span className="eyebrow block">{t("inicio.acertoMes")}</span>
+                    <span className="mt-1 block text-sm text-ink/80">
                       {acerto.receber > 0 && (
-                        <>{t("inicio.aReceber")} <strong><Money valor={acerto.receber} fluxo="neutro" semCor /></strong></>
+                        <>
+                          {t("inicio.aReceber")}{" "}
+                          <strong>
+                            <Money valor={acerto.receber} fluxo="neutro" semCor />
+                          </strong>
+                        </>
                       )}
                       {acerto.receber > 0 && acerto.pagar > 0 && " · "}
                       {acerto.pagar > 0 && (
-                        <>{t("nav.aPagar")} <strong><Money valor={acerto.pagar} fluxo="neutro" semCor /></strong></>
+                        <>
+                          {t("nav.aPagar")}{" "}
+                          <strong>
+                            <Money valor={acerto.pagar} fluxo="neutro" semCor />
+                          </strong>
+                        </>
                       )}{" "}
                       {t("inicio.pessoasRateio", { n: acerto.pessoas })}
-                    </p>
-                  </div>
+                    </span>
+                  </span>
                   <span className="btn-primary text-sm">{t("inicio.verAcerto")}</span>
                 </Link>
               )}
 
-              <GraficoEvolucao dados={dados?.evolucao ?? []} />
-
-              <section className="space-y-4">
-                <div>
-                  <h2 className="eyebrow">{t("inicio.resumoMes")}</h2>
-                  <p className="mt-1 text-sm text-sage">
-                    Só conta o que foi <strong>lançado</strong> neste mês. Saldo parado em conta não
-                    aparece aqui — ele está em Patrimônio, mais abaixo.
-                  </p>
-                </div>
-
-                <div className="card overflow-x-auto">
-                  <table className="w-full min-w-[560px] text-sm">
-                    <thead className="bg-pine/[0.04] text-left text-sage">
-                      <tr>
-                        <th className="px-4 py-2 font-medium">{t("inicio.item")}</th>
-                        {pessoas.map((p) => (
-                          <th key={p.key} className="px-4 py-2 text-right font-medium">{p.nome}</th>
-                        ))}
-                        <th className="px-4 py-2 text-right font-semibold text-ink">{t("inicio.casal")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {BLOCOS.map((bloco) => (
-                        <Fragment key={bloco.titulo}>
-                          <tr className="border-t border-pine/12 bg-pine/[0.03]">
-                            <td colSpan={pessoas.length + 2} className="px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-sage">
-                              {t(bloco.titulo)}
-                            </td>
-                          </tr>
-                          {bloco.linhas.map((linha) => (
-                            <tr key={linha.campo} className="border-t border-pine/8">
-                              <td className="px-4 py-2 pl-6">
-                                {t(linha.rotulo)}
-                                <span className="block text-xs text-sage">{t(linha.dica)}</span>
-                              </td>
-                              {pessoas.map((p) => (
-                                <td key={p.key} className="px-4 py-2 text-right tabular-nums">
-                                  <Money valor={p[linha.campo] as number} fluxo={bloco.fluxo} semCor={bloco.semCor} />
-                                </td>
-                              ))}
-                              <td className="px-4 py-2 text-right tabular-nums">
-                                <Money valor={(casal?.[linha.campo] as number) ?? 0} fluxo={bloco.fluxo} semCor={bloco.semCor} />
-                              </td>
-                            </tr>
-                          ))}
-                          <tr className="border-t border-pine/8 font-medium">
-                            <td className="px-4 py-2 pl-6">{t(bloco.totalRotulo)}</td>
-                            {pessoas.map((p) => (
-                              <td key={p.key} className="px-4 py-2 text-right tabular-nums">
-                                <Money valor={p[bloco.totalCampo] as number} fluxo={bloco.fluxo} semCor={bloco.semCor} />
-                              </td>
-                            ))}
-                            <td className="px-4 py-2 text-right font-semibold tabular-nums">
-                              <Money valor={(casal?.[bloco.totalCampo] as number) ?? 0} fluxo={bloco.fluxo} semCor={bloco.semCor} />
-                            </td>
-                          </tr>
-                        </Fragment>
-                      ))}
-
-                      <tr className="border-t-2 border-pine/20 bg-pine/[0.04] font-semibold">
-                        <td className="px-4 py-3">
-                          {t("inicio.sobra")}
-                          <span className="block text-xs font-normal text-sage">
-                            {t("inicio.sobraDetalhe")}
-                          </span>
-                        </td>
-                        {pessoas.map((p) => (
-                          <td key={p.key} className="px-4 py-3 text-right tabular-nums">
-                            <Money valor={p.sobra} fluxo="auto" />
-                          </td>
-                        ))}
-                        <td
-                          className={`px-4 py-3 text-right tabular-nums ${
-                            (casal?.sobra ?? 0) >= 0 ? "text-pine-600" : "text-clay"
-                          }`}
-                        >
-                          <Money valor={casal?.sobra ?? 0} fluxo="auto" />
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                {pessoas.length === 0 && (
-                  <p className="text-sm text-sage">
-                    Defina o dono em <Link href="/casa-e-pessoas" className="link-honey">Casa e pessoas</Link> para
-                    separar por pessoa.
-                  </p>
-                )}
-              </section>
-
-              <section className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="eyebrow">{t("nav.metas")}</h2>
-                  <Link href="/metas" className="link-honey text-sm">{t("inicio.gerenciar")}</Link>
-                </div>
-                <div className="card divide-y divide-pine/8">
-                  {(dados?.metas ?? []).map((m) => (
-                    <div key={m.id} className="grid gap-3 px-5 py-4 sm:grid-cols-[1.4fr_1fr_1fr_1fr] sm:items-center">
-                      <div>
-                        <p className="font-medium text-ink">{m.nome}</p>
-                        <p className="text-xs text-sage">
-                          <Money valor={m.guardado} fluxo="neutro" semCor /> {t("comum.de")} <Money valor={m.alvo} fluxo="neutro" semCor />
-                          {m.targetDate ? ` ${t("inicio.ateData", { data: formatDateBR(m.targetDate) })}` : ""}
-                        </p>
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-pine/10">
-                          <div className="h-full bg-honey" style={{ width: `${m.percent}%` }} />
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-xs text-sage">{t("inicio.falta")}</p>
-                        <p className="font-medium tabular-nums"><Money valor={m.restante} fluxo="neutro" semCor /></p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-sage">{t("inicio.aporteMes")}</p>
-                        <p className="font-medium tabular-nums"><Money valor={m.aporteDoMes} fluxo="neutro" semCor /></p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-sage">{t("inicio.planejadoMes")}</p>
-                        <p className="font-medium tabular-nums"><Money valor={m.planejadoMes} fluxo="neutro" semCor /></p>
-                      </div>
-                    </div>
-                  ))}
-                  {(dados?.metas ?? []).length === 0 && (
-                    <p className="px-5 py-8 text-center text-sm text-sage">{t("inicio.nenhumaMeta")}</p>
-                  )}
-                </div>
-
-                {/* A linha "Investimentos" conta APORTE DO MES (fluxo). Quem tem
-                    saldo investido e nao aportou neste mes ve R$ 0,00 e conclui
-                    que o app perdeu o dinheiro - foi o que aconteceu duas vezes.
-                    O aviso so aparece nesse caso exato. */}
-                {casal?.investido === 0 && (dados?.contas.investimentos ?? 0) > 0 && (
-                  <p className="text-sm text-sage">
-                    A linha <strong>Investimentos</strong> está zerada porque não houve aporte
-                    neste mês. Seu saldo investido de{" "}
-                    <strong><Money valor={dados!.contas.investimentos} fluxo="neutro" semCor /></strong>{" "}
-                    continua inteiro — ele aparece em Patrimônio, mais abaixo.
-                  </p>
-                )}
-              </section>
-
-              {/* "Contas fixas em aberto" saiu daqui: virou o lado esquerdo de
-                  Compromissos, com vencimento e dono. Manter as duas listas era
-                  obrigar a pessoa a conferir se batiam. */}
-              <GastosPorCategoria dados={dados?.categorias ?? []} mes={mes} />
-
-              {/* O card de saldo investido tambem saiu: ele ja aparece como
-                  ativo dentro do detalhamento do patrimonio, e um numero
-                  repetido em dois lugares e' um numero que uma hora diverge. */}
-              <CardPatrimonio patrimonio={dados?.patrimonio} />
-
-              {/* Cartoes visuais (1.2.0): limite disponivel e fatura do
-                  mes de relance; tocar vira o cartao. */}
-              {(dados?.cartoes ?? []).length > 0 && (
-                <section className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="eyebrow">{t("inicio.meusCartoes")}</h2>
-                    <Link href="/contas#cartoes" className="link-honey text-sm">{t("inicio.verFaturas")}</Link>
-                  </div>
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    {(dados?.cartoes ?? []).map((c) => (
-                      <CartaoVisual key={c.id} cartao={c} variante="inicio" />
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              <section className="space-y-4">
+              <section className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h2 className="eyebrow">{t("inicio.ultimosLancamentos")}</h2>
-                  <Link href="/extrato" className="link-honey text-sm">{t("inicio.verTodos")}</Link>
+                  <Link href="/extrato" className="link-honey text-sm">
+                    {t("inicio.verTodos")}
+                  </Link>
                 </div>
                 <div className="card divide-y divide-pine/8">
-                  {(dados?.ultimosLancamentos ?? []).map((t: any) => (
-                    <div key={t.id} className="flex items-center gap-4 px-5 py-3.5">
+                  {ultimos.map((l) => (
+                    <div key={l.id} className="flex items-center gap-3 px-4 py-3">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pine/6 text-base">
-                        {t.category?.icon ?? "*"}
+                        {l.category?.icon ?? "*"}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-ink">{t.description}</p>
+                        <p className="truncate text-sm font-medium text-ink">
+                          {l.description}
+                          {l.installmentNumber && l.installmentTotal && (
+                            <span className="chip ml-1.5 bg-pine/8 text-xs text-pine/70">
+                              {l.installmentNumber}/{l.installmentTotal}
+                            </span>
+                          )}
+                        </p>
                         <p className="truncate text-xs text-sage">
-                          {formatDateBR(t.date)}
-                          {t.account?.entity?.name ? ` | ${t.account.entity.name}` : ""}
+                          {formatDateBR(l.date)}
+                          {l.account?.entity?.name
+                            ? ` | ${l.account.entity.name}`
+                            : l.account?.name
+                              ? ` | ${l.account.name}`
+                              : ""}
                         </p>
                       </div>
-                      <span className={`shrink-0 text-sm font-semibold tabular-nums ${t.amount < 0 ? "text-clay" : "text-pine-600"}`}>
-                        <Money valor={t.amount} fluxo="auto" />
+                      <span className="shrink-0 text-sm font-semibold">
+                        <Money valor={l.amount} fluxo="auto" />
                       </span>
                     </div>
                   ))}
-                  {(dados?.ultimosLancamentos ?? []).length === 0 && (
-                    <p className="px-5 py-10 text-center text-sm text-sage">{t("inicio.nenhumLancamento")}</p>
+                  {ultimos.length === 0 && (
+                    <p className="px-4 py-8 text-center text-sm text-sage">
+                      {t("inicio.nenhumLancamento")}
+                    </p>
                   )}
                 </div>
               </section>
+
+              {ehMesAtual && <Patrimonio patrimonio={dados?.patrimonio} />}
             </div>
           </Recarregando>
         )}
