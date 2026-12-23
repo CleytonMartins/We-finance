@@ -20,13 +20,17 @@ export async function GET(req: NextRequest) {
     // abertura. O credito aparece na proxima leitura; Contas tambem
     // sincroniza ao abrir. Best-effort: taxa fora do ar ou migration
     // ainda nao aplicada nao derrubam o Inicio.
-    after(async () => {
-      try {
-        await sincronizarCofrinhos(householdId, session.user.id);
-      } catch {
-        // segue sem creditar nesta abertura; Contas tenta de novo
-      }
-    });
+    try {
+      after(async () => {
+        try {
+          await sincronizarCofrinhos(householdId, session.user.id);
+        } catch {
+          // segue sem creditar nesta abertura; Contas tenta de novo
+        }
+      });
+    } catch {
+      // fora de request Next (teste): sem sincronizar nesta abertura
+    }
     const dados = await dashboardMonth(householdId, mes, session.user.id);
     // Tempo real no log do servidor para conferir o "<3s percebido"
     // em producao sem adivinhar: grep "[inicio]" nos logs da Vercel.
