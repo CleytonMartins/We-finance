@@ -9,6 +9,7 @@ import Modal from "./Modal";
 import { getJson } from "@/lib/http";
 import { mensagemAcertoItem, linkWhatsApp } from "@/lib/divisao";
 import { moedaAtual, idiomaAtual } from "@/lib/dinheiro";
+import CadastrarPixInline from "./CadastrarPixInline";
 
 export type CobrancaDivisao = {
   descricao: string;
@@ -90,8 +91,17 @@ export default function PopupCobrancaDivisao({
             }}
           />
           Incluir minha chave Pix
-          {!pixKey && <span className="text-sage">(nenhuma cadastrada em Minha casa)</span>}
+          {!pixKey && <span className="text-sage">(nenhuma cadastrada ainda)</span>}
         </label>
+        {incluirPix && !pixKey && (
+          <CadastrarPixInline
+            aoSalvar={(nova) => {
+              setPixKey(nova);
+              setIncluirPix(true);
+              setEditadas({});
+            }}
+          />
+        )}
         {cobranca.partes.map((parte) => {
           const tel = contato(parte.nome)?.telefone ?? null;
           const texto = mensagemDe(parte);
