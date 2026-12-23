@@ -369,53 +369,73 @@ export function FolhaFatura({
 
                 <ul className="divide-y divide-pine/8 border-t border-pine/8">
                   {f.itens.map((item) => (
-                    <li key={item.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm">
-                      <button
-                        type="button"
-                        onClick={() => setDetalheItem({ item, fatura: f })}
-                        aria-label={`Ver detalhe de ${item.descricao}`}
-                        className="-mx-1 flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
-                      >
-                      <span className="text-sage">{formatDateBR(item.data)}</span>
-                      <span className="min-w-0 flex-1">
-                        {item.descricao}
-                        {item.parcelaTotal != null && item.parcelaTotal > 1 && (
-                          <span className="ml-2 chip bg-pine/8 text-pine/70">
-                            {item.parcela}/{item.parcelaTotal}
-                          </span>
-                        )}
-                        {item.tipo === "estorno" && (
-                          <span className="ml-2 chip bg-pine/8 text-pine/80">Estorno — dinheiro de volta</span>
-                        )}
-                        {item.legado && (
-                          <span className="ml-2 chip bg-pine/8 text-pine/70">importado antigo</span>
-                        )}
-                      </span>
-                      <span className="font-medium tabular-nums">
-                        <Money
-                          valor={Math.abs(item.valor)}
-                          fluxo={item.tipo === "estorno" ? "entrada" : "neutro"}
-                          semCor={item.tipo !== "estorno"}
-                        />
-                      </span>
-                      </button>
+                    <li
+                      key={item.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Ver detalhe de ${item.descricao}`}
+                      onClick={() => setDetalheItem({ item, fatura: f })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setDetalheItem({ item, fatura: f });
+                        }
+                      }}
+                      className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-sm transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+                    >
+                      <div className="min-w-0">
+                        <p className="break-normal font-medium leading-snug text-ink [hyphens:none]">
+                          {item.descricao}
+                        </p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-sage">
+                          {formatDateBR(item.data)}
+                        </p>
+                        {(item.parcelaTotal != null && item.parcelaTotal > 1) || item.tipo === "estorno" || item.legado ? (
+                          <p className="mt-1.5 flex flex-wrap gap-1.5">
+                            {item.parcelaTotal != null && item.parcelaTotal > 1 && (
+                              <span className="chip bg-pine/8 text-pine/70">
+                                {item.parcela}/{item.parcelaTotal}
+                              </span>
+                            )}
+                            {item.tipo === "estorno" && (
+                              <span className="chip bg-pine/8 text-pine/80">Estorno — dinheiro de volta</span>
+                            )}
+                            {item.legado && (
+                              <span className="chip bg-pine/8 text-pine/70">importado antigo</span>
+                            )}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-0.5">
+                        <span className="whitespace-nowrap text-right font-semibold tabular-nums">
+                          <Money
+                            valor={Math.abs(item.valor)}
+                            fluxo={item.tipo === "estorno" ? "entrada" : "neutro"}
+                            semCor={item.tipo !== "estorno"}
+                          />
+                        </span>
                       {(() => {
                         const semAcao = motivoEstornarItem(f, item);
                         return (
                           <button
                             type="button"
-                            className="btn-ghost px-2 py-1 text-xs"
-                            onClick={() => {
+                            aria-label={`Estornar ${item.descricao}`}
+                            title="Estornar"
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-sage transition-colors hover:bg-pine/6 hover:text-pine"
+                            onClick={(e) => {
+                              e.stopPropagation();
                               if (semAcao) return avisarSemAcao(semAcao);
                               setEstornando(item);
                               setPagandoFatura(null);
                               setErro("");
                             }}
+                            onKeyDown={(e) => e.stopPropagation()}
                           >
-                            Estornar
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5A5.5 5.5 0 0 1 20 14.5 5.5 5.5 0 0 1 14.5 20H11" /></svg>
                           </button>
                         );
-                      })()}
+                        })()}
+                      </div>
                     </li>
                   ))}
                   {f.itens.length === 0 && (

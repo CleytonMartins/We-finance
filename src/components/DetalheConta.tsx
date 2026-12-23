@@ -285,27 +285,30 @@ export function FolhaConta({
                 type="button"
                 onClick={() => setDetalhe(m)}
                 aria-label={`Ver detalhe de ${m.description}`}
-                className="flex w-full flex-wrap items-center gap-2 px-4 py-2.5 text-left text-sm transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+                className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-left text-sm transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
               >
-              <span className="text-sage">{formatDateBR(m.date)}</span>
-              <span className="min-w-0 flex-1">
-                {m.description}
-                <span className="ml-2 chip bg-pine/8 text-pine/70">{rotuloMovimento(m)}</span>
-                {m.installmentTotal != null && m.installmentTotal > 1 && (
-                  <span className="ml-2 chip bg-pine/8 text-pine/70">
-                    {m.installmentNumber}/{m.installmentTotal}
+                <span className="min-w-0">
+                  <span className="block break-normal font-medium leading-snug text-ink [hyphens:none]">
+                    {m.description}
                   </span>
-                )}
-                {m.category?.name && (
-                  <span className="ml-2 text-xs text-sage">
-                    {m.category.icon ? `${m.category.icon} ` : ""}
-                    {m.category.name}
+                  <span className="mt-0.5 block break-normal text-xs leading-relaxed text-sage [hyphens:none]">
+                    {formatDateBR(m.date)}
+                    {m.category?.name
+                      ? ` · ${m.category.icon ? `${m.category.icon} ` : ""}${m.category.name}`
+                      : ""}
                   </span>
-                )}
-              </span>
-              <span className="font-medium">
-                <Money valor={m.amount} fluxo="auto" />
-              </span>
+                  <span className="mt-1.5 flex flex-wrap gap-1.5">
+                    <span className="chip bg-pine/8 text-pine/70">{rotuloMovimento(m)}</span>
+                    {m.installmentTotal != null && m.installmentTotal > 1 && (
+                      <span className="chip bg-pine/8 text-pine/70">
+                        {m.installmentNumber}/{m.installmentTotal}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span className="shrink-0 whitespace-nowrap text-right font-semibold tabular-nums">
+                  <Money valor={m.amount} fluxo="auto" />
+                </span>
               </button>
             </li>
           ))}
