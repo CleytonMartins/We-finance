@@ -100,5 +100,13 @@ describe("paridade calculos importacao real", () => {
     expect(iptu).toMatchObject({ fim: "2026-11", gerar_a_partir_de: "2026-11" });
     const vivo = c.contasAPagar.find((x: any) => x.name === "Vivo");
     expect(vivo.consumir_limite).toBe(false);
+    // Legados da primeira importacao: excluidos viram lista de remocao
+    // deterministica; incluidos nunca entram nela.
+    expect(c.removerTransacoesMc).toContain("mc-lanc-pre");
+    expect(c.removerTransacoesMc).toContain("mc-lanc-sal");
+    expect(c.removerTransacoesMc).toContain("mc-lanc-fixaFut");
+    expect(c.removerTransacoesMc).not.toContain("mc-lanc-nov");
+    expect(c.removerTransacoesMc).not.toContain("mc-lanc-parcFut");
+    expect(validarBackup(b2).removerTransacoesMc).toContain("mc-lanc-sal");
   });
 });

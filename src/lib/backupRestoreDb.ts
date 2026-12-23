@@ -90,39 +90,41 @@ async function carregarEstado(
   const idsNaCasa: EstadoExistente["idsNaCasa"] = {};
   const idsOcupados: EstadoExistente["idsOcupados"] = {};
 
-  for (const { secao, tabela } of SECOES_BACKUP) {
-    const ids = relevantes.get(secao)!;
-    if (ids.length === 0) {
-      idsNaCasa[secao] = [];
-      idsOcupados[secao] = [];
-      continue;
-    }
-    const ocupados = await tx`
-      SELECT id FROM ${tx(tabela)} WHERE id = ANY(${ids})
-    `;
-    idsOcupados[secao] = ocupados.map((r) => r.id as string);
-    if (secao === "categorias") {
-      // "Na casa" para categoria = utilizavel por esta casa (padrao
-      // global ou dela): e' o id que pode ser preservado/mapeado.
-      const utilizaveis = await tx`
-        SELECT id FROM categories
-        WHERE id = ANY(${ids})
-          AND (household_id IS NULL OR household_id = ${householdId})
-      `;
-      idsNaCasa[secao] = utilizaveis.map((r) => r.id as string);
-    } else if (secao === "transacoes") {
-      const naCasa = await tx`
-        SELECT t.id FROM transactions t
-        JOIN accounts a ON a.id = t.account_id
-        WHERE t.id = ANY(${ids}) AND a.household_id = ${householdId}
-      `;
-      idsNaCasa[secao] = naCasa.map((r) => r.id as string);
-    } else {
-      const naCasa = await tx`
-        SELECT id FROM ${tx(tabela)}
-        WHERE id = ANY(${ids}) AND household_id = ${householdId}
-      `;
-      idsNaCasa[secao] = naCasa.map((r) => r.id as string);
+  // Uma consulta so para todas as secoes (antes: 2 round-trips por
+  // secao no pooler = dezenas de idas ao banco e timeout 504 no
+  // reimport). Tabela/secao vem da constante interna, ids parametrizados.
+  const consultas = SECOES_BACKUP
+    .filter(({ secao }) => relevantes.get(secao)!.length > 0)
+    .map(({ secao, tabela }) => {
+      const ids = relevantes.get(secao)!;
+      if (secao === "categorias") {
+        return tx`
+          SELECT ${secao}::text AS secao, id,
+            (household_id IS NULL OR household_id = ${householdId}) AS na_casa
+          FROM categories WHERE id = ANY(${ids})`;
+      }
+      if (secao === "transacoes") {
+        return tx`
+          SELECT ${secao}::text AS secao, t.id,
+            (a.household_id = ${householdId}) AS na_casa
+          FROM transactions t JOIN accounts a ON a.id = t.account_id
+          WHERE t.id = ANY(${ids})`;
+      }
+      return tx`
+        SELECT ${secao}::text AS secao, id,
+          (household_id = ${householdId}) AS na_casa
+        FROM ${tx(tabela)} WHERE id = ANY(${ids})`;
+    });
+  for (const { secao } of SECOES_BACKUP) {
+    idsNaCasa[secao] = [];
+    idsOcupados[secao] = [];
+  }
+  if (consultas.length > 0) {
+    const uniao = consultas.reduce((acc, q) => tx`${acc} UNION ALL ${q}`);
+    for (const r of await uniao) {
+      const secao = r.secao as SecaoBackup;
+      (idsOcupados[secao] as string[]).push(r.id as string);
+      if (r.na_casa) (idsNaCasa[secao] as string[]).push(r.id as string);
     }
   }
 
@@ -349,28 +351,55 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
   const hoje = new Date(new Date(backup.exportadoEm ?? nowIso()).getTime() - 3 * 3600_000).toISOString().slice(0, 10);
   const d0 = fixas.map((b) => b.gerar_a_partir_de as string).filter(Boolean).sort()[0] ?? null;
 
-  for (const c of contas) {
+  // Updates em lote via unnest: antes era 1 UPDATE por linha (~400
+  // round-trips no pooler), estourando o timeout da funcao e revertendo
+  // a transacao inteira (legados futuros permaneciam). Agora sao no
+  // maximo 3 consultas por lote de 500.
+  const LOTE = 500;
+  for (let i = 0; i < contas.length; i += LOTE) {
+    const lote = contas.slice(i, i + LOTE);
     await tx`
-      UPDATE accounts SET type = ${String(c.type)}
-      WHERE id = ${idFinal("contas", String(c.id))} AND household_id = ${householdId}
-    `;
+      UPDATE accounts a SET type = v.type
+      FROM unnest(${lote.map((c) => idFinal("contas", String(c.id)))}::text[],
+                  ${lote.map((c) => String(c.type))}::text[]) AS v(id, type)
+      WHERE a.id = v.id AND a.household_id = ${householdId}`;
   }
-  for (const b of fixas) {
+  for (let i = 0; i < fixas.length; i += LOTE) {
+    const lote = fixas.slice(i, i + LOTE);
     await tx`
-      UPDATE bills SET fim = ${(b.fim as string | null) ?? null},
-        gerar_a_partir_de = ${(b.gerar_a_partir_de as string | null) ?? null},
-        consumir_limite = ${b.consumir_limite !== false}
-      WHERE id = ${idFinal("contasAPagar", String(b.id))} AND household_id = ${householdId}
-    `;
+      UPDATE bills b SET fim = v.fim, gerar_a_partir_de = v.gerar,
+        consumir_limite = v.consumir
+      FROM unnest(${lote.map((b) => idFinal("contasAPagar", String(b.id)))}::text[],
+                  ${lote.map((b) => (b.fim as string | null) ?? null)}::text[],
+                  ${lote.map((b) => (b.gerar_a_partir_de as string | null) ?? null)}::text[],
+                  ${lote.map((b) => b.consumir_limite !== false)}::boolean[])
+        AS v(id, fim, gerar, consumir)
+      WHERE b.id = v.id AND b.household_id = ${householdId}`;
   }
-  for (const t of txs) {
+  for (let i = 0; i < txs.length; i += LOTE) {
+    const lote = txs.slice(i, i + LOTE);
     await tx`
-      UPDATE transactions SET paid_at = ${(t.paid_at as string | null) ?? null},
-        consumir_limite = ${t.consumir_limite !== false},
-        occurrence_month = ${(t.occurrence_month as string | null) ?? null},
-        fingerprint = ${String(t.id)}
-      WHERE id = ${idFinal("transacoes", String(t.id))}
-    `;
+      UPDATE transactions t SET paid_at = v.paid_at,
+        consumir_limite = v.consumir, occurrence_month = v.mes,
+        fingerprint = v.fingerprint
+      FROM unnest(${lote.map((t) => idFinal("transacoes", String(t.id)))}::text[],
+                  ${lote.map((t) => (t.paid_at as string | null) ?? null)}::text[],
+                  ${lote.map((t) => t.consumir_limite !== false)}::boolean[],
+                  ${lote.map((t) => (t.occurrence_month as string | null) ?? null)}::text[],
+                  ${lote.map((t) => String(t.id))}::text[])
+        AS v(id, paid_at, consumir, mes, fingerprint)
+      WHERE t.id = v.id`;
+  }
+  // Legados determinísticos: ids que a conversão atual exclui
+  // (futuro/pré-D0) mas a primeira importação gravou. Apaga só esses
+  // ids remapeados, nas contas importadas, numa consulta.
+  const removerIds = (backup.removerTransacoesMc ?? []).map((id) =>
+    idFinal("transacoes", id)
+  );
+  if (removerIds.length > 0 && contaIds.length > 0) {
+    await tx`
+      DELETE FROM transactions
+      WHERE id = ANY(${removerIds}) AND account_id = ANY(${contaIds})`;
   }
   // Futuros/pre-D0 da primeira importacao e ocorrencias geradas alem do
   // mes seguinte: so linha de fixa importada (bill_id) ou parcela

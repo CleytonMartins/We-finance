@@ -121,6 +121,7 @@ export type BackupValidado = {
   membros: { id: string; name: string | null; email: string | null }[];
   secoes: Record<SecaoBackup, LinhaBackup[]>;
   avisosValidacao: string[];
+  removerTransacoesMc?: string[];
 };
 
 // Retrato do banco que o plano precisa conhecer. A camada de banco monta
@@ -571,7 +572,11 @@ export function validarBackup(bruto: unknown): BackupValidado {
     // cartões, fixas, metas, divisões, pagamentos de fatura, cofrinho)
     // e valida o resultado pelas mesmas regras.
     if (ehBackupMeuControle(bruto)) {
-      const convertido = validarBackup(converterBackupMeuControle(bruto));
+      const brutoConvertido = converterBackupMeuControle(bruto);
+      const convertido = validarBackup(brutoConvertido);
+      convertido.removerTransacoesMc = Array.isArray(brutoConvertido.removerTransacoesMc)
+        ? brutoConvertido.removerTransacoesMc.filter((x: unknown) => typeof x === "string")
+        : [];
       convertido.avisosValidacao.unshift(
         "Backup do Meu Controle Financeiro convertido: confira a prévia antes de confirmar."
       );
