@@ -45,7 +45,7 @@ describe("backup Meu Controle -> WeFinance", () => {
     expect(convertido.contasAPagar).toHaveLength(1);
     expect(convertido.metas[0]).toMatchObject({ target_amount: "200000", current_amount: "25000" });
     expect(convertido.divisoesDeGastos[0]).toMatchObject({ share_cents: "6000", status: "pendente" });
-    expect(convertido.pagamentosDeFatura[0]).toMatchObject({ fatura_month: "2026-11", amount_cents: "30000" });
+    expect(convertido.pagamentosDeFatura).toHaveLength(0); // total: itens pagos ja quitam
     expect(convertido.cofrinhoConfig[0]).toMatchObject({ pct_cdi: "130", saldo_inicial_cents: "550000" });
   });
 
@@ -56,6 +56,49 @@ describe("backup Meu Controle -> WeFinance", () => {
     const plano = planejarRestauracao(validado, estado, "2026-12-22T23:00:00.000Z");
     expect(plano.secoes.contas.criar).toBe(3);
     expect(plano.secoes.transacoes.criar).toBeGreaterThanOrEqual(9);
-    expect(plano.secoes.pagamentosDeFatura.criar).toBe(1);
+    expect(plano.secoes.pagamentosDeFatura.criar).toBe(0);
+  });
+});
+
+describe("paridade calculos importacao real", () => {
+  const b2 = {
+    app: "meu-controle-financeiro",
+    exportedAt: "2026-12-23T01:43:48.890Z", // 22/12 22:43 SP
+    db: {
+      inicio: "2026-11",
+      contas: [
+        { id: "c1", nome: "Conta", tipo: "Conta", saldoInicial: 0 },
+        { id: "c2", nome: "Cartão", tipo: "Cartão", saldoInicial: 0, limite: 5000, fech: 18, venc: 25 },
+      ],
+      lanc: [
+        { id: "pre", data: "2026-10-15", tipo: "D", cat: "Moradia", desc: "IPTU (9/10)", valor: 156, conta: "c1", pago: true, rec: "r1" },
+        { id: "nov", data: "2026-11-15", tipo: "D", cat: "Moradia", desc: "IPTU (10/10)", valor: 156, conta: "c1", pago: true, rec: "r1" },
+        { id: "sal", data: "2026-12-30", tipo: "R", cat: "Salário", desc: "Salário - D30", valor: 4145.56, conta: "c1", pago: false, rec: "r2" },
+        { id: "fixaFut", data: "2027-01-23", tipo: "D", cat: "Assinaturas", desc: "Vivo", valor: 30, conta: "c2", pago: false, rec: "r3", consumirLimite: false },
+        { id: "parcFut", data: "2027-01-12", tipo: "D", cat: "Lazer", desc: "PS5 (3/12)", valor: 141.62, conta: "c2", pago: false, grp: "g1" },
+        { id: "cursoAgo", data: "2026-08-05", tipo: "D", cat: "Educação", desc: "Curso (1/12)", valor: 389, conta: "c2", pago: true, rec: "r4" },
+      ],
+      rec: [
+        { id: "r1", tipo: "D", desc: "IPTU", cat: "Moradia", valor: 156, dia: 15, conta: "c1", inicio: "2026-02", parcelas: 10 },
+        { id: "r2", tipo: "R", desc: "Salário - D30", cat: "Salário", valor: 4145.56, dia: 30, conta: "c1", inicio: "2026-11", parcelas: 0 },
+        { id: "r3", tipo: "D", desc: "Vivo", cat: "Assinaturas", valor: 30, dia: 23, conta: "c2", inicio: "2026-11", parcelas: 0, consumirLimite: false },
+        { id: "r4", tipo: "D", desc: "Curso", cat: "Educação", valor: 389, dia: 5, conta: "c2", inicio: "2026-08", parcelas: 12 },
+      ],
+      metas: [], pag: [], orc: {},
+    },
+  };
+  it("corta D0, nao leva fixa futura, mantem parcela cartao, fim parcelas", () => {
+    const c = converterBackupMeuControle(b2);
+    const ids = c.transacoes.map((t: any) => t.id);
+    expect(ids).not.toContain("mc-lanc-pre");
+    expect(ids).not.toContain("mc-lanc-sal");
+    expect(ids).not.toContain("mc-lanc-fixaFut");
+    expect(ids).not.toContain("mc-lanc-cursoAgo"); // antes da trava
+    expect(ids).toContain("mc-lanc-nov");
+    expect(ids).toContain("mc-lanc-parcFut");
+    const iptu = c.contasAPagar.find((x: any) => x.name === "IPTU");
+    expect(iptu).toMatchObject({ fim: "2026-11", gerar_a_partir_de: "2026-11" });
+    const vivo = c.contasAPagar.find((x: any) => x.name === "Vivo");
+    expect(vivo.consumir_limite).toBe(false);
   });
 });

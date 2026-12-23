@@ -282,6 +282,7 @@ const COLUNAS: Record<SecaoBackup, Record<string, Coluna>> = {
     ativa: { tipo: "bool" },
     tipo: { tipo: "texto", enum: ["despesa", "receita"] },
     gerar_a_partir_de: { tipo: "mes" },
+    consumir_limite: { tipo: "bool" },
     created_at: { tipo: "timestamp" },
   },
   metas: {
@@ -319,6 +320,7 @@ const COLUNAS: Record<SecaoBackup, Record<string, Coluna>> = {
     transfer_group_id: { tipo: "texto" },
     transfer_direction: { tipo: "texto", enum: ["saida", "entrada"] },
     estorno_of_id: { tipo: "texto" },
+    consumir_limite: { tipo: "bool" },
     created_at: { tipo: "timestamp" },
     updated_at: { tipo: "timestamp" },
   },
@@ -1069,6 +1071,7 @@ export function planejarRestauracao(
             ativa: bool(linha, "ativa", true),
             tipo: texto(linha, "tipo") ?? "despesa",
             gerar_a_partir_de: texto(linha, "gerar_a_partir_de"),
+            consumir_limite: bool(linha, "consumir_limite", true),
             created_at: carimbo(linha, "created_at"),
           });
           break;
@@ -1154,6 +1157,7 @@ export function planejarRestauracao(
             transfer_group_id: resolverGrupo(linha.transfer_group_id),
             transfer_direction: texto(linha, "transfer_direction"),
             estorno_of_id: estornoDe,
+            consumir_limite: bool(linha, "consumir_limite", true),
             created_at: carimbo(linha, "created_at"),
             updated_at: carimbo(linha, "updated_at"),
           });

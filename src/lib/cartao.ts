@@ -81,6 +81,10 @@ export type LancamentoCartao = {
   estornoDeId?: string | null;
   categoriaNome?: string | null;
   categoriaIcone?: string | null;
+  /** Item ja quitado (fatura paga na origem): conta como pago da fatura. */
+  pago?: boolean;
+  /** false = fixa futura que so consome limite quando a fatura abrir. */
+  consumirLimite?: boolean;
 };
 
 export type PagamentoFatura = {
@@ -144,7 +148,8 @@ export function montarFaturas(
     const { info, itens } = grupos.get(mes)!;
     itens.sort((a, b) => a.data.localeCompare(b.data) || a.id.localeCompare(b.id));
     const totalCents = itens.reduce((s, i) => s + i.valorCents, 0);
-    const pagoDireto = pagoPorFatura.get(mes) ?? 0;
+    // Itens pagos (fatura quitada) + pagamentos parciais registrados.
+    const pagoDireto = (pagoPorFatura.get(mes) ?? 0) + itens.filter((i) => i.pago).reduce((s2, i) => s2 + i.valorCents, 0);
     const disponivel = credito + pagoDireto;
     let restanteCents = totalCents - disponivel;
     let pagoCents = disponivel;
@@ -198,13 +203,25 @@ export type ResumoCartao = {
   futurasCents: number;
 };
 
-export function resumirCartao(faturas: Fatura[], cfg: ConfigCartao): ResumoCartao {
+export function resumirCartao(faturas: Fatura[], cfg: ConfigCartao, hoje?: string): ResumoCartao {
   const devidoCents = faturas.reduce((s, f) => s + f.restanteCents, 0);
-  const limiteDisponivelCents = cfg.limiteCents == null ? null : cfg.limiteCents - devidoCents;
+  // Limite usado (regra Meu Controle): item nao pago que consome limite,
+  // ou cuja fatura ja e' a atual/anterior; fixa futura com
+  // consumirLimite=false so entra quando a fatura dela abrir.
+  const mesAtual = hoje ? faturaAtual(hoje, cfg).mesFatura : null;
+  let usadoCents = 0;
+  for (const f of faturas) {
+    if (f.restanteCents <= 0) continue;
+    const itensQueConsomem = f.itens
+      .filter((i) => !i.pago && (i.consumirLimite !== false || (mesAtual != null && f.mesFatura <= mesAtual)))
+      .reduce((s2, i) => s2 + i.valorCents, 0);
+    usadoCents += Math.max(0, Math.min(f.restanteCents, itensQueConsomem));
+  }
+  const limiteDisponivelCents = cfg.limiteCents == null ? null : cfg.limiteCents - usadoCents;
   const usoLimitePct =
     cfg.limiteCents == null || cfg.limiteCents <= 0
       ? null
-      : Math.round((devidoCents / cfg.limiteCents) * 100);
+      : Math.round((usadoCents / cfg.limiteCents) * 100);
   const faturaAberta = faturas.find((f) => f.status === "aberta") ?? null;
   const faturaAPagar =
     faturas.find((f) => ["vencida", "fechada", "parcial"].includes(f.status)) ?? null;

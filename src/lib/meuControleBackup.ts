@@ -34,7 +34,11 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
   const b = obj(bruto);
   const db = Object.keys(obj(b.db)).length ? obj(b.db) : b;
   const exportadoEm = texto(b.exportedAt || b.exportadoEm, new Date().toISOString());
-  const hoje = exportadoEm.slice(0, 10);
+  // exportedAt e' UTC; "hoje" da origem e' America/Sao_Paulo (UTC-3).
+  const hoje = new Date(new Date(exportadoEm).getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+  // Trava D0 da origem: lancamento de mes anterior ao inicio de uso nao
+  // move saldo nem entra em pendente/resultado - nao carregar.
+  const inicioUso = mesOk(db.inicio) ? String(db.inicio) : null;
   const contasOrigem = lista(db.contas);
   const lancOrigem = lista(db.lanc);
   const recOrigem = lista(db.rec);
@@ -63,7 +67,9 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     household_id: null,
     entity_id: entidadeId,
     name: texto(c.nome, "Conta"),
-    type: c.tipo === "Cartão" ? "CARTAO" : c.tipo === "Investimento" ? "INVESTIMENTO" : "CORRENTE",
+    // Tipos (regra Cleyton): cartao = credito, CDI/cofrinho = investimento,
+    // todo o resto = conta corrente.
+    type: c.tipo === "Cartão" ? "CARTAO" : c.tipo === "Investimento" || Number(c.cdiPct) > 0 ? "INVESTIMENTO" : "CORRENTE",
     institution: null,
     balance: String(cents(c.saldoInicial)),
     initial_balance_cents: String(cents(c.saldoInicial)),
@@ -86,10 +92,13 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     category_id: texto(r.cat) ? catId(texto(r.cat)) : null,
     account_id: contaPorId.has(String(r.conta)) ? contaId(r.conta) : null,
     inicio: mesOk(r.inicio) ? r.inicio : null,
-    fim: mesOk(r.fim) ? r.fim : null,
+    // Parcelas do modelo tem fim: sem isto o clone gera IPTU (10x) para sempre.
+    fim: mesOk(r.fim) ? r.fim : mesOk(r.inicio) && Number(r.parcelas) > 0 ? addMes(r.inicio, Number(r.parcelas) - 1) : null,
     ativa: true,
     tipo: r.tipo === "R" ? "receita" : "despesa",
-    gerar_a_partir_de: mesOk(r.inicio) ? r.inicio : null,
+    consumir_limite: r.consumirLimite !== false,
+    // Clone so gera ocorrencia a partir da trava D0 (nunca retroativo).
+    gerar_a_partir_de: mesOk(r.inicio) ? (inicioUso && inicioUso > r.inicio ? inicioUso : r.inicio) : inicioUso,
   }));
 
   const metas = metasOrigem.map((m) => ({
@@ -130,6 +139,7 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
       Array.isArray(l.tags) && l.tags.length ? `Tags: ${l.tags.join(", ")}` : "",
     ].filter(Boolean).join(" · ") || null,
     bill_id: l.rec ? `mc-fixa-${String(l.rec)}` : null,
+    consumir_limite: l.consumirLimite !== false,
   });
 
   // Originais para vincular estornos (mesma conta, valor compativel).
@@ -138,7 +148,16 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
 
   for (const l of lancOrigem) {
     if (!dataOk(l.data) || !contaPorId.has(String(l.conta)) || cents(l.valor) === 0) continue;
+    if (inicioUso && String(l.data).slice(0, 7) < inicioUso) continue; // antes da trava D0
     if (l.fatK) continue; // pagamento de fatura entra por db.pag
+    // Regra do Cleyton: nao levar lancamento futuro (principalmente fixa),
+    // senao duplica com a geracao do clone. So parcela de cartao ja assumida
+    // (grupo de parcelamento) entra futura; fixa futura nasce do modelo.
+    if (l.data > hoje) {
+      const contaFut = contaPorId.get(String(l.conta))!;
+      const parcelaCartao = contaFut.tipo === "Cartão" && l.tipo === "D" && !l.rec && (l.grp || /\(\d+\s*\/\s*\d+\)\s*$/.test(texto(l.desc)));
+      if (!parcelaCartao) continue;
+    }
     const conta = contaPorId.get(String(l.conta))!;
     const ehCartao = conta.tipo === "Cartão";
     const id = `mc-lanc-${String(l.id)}`;
@@ -207,7 +226,9 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
       ...baseTx(l, id),
       account_id: contaId(l.conta),
       type: tipo,
-      paid_at: ehCartao && tipo === "expense" ? null : l.pago ? (dataOk(l.payData) ? l.payData : l.data) : null,
+      // Item de cartao pago na origem = fatura quitada: paid_at marca isso
+      // (fatura antiga nao vira vencida). Nao pago segue null (fatura paga).
+      paid_at: l.pago ? (dataOk(l.payData) ? l.payData : l.data) : null,
       due_date: !l.pago && !ehCartao ? l.data : null,
       transfer_direction: tipo === "ajuste" ? (l.tipo === "R" ? "entrada" : "saida") : null,
       installment_group_id: l.grp ? `mc-parcelas-${String(l.grp)}` : null,
@@ -245,6 +266,7 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     };
     transacoes.push({ ...comum, id: `${grupo}-saida`, account_id: contaId(p.conta), transfer_direction: "saida" });
     transacoes.push({ ...comum, id: `${grupo}-entrada`, account_id: contaId(p.cid), transfer_direction: "entrada" });
+    if (!p.parcial) continue;
     pagamentosDeFatura.push({
       id: `mc-pagamento-${String(p.id)}`,
       household_id: null,

@@ -314,6 +314,7 @@ export async function restaurarBackup(
       const estado = await carregarEstado(tx, householdId, userId, backup);
       const plano = planejarRestauracao(backup, estado, nowIso());
       await executarPlano(tx, householdId, plano);
+      await reconciliarImportacaoMeuControle(tx, householdId, backup);
       return resumirPlano(backup, plano);
     });
   } catch (err) {
@@ -328,4 +329,59 @@ export async function restaurarBackup(
     }
     throw err;
   }
+}
+
+// Reimportacao do Meu Controle e' sincronizacao dos ids mc-*: o que a
+// conversao nova nao traz mais (antes da trava D0, ocorrencia futura de
+// fixa) sai; pago/consumir_limite e modelo de fixa sao atualizados.
+// So toca linhas mc-* da propria casa; lancamento manual fica intacto.
+async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, backup: BackupValidado) {
+  const txs = backup.secoes.transacoes.filter((t) => String(t.id).startsWith("mc-"));
+  if (txs.length === 0) return;
+  const ids = txs.map((t) => String(t.id));
+  await tx`
+    DELETE FROM transactions t USING accounts a
+    WHERE t.account_id = a.id AND a.household_id = ${householdId}
+      AND (t.id LIKE 'mc-lanc-%' OR t.id LIKE 'mc-pagfat-%')
+      AND t.id <> ALL(${ids})
+  `;
+  for (const t of txs) {
+    await tx`
+      UPDATE transactions SET paid_at = ${(t.paid_at as string | null) ?? null},
+        consumir_limite = ${t.consumir_limite !== false}
+      WHERE id = ${String(t.id)}
+    `;
+  }
+  for (const c of backup.secoes.contas.filter((x) => String(x.id).startsWith("mc-conta-"))) {
+    await tx`
+      UPDATE accounts SET type = ${String(c.type)}
+      WHERE id = ${String(c.id)} AND household_id = ${householdId}
+    `;
+  }
+  for (const b of backup.secoes.contasAPagar.filter((x) => String(x.id).startsWith("mc-fixa-"))) {
+    await tx`
+      UPDATE bills SET fim = ${(b.fim as string | null) ?? null},
+        gerar_a_partir_de = ${(b.gerar_a_partir_de as string | null) ?? null},
+        consumir_limite = ${b.consumir_limite !== false}
+      WHERE id = ${String(b.id)} AND household_id = ${householdId}
+    `;
+  }
+  // Saldo espelho de todas as contas importadas, com a semantica nova.
+  await tx`
+    UPDATE accounts a SET
+      balance = coalesce(a.initial_balance_cents, 0) + coalesce((
+        SELECT sum(case
+          when t.type = 'income' and t.paid_at is not null then t.amount_cents
+          when t.type = 'expense' and (t.paid_at is not null or a.type = 'CARTAO') then -t.amount_cents
+          when t.type = 'estorno' then t.amount_cents
+          when t.type = 'transfer' and t.transfer_direction = 'entrada' then t.amount_cents
+          when t.type = 'transfer' and t.transfer_direction = 'saida' then -t.amount_cents
+          when t.type = 'ajuste' and t.transfer_direction = 'entrada' then t.amount_cents
+          when t.type = 'ajuste' and t.transfer_direction = 'saida' then -t.amount_cents
+          else 0 end)
+        FROM transactions t WHERE t.account_id = a.id
+      ), 0),
+      updated_at = ${nowIso()}
+    WHERE a.household_id = ${householdId} AND a.id LIKE 'mc-conta-%' AND a.is_manual = true
+  `;
 }
