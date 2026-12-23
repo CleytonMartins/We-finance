@@ -16,6 +16,7 @@ import {
   type TotaisExtrato,
 } from "@/lib/extrato";
 import { gerarPdfExtrato, type FaturaPdf } from "@/lib/extratoPdf";
+import { centsDoParametro } from "@/lib/filtrosExtrato";
 import { dataDeHojeSP } from "@/lib/rules";
 import { formatDateBR } from "@/lib/formato";
 import { MOEDAS } from "@/lib/dinheiro";
@@ -93,6 +94,8 @@ export async function GET(req: NextRequest) {
       status: umDe(p.get("status"), STATUS, "Status"),
       categoriaId: p.get("categoriaId"),
       busca: p.get("busca"),
+      valorMinCents: centsDoParametro(p.get("valorMin")),
+      valorMaxCents: centsDoParametro(p.get("valorMax")),
     };
 
     const dados = await extratoParaExportacao(householdId, filtros);
