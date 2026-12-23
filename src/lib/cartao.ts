@@ -55,7 +55,7 @@ export function faturaDoLancamento(data: string, cfg: ConfigCartao): FaturaDoLan
   const dia = Number(data.slice(8, 10));
   const mesCompra = data.slice(0, 7);
   const fechamentoDia = clampDia(cfg.diaFechamento);
-  const mesFechamento = dia <= fechamentoDia ? mesCompra : addMonthKey(mesCompra, 1);
+  const mesFechamento = dia < fechamentoDia ? mesCompra : addMonthKey(mesCompra, 1);
   const fechamento = dataNoMes(mesFechamento, fechamentoDia);
   const mesVencimento =
     clampDia(cfg.diaVencimento) > fechamentoDia ? mesFechamento : addMonthKey(mesFechamento, 1);

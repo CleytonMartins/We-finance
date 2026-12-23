@@ -471,7 +471,7 @@ function TransacoesLista() {
                 <input
                   type="number"
                   min="1"
-                  max="360"
+                  max="420"
                   value={form.installments}
                   onChange={(e) => setForm({ ...form, installments: e.target.value })}
                   className="input"

@@ -25,8 +25,8 @@ describe("faturaDoLancamento", () => {
     expect(f.vencimento).toBe("2026-12-17");
   });
 
-  it("compra no dia do fechamento ainda entra na fatura do mes", () => {
-    expect(faturaDoLancamento("2026-12-10", cfg).mesFatura).toBe("2026-12");
+  it("compra no dia do fechamento vai para a fatura seguinte", () => {
+    expect(faturaDoLancamento("2026-12-10", cfg).mesFatura).toBe("2027-01");
   });
 
   it("compra depois do fechamento cai na fatura seguinte", () => {

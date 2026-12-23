@@ -76,7 +76,7 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
     <div className="mt-1 flex flex-wrap items-center gap-3 text-sm">
      <label className="flex gap-2"><input type="radio" checked={parcelas===1} onChange={()=>setForm({...form,parcelas:"1"})}/> À vista</label>
      <label className="flex gap-2"><input type="radio" checked={parcelas>1} onChange={()=>setForm({...form,parcelas:"2"})}/> Parcelado</label>
-     {parcelas>1&&<><input aria-label="Quantidade de parcelas" type="number" min={2} max={360} value={form.parcelas} onChange={e=>setForm({...form,parcelas:e.target.value})} className="input w-24"/>
+     {parcelas>1&&<><input aria-label="Quantidade de parcelas" type="number" min={2} max={420} value={form.parcelas} onChange={e=>setForm({...form,parcelas:e.target.value})} className="input w-24"/>
      <select aria-label="Como parcelar" value={form.modoParcela} onChange={e=>setForm({...form,modoParcela:e.target.value as any})} className="input w-auto"><option value="split">Valor é o total</option><option value="fixed">Valor de cada parcela</option></select></>}
     </div>
     {parcelasCents&&<p className="mt-2 rounded-xl bg-pine/[0.05] px-3 py-2 text-sm">{`${parcelas}x de ${brl(parcelasCents[0]/100)} · total ${brl(parcelasCents.reduce((a,b)=>a+b,0)/100)}`}{previaFaturas?` · faturas: ${previaFaturas.mesesFaturas.map((m:string)=>`${nomesMeses[Number(m.slice(5,7))-1]}/${m.slice(2,4)}`).join(", ")}`:""}</p>}

@@ -20,9 +20,9 @@ import {
 } from "@/lib/rules";
 
 describe("@regression splitInstallmentCents", () => {
-  it("soma das parcelas bate com o total (resto na ultima)", () => {
+  it("soma das parcelas bate com o total (resto nas primeiras)", () => {
     const p = splitInstallmentCents(100000, 3);
-    expect(p).toEqual([33333, 33333, 33334]);
+    expect(p).toEqual([33334, 33333, 33333]);
     expect(p.reduce((s, x) => s + x, 0)).toBe(100000);
   });
   it("divisao exata", () => {
@@ -56,15 +56,15 @@ describe("@regression installmentPlanCents", () => {
     expect(p.reduce((s, x) => s + x, 0)).toBe(120000);
   });
 
-  it("modo split joga o resto na ultima parcela", () => {
-    expect(installmentPlanCents(100000, 3, "split")).toEqual([33333, 33333, 33334]);
+  it("modo split joga o resto nas primeiras parcela", () => {
+    expect(installmentPlanCents(100000, 3, "split")).toEqual([33334, 33333, 33333]);
   });
 
   it("os dois modos divergem para o mesmo valor (e' esse o bug que separa)", () => {
     const fixo = installmentPlanCents(71500, 48, "fixed");
     const dividido = installmentPlanCents(71500, 48, "split");
     expect(fixo[0]).toBe(71500);
-    expect(dividido[0]).toBe(1489);
+    expect(dividido[0]).toBe(1490);
   });
 });
 
@@ -310,7 +310,7 @@ describe("@regression resumoDoMes", () => {
   it("as tres colunas fecham com a conta dos cartoes de cima", () => {
     const e = { ...base, receitas: 10000, despesas: 3000, salario: 8000, va: 500, vr: 400, parcelas: 700, contasFixas: 1200, aportes: 500 };
     const r = resumoDoMes(e);
-    expect(r.sobra).toBe(e.receitas - e.despesas - e.aportes);
+    expect(r.sobra).toBe(e.receitas - e.despesas);
   });
 
   it("conta fixa NAO e' cobrada duas vezes: ela ja esta dentro de despesas", () => {
@@ -361,11 +361,11 @@ describe("@regression resumoDoMes", () => {
     expect([r.entrou, r.saiu, r.guardado, r.sobra]).toEqual([0, 0, 0, 0]);
   });
 
-  it("aporte em meta reduz a sobra, mas nao entra em saiu", () => {
+  it("aporte em meta nao reduz resultado nem entra em saiu", () => {
     const r = resumoDoMes({ ...base, receitas: 5000, salario: 5000, aportes: 800 });
     expect(r.saiu).toBe(0);
     expect(r.guardado).toBe(800);
-    expect(r.sobra).toBe(4200);
+    expect(r.sobra).toBe(5000);
   });
 });
 
@@ -411,10 +411,10 @@ describe("@regression resumirParcelamento", () => {
     expect(r.ultimoMes).toBe("2027-07");
   });
 
-  it("o resto da divisao vai para a ultima parcela e o total continua exato", () => {
+  it("o resto da divisao vai nas primeiras parcelas e o total continua exato", () => {
     const r = resumirParcelamento(100000, 3, "split", "2026-01");
-    expect(r.primeiraCents).toBe(33333);
-    expect(r.ultimaCents).toBe(33334);
+    expect(r.primeiraCents).toBe(33334);
+    expect(r.ultimaCents).toBe(33333);
     expect(r.totalCents).toBe(100000);
     expect(r.ultimaDiferente).toBe(true);
   });

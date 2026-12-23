@@ -460,7 +460,7 @@ export default function DashboardPage() {
                   href={`/extrato?mes=${mes}`}
                   label="Resultado do mês"
                   value={casal?.sobra ?? 0}
-                  detail="Entrou − saiu − guardado (só a sua parte; pendente não entra)"
+                  detail="Entrou − saiu (guardado é separado)"
                   fluxo="auto"
                 />
               </section>

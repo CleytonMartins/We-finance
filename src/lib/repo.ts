@@ -1932,7 +1932,7 @@ export async function createInstallmentPurchase(householdId: string, t: {
 }): Promise<{ groupId: string; count: number; installmentCents: number[]; totalCents: number }> {
   await assertAccountInHousehold(householdId, t.accountId);
   await assertParticipantesValidos(householdId, t.divisao);
-  const n = Math.max(2, Math.min(360, Math.trunc(t.installments)));
+  const n = Math.max(2, Math.min(420, Math.trunc(t.installments)));
   const groupId = newId();
   const parts = installmentPlanCents(toCents(Math.abs(t.amount)), n, t.mode);
   const baseDate = toDateOnly(t.date);

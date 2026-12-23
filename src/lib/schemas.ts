@@ -187,7 +187,7 @@ export const transactionCreateSchema = z.object({
   // ler o "amount": "split" (compra em Nx) = amount e' o TOTAL, dividido nas n
   // parcelas; "fixed" (parcela fixa / emprestimo) = amount e' o valor de CADA
   // parcela e o total e' amount x n. Ausente = "fixed".
-  installments: z.number().int().min(1).max(360).optional(),
+  installments: z.number().int().min(1).max(420).optional(),
   installmentMode: installmentModeSchema.optional(),
   // Só fazem sentido em empréstimo/financiamento; ficam no plano, não na parcela.
   // Juros em pontos-base para não guardar dinheiro/taxa em float: 1,99% a.m. = 199.
@@ -327,8 +327,8 @@ const importRowSchema = z.object({
   faturaMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "mês da fatura inválido (use AAAA-MM)").nullish(),
   pago: z.boolean().optional(),
   parcela: z.object({
-    atual: z.number().int().min(1).max(360),
-    total: z.number().int().min(2).max(360),
+    atual: z.number().int().min(1).max(420),
+    total: z.number().int().min(2).max(420),
   }).nullish(),
   divisaoNome: z.string().trim().max(120).nullish(),
 });

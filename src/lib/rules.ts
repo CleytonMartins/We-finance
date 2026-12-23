@@ -1,14 +1,12 @@
 // Regras de negocio puras (sem I/O), extraidas de repo.ts e das telas para
 // poderem ser testadas isoladamente do banco e do React.
 
-// Divide um total (em CENTAVOS) em n parcelas inteiras. O resto da divisao vai
-// para a ULTIMA parcela, entao a soma das parcelas bate exatamente com o total
-// (1000,00 em 3x -> 33333, 33333, 33334). Nunca deixa o float resolver.
+// Divide um total (em CENTAVOS) em n parcelas inteiras. O resto vai nas
+// PRIMEIRAS parcelas (paridade Meu Controle): 1000,00 em 3x -> 33334, 33333, 33333.
 export function splitInstallmentCents(totalCents: number, n: number): number[] {
   const base = Math.floor(totalCents / n);
-  const parts = new Array(n).fill(base);
-  parts[n - 1] += totalCents - base * n;
-  return parts;
+  const resto = totalCents - base * n;
+  return Array.from({ length: n }, (_, i) => base + (i < resto ? 1 : 0));
 }
 
 // Repete o valor informado em cada parcela. Usado quando o usuario ja esta
@@ -186,7 +184,7 @@ export function resumoDoMes(e: ResumoEntrada) {
   const saiu = e.parcelas + e.contasFixas + outrosGastos; // === e.despesas
   const guardado = e.aportes;
 
-  return { outrasEntradas, outrosGastos, entrou, saiu, guardado, sobra: entrou - saiu - guardado };
+  return { outrasEntradas, outrosGastos, entrou, saiu, guardado, sobra: entrou - saiu }; // guardado é linha separada, não reduz resultado
 }
 
 export type BillStatus = {
