@@ -87,6 +87,7 @@ export function FolhaConta({
   const [carregandoMais, setCarregandoMais] = useState(false);
   const [erro, setErro] = useState("");
   const [cofrinho, setCofrinho] = useState<CofrinhoResumo | null>(null);
+  const [erroCofrinho, setErroCofrinho] = useState("");
   const [detalhe, setDetalhe] = useState<Movimento | null>(null);
   const [editando, setEditando] = useState<Movimento | null>(null);
 
@@ -118,8 +119,8 @@ export function FolhaConta({
             setCofrinho(estado.contas.find((c) => c.accountId === conta.id) ?? null);
           }
         })
-        .catch(() => {
-          /* sem cofrinho: a folha segue só com os movimentos */
+        .catch((e) => {
+          if (vivo) setErroCofrinho(mensagemDeErro(e));
         });
     }
     return () => {
@@ -281,7 +282,12 @@ export function FolhaConta({
         </p>
       )}
 
-      <div className="order-7 empty:hidden"><ErroBanner mensagem={erro} /></div>
+      <div className="order-7 empty:hidden"><ErroBanner mensagem={erro} />
+      {erroCofrinho && (
+        <p role="alert" className="order-2 mt-2 rounded-xl border border-clay/25 bg-clay/8 px-3 py-2 text-sm text-clay">
+          ⚠ Não consegui carregar o rendimento do cofrinho ({erroCofrinho}). Os movimentos abaixo estão certos.
+        </p>
+      )}</div>
 
       {movimentos === null && !erro && (
         <p className="card order-8 mt-3 px-5 py-6 text-center text-sm text-sage" aria-busy="true">

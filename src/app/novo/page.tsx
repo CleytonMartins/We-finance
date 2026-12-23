@@ -7,7 +7,9 @@ import CapturaRapida from "@/components/CapturaRapida";
 import LeitorCamera from "@/components/LeitorCamera";
 import LancamentoForm from "@/components/LancamentoForm";
 import Money from "@/components/Money";
-import { getJson } from "@/lib/http";
+import { getJson, mensagemDeErro } from "@/lib/http";
+import { EstadoCarregando, EstadoErro, EstadoVazio } from "@/components/EstadoLista";
+import { normalizarTextoBusca } from "@/lib/filtrosExtrato";
 import { formatDateBR } from "@/lib/formato";
 import { t } from "@/lib/i18n";
 import { estadoInicialLancar } from "@/lib/navegacao";
@@ -46,23 +48,38 @@ function Lancar() {
   const [qtd, setQtd] = useState(50);
   const [fraseAberta, setFraseAberta] = useState(false);
   const [leitorAberto, setLeitorAberto] = useState(false);
+  // Erro nunca vira lista vazia (Pacote 2): ultimos e as listas dos
+  // extras tem estado proprio com tentar de novo.
+  const [carregandoUltimos, setCarregandoUltimos] = useState(true);
+  const [erroUltimos, setErroUltimos] = useState("");
+  const [erroExtras, setErroExtras] = useState("");
   const carregarUltimos = useCallback(async () => {
-    try { setUltimos(await getJson<any[]>(`/api/transacoes?limit=${qtd}`)); } catch {}
+    setCarregandoUltimos(true);
+    try {
+      setUltimos(await getJson<any[]>(`/api/transacoes?limit=${qtd}`));
+      setErroUltimos("");
+    } catch (e) {
+      setErroUltimos(mensagemDeErro(e));
+    } finally {
+      setCarregandoUltimos(false);
+    }
   }, [qtd]);
-  useEffect(() => {
-    (async () => {
-      try {
-        const [a, c, d] = await Promise.all([
-          getJson<any[]>("/api/contas"), getJson<any[]>("/api/categorias"), getJson<any[]>("/api/entidades"),
-        ]);
-        setAccounts(a); setCategories(c); setDivisoes(d);
-      } catch {}
-    })();
+  const carregarExtras = useCallback(async () => {
+    const [a, c, d] = await Promise.allSettled([
+      getJson<any[]>("/api/contas"), getJson<any[]>("/api/categorias"), getJson<any[]>("/api/entidades"),
+    ]);
+    const falhas: string[] = [];
+    if (a.status === "fulfilled") setAccounts(a.value); else falhas.push("as contas");
+    if (c.status === "fulfilled") setCategories(c.value); else falhas.push("as categorias");
+    if (d.status === "fulfilled") setDivisoes(d.value); else falhas.push("as divisões");
+    setErroExtras(falhas.length ? `Não consegui carregar ${falhas.join(", ")} para frase/boleto. Isso não quer dizer que estejam vazias.` : "");
   }, []);
+  useEffect(() => { carregarExtras(); }, [carregarExtras]);
   useEffect(() => { carregarUltimos(); }, [carregarUltimos]);
   const ok = (m: string) => { setSalvo(m); setTimeout(() => setSalvo(""), 3000); carregarUltimos(); };
-  const filtrados = ultimos.filter((x) => !busca ||
-    `${x.description} ${x.account?.name ?? ""} ${x.category?.name ?? ""}`.toLowerCase().includes(busca.toLowerCase()));
+  const buscaNorm = normalizarTextoBusca(busca);
+  const filtrados = ultimos.filter((x) => !buscaNorm ||
+    normalizarTextoBusca(`${x.description} ${x.account?.name ?? ""} ${x.category?.name ?? ""}`).includes(buscaNorm));
 
   return (
     <div>
@@ -89,6 +106,12 @@ function Lancar() {
               </span>
               <span aria-hidden className="text-lg text-pine">›</span>
             </Link>
+            {erroExtras && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-clay/25 bg-clay/8 px-4 py-3 text-sm text-clay">
+                <span>⚠ {erroExtras}</span>
+                <button type="button" onClick={carregarExtras} className="font-semibold underline underline-offset-2">Tentar de novo</button>
+              </div>
+            )}
             <Extra titulo="Falar ou escrever uma frase" desc="“Gastei 50 no mercado” — a gente preenche pra você"
               aberto={fraseAberta} alternar={() => setFraseAberta((v) => !v)}>
               <CapturaRapida contas={accounts} categorias={categories} divisoes={divisoes} aoSalvar={ok} />
@@ -109,6 +132,18 @@ function Lancar() {
               <input aria-label={t("lancar.buscarUltimosAria")} placeholder={t("lancar.buscarPlaceholder")}
                 value={busca} onChange={(e) => setBusca(e.target.value)} className="input" />
               <div className="card divide-y divide-pine/8">
+                {carregandoUltimos && ultimos.length === 0 && (
+                  <EstadoCarregando rotulo="Carregando últimos lançamentos…" />
+                )}
+                {!carregandoUltimos && erroUltimos && ultimos.length === 0 && (
+                  <EstadoErro titulo="Não consegui carregar os últimos lançamentos." mensagem={erroUltimos} aoTentarDeNovo={carregarUltimos} />
+                )}
+                {erroUltimos && ultimos.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm text-clay">
+                    <span>⚠ Não consegui atualizar a lista. Mostrando o que já estava aqui.</span>
+                    <button type="button" onClick={carregarUltimos} className="font-semibold underline underline-offset-2">Tentar de novo</button>
+                  </div>
+                )}
                 {filtrados.map((x) => (
                   <Link key={x.id} href="/extrato" className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-pine/[0.03]">
                     <span className="min-w-0">
@@ -122,8 +157,12 @@ function Lancar() {
                     <Money valor={x.amount} fluxo="auto" />
                   </Link>
                 ))}
-                {filtrados.length === 0 && (
-                  <p className="px-4 py-6 text-center text-sm text-sage">{t("lancar.nadaAquiAinda")}</p>
+                {!carregandoUltimos && !erroUltimos && filtrados.length === 0 && (
+                  buscaNorm ? (
+                    <EstadoVazio titulo="Nenhum lançamento com essa busca." ajuda="Não é erro: nada nos últimos lançamentos casa com o texto. Para buscar no histórico todo, use o Extrato." />
+                  ) : (
+                    <p className="px-4 py-6 text-center text-sm text-sage">{t("lancar.nadaAquiAinda")}</p>
+                  )
                 )}
               </div>
             </section>

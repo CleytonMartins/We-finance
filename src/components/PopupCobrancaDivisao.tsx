@@ -33,6 +33,8 @@ export default function PopupCobrancaDivisao({
   const [incluirPix, setIncluirPix] = useState(true);
   const [editadas, setEditadas] = useState<Record<string, string>>({});
   const [enviadas, setEnviadas] = useState<Record<string, boolean>>({});
+  const [erroContatos, setErroContatos] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
     getJson<{ pessoas: PessoaAcerto[]; pixKey: string | null }>(
@@ -41,9 +43,10 @@ export default function PopupCobrancaDivisao({
       .then((r) => {
         setPixKey(r.pixKey ?? null);
         setPessoas(r.pessoas ?? []);
+        setErroContatos(false);
       })
-      .catch(() => {});
-  }, [cobranca.data]);
+      .catch(() => setErroContatos(true));
+  }, [cobranca.data, tentativa]);
 
   const contato = (nome: string) =>
     pessoas.find((p) => p.pessoa.trim().toLowerCase() === nome.trim().toLowerCase());
@@ -81,6 +84,14 @@ export default function PopupCobrancaDivisao({
         <p className="text-sm text-ink/75">
           Despesa dividida lançada ✓. Quer avisar agora? A cobrança também fica no Acerto do mês.
         </p>
+        {erroContatos && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-clay/25 bg-clay/8 px-3 py-2 text-sm text-clay">
+            <span>⚠ Não consegui carregar telefone e Pix cadastrados — a mensagem pode sair sem eles.</span>
+            <button type="button" onClick={() => setTentativa((n) => n + 1)} className="font-semibold underline underline-offset-2">
+              Tentar de novo
+            </button>
+          </div>
+        )}
         <label className="flex items-center gap-2 text-sm text-ink/80">
           <input
             type="checkbox"

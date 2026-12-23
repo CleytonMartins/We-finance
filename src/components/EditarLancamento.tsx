@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import FolhaDetalhe from "@/components/FolhaDetalhe";
 import CampoMoeda from "@/components/CampoMoeda";
 import ErroBanner from "@/components/ErroBanner";
+import { EstadoErro } from "@/components/EstadoLista";
 import TransferirForm, { type TransferenciaEditavel } from "@/components/TransferirForm";
 import OpcoesContasAgrupadas from "@/components/OpcoesContas";
 import NovaCategoriaRapida from "@/components/NovaCategoriaRapida";
@@ -42,7 +43,10 @@ export default function EditarLancamentoFolha({
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
-  const receita = l.type === "income" || (l.type == null && l.amount > 0);
+  const [receita, setReceita] = useState(
+    l.type === "income" || (l.type == null && l.amount > 0)
+  );
+  const [tentativa, setTentativa] = useState(0);
   const [form, setForm] = useState({
     accountId: l.accountId ?? "",
     categoryId: l.categoryId ?? "",
@@ -53,6 +57,8 @@ export default function EditarLancamentoFolha({
 
   useEffect(() => {
     let vivo = true;
+    setCarregando(true);
+    setErro("");
     (async () => {
       try {
         const [acc, cat] = await Promise.all([
@@ -99,7 +105,7 @@ export default function EditarLancamentoFolha({
       vivo = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [l.id]);
+  }, [l.id, tentativa]);
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -146,6 +152,12 @@ export default function EditarLancamentoFolha({
         <p className="py-8 text-center text-sm text-sage" aria-busy="true">
           Carregando…
         </p>
+      ) : erro && contas.length === 0 ? (
+        <EstadoErro
+          titulo="Não consegui carregar para editar."
+          mensagem={erro}
+          aoTentarDeNovo={() => setTentativa((n) => n + 1)}
+        />
       ) : ehTransferencia ? (
         transferencia ? (
           <TransferirForm
@@ -164,6 +176,34 @@ export default function EditarLancamentoFolha({
         )
       ) : (
         <form onSubmit={salvar} className="grid gap-3 lg:grid-cols-2 lg:gap-x-6">
+          <div className="grid grid-cols-2 gap-1.5 lg:col-span-2" role="tablist" aria-label="Tipo de lançamento">
+            {([
+              [false, "Despesa"],
+              [true, "Receita"],
+            ] as [boolean, string][]).map(([valor, rotulo]) => (
+              <button
+                key={rotulo}
+                type="button"
+                role="tab"
+                aria-selected={receita === valor}
+                onClick={() => {
+                  setReceita(valor);
+                  // Categoria do outro tipo nao acompanha a troca.
+                  setForm((f) => ({
+                    ...f,
+                    categoryId: categorias.some(
+                      (c) => c.id === f.categoryId && Boolean(c.isIncome) === valor
+                    )
+                      ? f.categoryId
+                      : "",
+                  }));
+                }}
+                className={`rounded-xl px-1 py-2.5 text-[13px] font-semibold ${receita === valor ? "bg-pine text-cream" : "bg-pine/[0.06] text-ink/70"}`}
+              >
+                {rotulo}
+              </button>
+            ))}
+          </div>
           <label className="text-sm lg:col-span-2">
             <span className="mb-1 block text-sage">Descrição</span>
             <input

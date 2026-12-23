@@ -230,7 +230,7 @@ export default function CartoesInicio({
     try {
       const [resCartoes, resContas] = await Promise.all([
         getJson<{ cartoes: CartaoResumo[] }>("/api/cartoes"),
-        getJson<ContaSimples[]>("/api/contas").catch(() => [] as ContaSimples[]),
+        getJson<ContaSimples[]>("/api/contas"),
       ]);
       const achado = (resCartoes.cartoes ?? []).find((c) => c.id === cartao.id);
       if (!achado) throw new Error("Não achei este cartão agora. Tente de novo.");
