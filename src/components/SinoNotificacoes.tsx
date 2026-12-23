@@ -6,13 +6,18 @@ import Money from "@/components/Money";
 import NavIcon from "@/components/NavIcons";
 import { getJson, postJson } from "@/lib/http";
 import {
+  agruparReceitasSino,
   agruparSino,
   contaEhAlerta,
   faturasAlerta,
+  receitaEhAlerta,
+  resumoReceitasSino,
   resumoSino,
   type ContaAlerta,
   type FaturaAlerta,
+  type ItemReceitaSino,
   type ItemSino,
+  type ReceitaAlerta,
 } from "@/lib/sino";
 import {
   CHAVE_NOVIDADES_LIDAS,
@@ -21,8 +26,10 @@ import {
   novidadesNaoLidas,
 } from "@/lib/novidades";
 
-// Sininho: vencidos + proximos 7 dias reais PRIMEIRO (prioridade),
-// novidades da versao DEPOIS. Badge conta so vencimentos; novidade nao
+// Sininho: vencidos + proximos 7 dias reais PRIMEIRO (prioridade), em
+// secao "A pagar"; receitas fixas/salario a receber na mesma janela em
+// secao SEPARADA "A receber", com botao "Recebi" que credita a conta;
+// novidades da versao DEPOIS. Badge conta pagar + receber; novidade nao
 // lida ganha pontinho discreto. Pagar rapido de conta ja existia e fica.
 // Painel rolavel por dentro, com cabecalho/rodape fixos, sem cobrir a barra
 // de abas nem estourar a tela (safe-area dos dois lados).
@@ -32,7 +39,7 @@ import {
 // disputando com os dados da tela. Cache de modulo (60s) + deduplicacao da
 // chamada em voo: trocar de aba nao refaz essas chamadas.
 
-type DadosSino = { contas: ContaAlerta[]; faturas: FaturaAlerta[]; em: number };
+type DadosSino = { contas: ContaAlerta[]; faturas: FaturaAlerta[]; receitas: ReceitaAlerta[]; em: number };
 
 const TTL_MS = 60_000;
 let cache: DadosSino | null = null;
@@ -50,11 +57,14 @@ function buscarDados(): Promise<DadosSino> {
   emVoo = Promise.all([
     getJson<ContaAlerta[]>("/api/contas-a-pagar"),
     getJson<{ cartoes: Parameters<typeof faturasAlerta>[0] }>("/api/cartoes?leve=1"),
+    postJson<ReceitaAlerta[]>("/api/sino/receitas", {}),
   ])
-    .then(([contas, cartoes]) => {
+    .then(([contas, cartoes, receitas]) => {
+      const hoje = hojeISO();
       cache = {
         contas: (contas ?? []).filter(contaEhAlerta),
-        faturas: faturasAlerta(cartoes?.cartoes ?? [], hojeISO()),
+        faturas: faturasAlerta(cartoes?.cartoes ?? [], hoje),
+        receitas: (receitas ?? []).filter((r) => receitaEhAlerta(r, hoje)),
         em: Date.now(),
       };
       return cache;
@@ -74,12 +84,22 @@ function textoStatus(item: ItemSino): string {
   return `vence em ${item.dias} dia${item.dias === 1 ? "" : "s"}`;
 }
 
+function textoStatusReceita(item: ItemReceitaSino): string {
+  if (item.dias < 0) {
+    const dias = Math.abs(item.dias);
+    return `atrasada há ${dias} dia${dias === 1 ? "" : "s"}`;
+  }
+  if (item.dias === 0) return "recebe hoje";
+  return `recebe em ${item.dias} dia${item.dias === 1 ? "" : "s"}`;
+}
+
 export default function SinoNotificacoes() {
   const [dados, setDados] = useState<DadosSino | null>(cache);
   const [carregando, setCarregando] = useState(!cache);
   const [erro, setErro] = useState(false);
   const [aberto, setAberto] = useState(false);
   const [pagando, setPagando] = useState<string | null>(null);
+  const [recebendo, setRecebendo] = useState<string | null>(null);
   const [novidadeNova, setNovidadeNova] = useState(false);
   const [novidadesAbertas, setNovidadesAbertas] = useState(false);
 
@@ -151,7 +171,17 @@ export default function SinoNotificacoes() {
     [dados],
   );
   const resumo = useMemo(() => resumoSino(grupos), [grupos]);
-  const n = resumo.totalItens;
+  const gruposReceitas = useMemo(
+    () => agruparReceitasSino(dados?.receitas ?? [], hojeISO()),
+    [dados],
+  );
+  const resumoReceitas = useMemo(
+    () => resumoReceitasSino(gruposReceitas),
+    [gruposReceitas],
+  );
+  const nPagar = resumo.totalItens;
+  const nReceber = resumoReceitas.totalItens;
+  const n = nPagar + nReceber;
 
   async function pagarRapido(id: string) {
     setPagando(id);
@@ -166,6 +196,56 @@ export default function SinoNotificacoes() {
     } finally {
       setPagando(null);
     }
+  }
+
+  async function receberRapido(id: string) {
+    setRecebendo(id);
+    try {
+      // Mesma marcacao de A receber: credita a conta na data de hoje.
+      await postJson("/api/contas-a-pagar/lista", {
+        id,
+        pago: true,
+        data: hojeISO(),
+      });
+      if (cache) {
+        cache = { ...cache, receitas: cache.receitas.filter((r) => r.id !== id) };
+        setDados(cache);
+      }
+    } catch {
+      setErro(true);
+    } finally {
+      setRecebendo(null);
+    }
+  }
+
+  function linhaReceita(item: ItemReceitaSino) {
+    const r = item.receita;
+    return (
+      <li key={`receita-${r.id}`} className="flex items-center gap-2 px-4 py-3">
+        <Link
+          href="/a-pagar"
+          prefetch={false}
+          onClick={() => setAberto(false)}
+          className="min-w-0 flex-1"
+        >
+          <p className="truncate text-sm font-medium text-ink">{r.descricao}</p>
+          <p className={`text-xs ${item.dias < 0 ? "font-semibold text-clay" : "text-sage"}`}>
+            {textoStatusReceita(item)}
+            {r.conta ? ` · cai em ${r.conta}` : ""}
+          </p>
+          <p className="mt-0.5 text-sm font-semibold tnum text-pine">
+            <Money valor={r.valor} fluxo="entrada" />
+          </p>
+        </Link>
+        <button
+          disabled={recebendo === r.id}
+          onClick={() => receberRapido(r.id)}
+          className="shrink-0 rounded-lg bg-honey px-3 py-1.5 text-xs font-semibold text-pine-deep transition-opacity disabled:opacity-60"
+        >
+          {recebendo === r.id ? "Recebendo..." : "Recebi"}
+        </button>
+      </li>
+    );
   }
 
   function linha(item: ItemSino) {
@@ -225,7 +305,7 @@ export default function SinoNotificacoes() {
     <div className="relative">
       <button
         onClick={() => setAberto((v) => !v)}
-        aria-label={`Contas a vencer${n ? `: ${n}` : ""}`}
+        aria-label={`Vencimentos e recebimentos${n ? `: ${n}` : ""}`}
         aria-expanded={aberto}
         aria-haspopup="dialog"
         className="relative rounded-lg p-1.5 text-cream/70 transition-colors hover:bg-cream/10 hover:text-cream"
@@ -266,14 +346,15 @@ export default function SinoNotificacoes() {
           />
           <div
             role="dialog"
-            aria-label="Contas a vencer"
+            aria-label="Vencimentos e recebimentos"
             className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+4.25rem)] z-50 flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-9.5rem)] flex-col overflow-hidden rounded-2xl border border-pine/10 bg-cream text-ink shadow-hero sm:inset-x-auto sm:right-4 sm:w-96"
           >
             <div className="flex shrink-0 items-start justify-between gap-3 border-b border-pine/10 px-4 py-3">
               <div>
-                <p className="eyebrow">Contas a vencer</p>
-                {n > 0 && (
+                <p className="eyebrow">Vencimentos e recebimentos</p>
+                {nPagar > 0 && (
                   <p className="mt-1 text-xs leading-snug text-sage">
+                    <span className="font-semibold text-ink">A pagar:</span>{" "}
                     {resumo.vencidos > 0 && (
                       <span className="font-semibold text-clay">
                         {resumo.vencidos} vencida{resumo.vencidos === 1 ? "" : "s"}
@@ -285,6 +366,24 @@ export default function SinoNotificacoes() {
                     {" · total "}
                     <span className="font-semibold tnum text-ink">
                       <Money valor={resumo.totalValor} fluxo="saida" />
+                    </span>
+                  </p>
+                )}
+                {nReceber > 0 && (
+                  <p className="mt-0.5 text-xs leading-snug text-sage">
+                    <span className="font-semibold text-pine">A receber:</span>{" "}
+                    {resumoReceitas.atrasadas > 0 && (
+                      <span className="font-semibold text-clay">
+                        {resumoReceitas.atrasadas} atrasada
+                        {resumoReceitas.atrasadas === 1 ? "" : "s"}
+                      </span>
+                    )}
+                    {resumoReceitas.atrasadas > 0 && resumoReceitas.proximas > 0 && " · "}
+                    {resumoReceitas.proximas > 0 &&
+                      `${resumoReceitas.proximas} nos próximos 7 dias`}
+                    {" · total "}
+                    <span className="font-semibold tnum text-pine">
+                      <Money valor={resumoReceitas.totalValor} fluxo="entrada" />
                     </span>
                   </p>
                 )}
@@ -308,10 +407,16 @@ export default function SinoNotificacoes() {
                 <p className="px-4 py-6 text-center text-sm text-sage">
                   {erro
                     ? "Não consegui conferir agora. Tente de novo em instantes."
-                    : "Nada vencido nem vencendo nos próximos 7 dias."}
+                    : "Nada a pagar nem a receber nos próximos 7 dias."}
                 </p>
               ) : (
-                grupos.map((grupo) => (
+                <>
+                {nPagar > 0 && (
+                  <p className="px-4 pb-0 pt-3 text-[0.72rem] font-bold uppercase tracking-[0.14em] text-ink">
+                    A pagar
+                  </p>
+                )}
+                {grupos.map((grupo) => (
                   <div key={grupo.chave}>
                     <div className="flex items-baseline justify-between px-4 pb-1 pt-3">
                       <p
@@ -327,7 +432,34 @@ export default function SinoNotificacoes() {
                     </div>
                     <ul className="divide-y divide-pine/[0.07]">{grupo.itens.map(linha)}</ul>
                   </div>
-                ))
+                ))}
+                {nReceber > 0 && (
+                  <div className={nPagar > 0 ? "mt-1 border-t border-pine/10" : ""}>
+                    <p className="px-4 pb-0 pt-3 text-[0.72rem] font-bold uppercase tracking-[0.14em] text-pine">
+                      A receber
+                    </p>
+                    {gruposReceitas.map((grupo) => (
+                      <div key={grupo.chave}>
+                        <div className="flex items-baseline justify-between px-4 pb-1 pt-3">
+                          <p
+                            className={`text-[0.68rem] font-semibold uppercase tracking-[0.14em] ${
+                              grupo.chave === "atrasadas" ? "text-clay" : "text-sage"
+                            }`}
+                          >
+                            {grupo.titulo}
+                          </p>
+                          <p className="text-xs font-semibold tnum text-pine/80">
+                            <Money valor={grupo.total} fluxo="entrada" />
+                          </p>
+                        </div>
+                        <ul className="divide-y divide-pine/[0.07]">
+                          {grupo.itens.map(linhaReceita)}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                </>
               )}
               {erro && n > 0 && (
                 <p className="px-4 py-2 text-center text-xs text-clay">
@@ -390,7 +522,7 @@ export default function SinoNotificacoes() {
               onClick={() => setAberto(false)}
               className="block shrink-0 border-t border-pine/10 px-4 py-3 text-center text-sm font-semibold text-honey-deep hover:bg-pine/[0.03]"
             >
-              Ver todas em A pagar
+              Ver em A pagar e A receber
             </Link>
           </div>
         </>

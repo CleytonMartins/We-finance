@@ -62,6 +62,7 @@ export const config = {
     "/api/exclusoes/:path*",
     // Paridade: cofrinho CDI persistido.
     "/api/cofrinho/:path*",
+    "/api/sino/:path*",
     "/reparar/:path*",
   ],
 };

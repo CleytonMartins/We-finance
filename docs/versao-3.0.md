@@ -7,7 +7,7 @@ A 3.0 junta as ideias já impostas/validadas no **Meu Controle Financeiro** com 
 
 ## Sininho
 
-Vencidos primeiro e próximos 7 dias reais, com Pagar agora; **depois** dos vencimentos, a seção **✨ Novas atualizações · versão 3.0.0** com todas as melhorias abaixo. O badge conta só vencimentos; novidade não lida ganha um pontinho discreto.
+Seção **A pagar**: vencidos primeiro e próximos 7 dias reais, com Pagar agora. Seção separada **A receber**: receita fixa/salário atrasado ou recebendo em até 7 dias, com botão **Recebi** que credita a conta. **Depois**, a seção **✨ Novas atualizações · versão 3.0.0** com todas as melhorias abaixo. O badge conta pagar + receber; novidade não lida ganha um pontinho discreto.
 
 ## Tudo o que mudou
 
@@ -41,7 +41,7 @@ Despesa, Receita, Transferência e Estorno são tipos visíveis no Lançar; sal�
 
 ### Sininho só com o que vence
 
-Vencidos primeiro e próximos 7 dias reais, com Pagar agora e painel rolável que não cobre as abas. Novidades de versão vêm depois dos vencimentos, como esta.
+A pagar: vencidos primeiro e próximos 7 dias reais, com Pagar agora. A receber, separado: receita fixa e salário atrasados ou recebendo em até 7 dias, com botão Recebi que credita a conta. Novidades de versão vêm depois, como esta.
 
 ### Dividir e cobrar no WhatsApp
 
@@ -97,6 +97,6 @@ Massa de dados para testar todas as simulações: divisões Casa/Pessoal/PJ; con
 1. Entrar no celular e conferir o Início (disponível, cofrinho, entrou/saiu/resultado, faturas, cards de cartão).
 2. Ver fatura por mês (A pagar/Pagos/Todas) e abrir conta/cartão/cofrinho por cima.
 3. Lançar despesa, receita, transferência (prévia de saldos) e despesa dividida (pop-up WhatsApp).
-4. Sininho: vencimentos primeiro, novidades 3.0 depois; pagar uma conta pelo sininho.
+4. Sininho: A pagar primeiro, A receber (salário/receita fixa) separado com Recebi, novidades 3.0 depois; pagar uma conta e marcar um recebimento pelo sininho.
 5. Extrato agrupado por dia, editar em folha sobreposta, gerar PDF e importar CSV/OFX.
 6. Acerto: cobrar no WhatsApp, marcar acertado, excluir lançamento/acerto com Desfazer.

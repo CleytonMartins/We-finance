@@ -1,6 +1,8 @@
 // Regra do sininho (somente leitura/agrupamento): SO o que ja venceu ou
 // vence nos proximos 7 dias, de verdade - conta nao paga e fatura com
-// valor restante. Nada de novidade/aviso generico aqui dentro.
+// valor restante, numa secao "A pagar"; receita fixa/salario a receber na
+// mesma janela, em secao SEPARADA "A receber" (nunca como conta a pagar).
+// Nada de novidade/aviso generico aqui dentro.
 
 export type ContaAlerta = {
   id: string;
@@ -179,6 +181,92 @@ export function resumoSino(grupos: GrupoSino[]): {
     totalItens,
     vencidos,
     proximos: totalItens - vencidos,
+    totalValor: grupos.reduce((s, g) => s + g.total, 0),
+  };
+}
+
+
+/** Ocorrencia de receita fixa (salario etc.) ainda nao recebida. */
+export type ReceitaAlerta = {
+  id: string;
+  descricao: string;
+  valor: number;
+  vencimento: string;
+  status: "recebida" | "a_receber" | "atrasada";
+  conta?: string | null;
+  categoria?: string | null;
+  billId?: string | null;
+};
+
+export type ItemReceitaSino = { receita: ReceitaAlerta; dias: number; valor: number };
+
+export type GrupoReceitasSino = {
+  chave: "atrasadas" | "hoje" | "proximos7";
+  titulo: string;
+  itens: ItemReceitaSino[];
+  total: number;
+};
+
+function diasAte(dataISO: string, hojeISO: string): number {
+  return Math.round(
+    (new Date(`${dataISO.slice(0, 10)}T12:00:00Z`).getTime() -
+      new Date(`${hojeISO.slice(0, 10)}T12:00:00Z`).getTime()) /
+      86_400_000,
+  );
+}
+
+/** Receita entra no sino: nao recebida E (atrasada OU recebe em 0..7 dias). */
+export function receitaEhAlerta(r: ReceitaAlerta, hojeISO: string): boolean {
+  if (r.status === "recebida" || !(r.valor > 0)) return false;
+  return diasAte(r.vencimento, hojeISO) <= JANELA_SINO_DIAS;
+}
+
+/** Agrupa as receitas em Atrasadas / Recebe hoje / Proximos 7 dias. */
+export function agruparReceitasSino(
+  receitas: ReceitaAlerta[],
+  hojeISO: string,
+): GrupoReceitasSino[] {
+  const itens: ItemReceitaSino[] = (receitas ?? [])
+    .filter((r) => receitaEhAlerta(r, hojeISO))
+    .map((receita) => ({
+      receita,
+      dias: diasAte(receita.vencimento, hojeISO),
+      valor: Math.abs(receita.valor),
+    }))
+    .sort((a, b) => a.dias - b.dias);
+
+  const definicoes: Array<
+    Omit<GrupoReceitasSino, "itens" | "total"> & { entra: (i: ItemReceitaSino) => boolean }
+  > = [
+    { chave: "atrasadas", titulo: "Atrasadas", entra: (i) => i.dias < 0 },
+    { chave: "hoje", titulo: "Recebe hoje", entra: (i) => i.dias === 0 },
+    { chave: "proximos7", titulo: "Próximos 7 dias", entra: (i) => i.dias > 0 },
+  ];
+
+  return definicoes
+    .map(({ entra, ...grupo }) => {
+      const doGrupo = itens.filter(entra);
+      return {
+        ...grupo,
+        itens: doGrupo,
+        total: doGrupo.reduce((soma, i) => soma + i.valor, 0),
+      };
+    })
+    .filter((g) => g.itens.length > 0);
+}
+
+export function resumoReceitasSino(grupos: GrupoReceitasSino[]): {
+  totalItens: number;
+  atrasadas: number;
+  proximas: number;
+  totalValor: number;
+} {
+  const atrasadas = grupos.find((g) => g.chave === "atrasadas")?.itens.length ?? 0;
+  const totalItens = grupos.reduce((s, g) => s + g.itens.length, 0);
+  return {
+    totalItens,
+    atrasadas,
+    proximas: totalItens - atrasadas,
     totalValor: grupos.reduce((s, g) => s + g.total, 0),
   };
 }

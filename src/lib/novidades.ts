@@ -46,7 +46,7 @@ export const NOVIDADES_3_0: Novidade[] = [
   {
     titulo: "Sininho só com o que vence",
     texto:
-      "Vencidos primeiro e próximos 7 dias reais, com Pagar agora e painel rolável que não cobre as abas. Novidades de versão vêm depois dos vencimentos, como esta.",
+      "A pagar: vencidos primeiro e próximos 7 dias reais, com Pagar agora. A receber, separado: receita fixa e salário atrasados ou recebendo em até 7 dias, com botão Recebi que credita a conta. Novidades de versão vêm depois, como esta.",
   },
   {
     titulo: "Dividir e cobrar no WhatsApp",

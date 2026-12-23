@@ -3493,6 +3493,50 @@ export async function contasAPagarDoMes(
   };
 }
 
+// Receitas fixas (salario etc.) para o sininho: ocorrencias ainda nao
+// recebidas, atrasadas ou recebendo nos proximos 7 dias - secao separada
+// dos vencimentos a pagar. Materializa mes atual + seguinte (idempotente,
+// igual ao Inicio/A pagar) para o salario do comeco do mes que vem ja
+// aparecer na virada; atrasada do mes passado continua chamando. Pre-D0
+// nunca alerta. Marcar "Recebi" e' o marcarPagamento da ocorrencia, que
+// credita a conta - nao e' o last_paid_at do molde.
+export async function receitasFixasParaSino(householdId: string): Promise<Row[]> {
+  const hoje = dataDeHojeSP();
+  const mes = hoje.slice(0, 7);
+  await Promise.all([
+    gerarContasFixasDoMes(householdId, mes),
+    gerarContasFixasDoMes(householdId, addMonthKey(mes, 1)),
+  ]);
+  const limite = somarDias(hoje, 7);
+  const desdeMes = addMonthKey(mes, -1);
+  const rows = await sql`
+    SELECT t.id, t.description, t.amount_cents,
+           coalesce(t.due_date, t.date) AS vencimento,
+           t.bill_id, a.name AS conta, c.name AS categoria
+    FROM transactions t
+    JOIN accounts a ON a.id = t.account_id
+    LEFT JOIN categories c ON c.id = t.category_id
+    JOIN households h ON h.id = a.household_id
+    WHERE a.household_id = ${householdId} AND t.type = 'income'
+      AND t.bill_id IS NOT NULL AND t.paid_at IS NULL
+      AND (h.inicio_controle IS NULL
+           OR substr(coalesce(t.due_date, t.date), 1, 7) >= h.inicio_controle)
+      AND substr(coalesce(t.due_date, t.date), 1, 7) >= ${desdeMes}
+      AND coalesce(t.due_date, t.date) <= ${limite}
+    ORDER BY vencimento ASC, t.description ASC
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    descricao: r.description,
+    valor: toReais(Math.abs(Number(r.amount_cents))),
+    vencimento: r.vencimento,
+    status: r.vencimento < hoje ? "atrasada" : "a_receber",
+    conta: r.conta,
+    categoria: r.categoria,
+    billId: r.bill_id,
+  }));
+}
+
 // Marca/desmarca pagamento. paid_at e' o fato "o dinheiro moveu": a
 // transicao move o saldo junto (recorrente, parcela e boleto nascem sem
 // debitar; avulsa nasce paga e desmarcar devolve o dinheiro). Linha de
