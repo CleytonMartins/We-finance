@@ -33,8 +33,8 @@ export const authOptions: NextAuthOptions = {
         if (!credentials?.email || !credentials?.password) return null;
         const email = credentials.email.trim().toLowerCase();
 
-        // Com a senha inicial padrao sendo publica, brute force de login e o
-        // caminho obvio de sequestro. Limites GLOBAIS (Postgres, 0024):
+        // Brute force de login e o caminho obvio de sequestro de conta
+        // financeira. Limites GLOBAIS (Postgres, 0024):
         // 5 FALHAS por email a cada 15 min + 20 por IP (impede varrer
         // muitos emails de uma origem). So falha conta: login
         // bem-sucedido nao consome tentativa e zera o contador do
@@ -63,14 +63,21 @@ export const authOptions: NextAuthOptions = {
           return null;
         }
 
-        const valid = await bcrypt.compare(credentials.password, user.passwordHash);
+        // Conta aguardando definir a senha tem marcador invalido no
+        // lugar do hash (migration 0047): nenhuma senha confere, e o
+        // compare roda contra o dummy para nao vazar pelo tempo.
+        const hashValido = /^\$2[aby]\$/.test(user.passwordHash ?? "");
+        const valid = await bcrypt.compare(
+          credentials.password,
+          hashValido ? user.passwordHash : HASH_DUMMY
+        );
         if (!valid) {
           await falhou();
           return null;
         }
 
-        // Sem email confirmado nao entra - e o clique no link que prova que o
-        // email e' da pessoa (a senha padrao sozinha nao prova nada).
+        // Sem email confirmado nao entra: definir a senha pelo link
+        // unico do email e o que confirma o endereco.
         if (!user.emailVerifiedAt) {
           await falhou();
           throw new Error("EMAIL_NAO_VERIFICADO");
