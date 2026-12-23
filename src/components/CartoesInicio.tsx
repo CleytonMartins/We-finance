@@ -95,12 +95,13 @@ function CartaoFrente({
           aria-hidden={mostrandoVerso}
           className={`absolute inset-0 overflow-hidden rounded-3xl bg-gradient-to-br from-pine to-pine-deep p-3.5 text-cream shadow-card [backface-visibility:hidden] ${mostrandoVerso ? "pointer-events-none" : ""}`}
         >
-          <BotaoLancamentoRapido
-            claro
-            rotulo={`Lançar rápido no cartão ${cartao.name}`}
-            tabIndex={mostrandoVerso ? -1 : 0}
-            aoClicar={aoLancar}
-          />
+          {!mostrandoVerso && (
+            <BotaoLancamentoRapido
+              claro
+              rotulo={`Lançar rápido no cartão ${cartao.name}`}
+              aoClicar={aoLancar}
+            />
+          )}
           <button
             type="button"
             tabIndex={mostrandoVerso ? -1 : 0}
