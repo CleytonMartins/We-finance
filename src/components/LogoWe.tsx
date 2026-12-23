@@ -39,17 +39,35 @@ function Grupo({
 export default function LogoWe({
   variante = "fundo-escuro",
   simbolo = false,
+  semFundo = false,
   className = "",
   titulo = "We Finance",
 }: {
   variante?: Variante;
   simbolo?: boolean;
+  /** So o "We", sem a placa quadrada (sidebar recolhida no desktop). */
+  semFundo?: boolean;
   className?: string;
   titulo?: string;
 }) {
   const escuro = variante === "fundo-escuro";
   const corWe = escuro ? LOGO_CORES.honeySoft : LOGO_CORES.honeyDeep;
   const corFinance = escuro ? LOGO_CORES.cream : LOGO_CORES.pine;
+
+  if (simbolo && semFundo) {
+    return (
+      <svg viewBox="0 0 1120 820" className={className} role="img" aria-label={titulo}>
+        <title>{titulo}</title>
+        <Grupo
+          glyphs={WE_GLYPHS}
+          x={LOGO_LOCKUP.weX}
+          baseline={LOGO_LOCKUP.baseline}
+          escala={1}
+          cor={corWe}
+        />
+      </svg>
+    );
+  }
 
   if (simbolo) {
     return (

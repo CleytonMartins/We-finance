@@ -156,8 +156,8 @@ export default function NavBar() {
         {...aquecerAoApontar(item.href)}
         onClick={aoNavegar(item.href)}
         aria-current={ativo ? "page" : undefined}
-        title={soIcone ? t(item.label) : undefined}
-        className={`flex items-center ${soIcone?"justify-center px-1 py-1.5":"gap-2.5 px-2.5"} ${compacto?"py-1.5":"py-2.5"} rounded-xl transition-colors ${
+        title={soIcone ? `${t(item.label)} — ${t(item.desc)}` : undefined}
+        className={`flex items-center ${soIcone?"justify-center px-1 py-1.5":"gap-2.5 px-2.5"} ${compacto && !soIcone ? "py-2" : compacto ? "py-1.5" : "py-2.5"} rounded-xl transition-colors ${
           ativo ? "bg-cream/10 text-honey-soft" : "text-cream/90 hover:bg-cream/5"
         }`}
       >
@@ -170,7 +170,9 @@ export default function NavBar() {
         </span>
         {!soIcone && <span className="min-w-0">
           <span className="block truncate text-sm font-medium leading-tight">{t(item.label)}</span>
-          {!compacto && <span className="mt-0.5 block text-xs leading-snug text-cream/55 line-clamp-2">{t(item.desc)}</span>}
+          {/* Explicacao de cada item tambem na sidebar expandida (compacto);
+              recolhida, ela vira o tooltip do icone. */}
+          <span className={`mt-0.5 block leading-snug text-cream/55 line-clamp-2 ${compacto ? "text-[0.7rem]" : "text-xs"}`}>{t(item.desc)}</span>
         </span>}
       </Link>
     );
@@ -214,17 +216,39 @@ export default function NavBar() {
 
   return (
     <>
+      {/* Desktop: o "We" mora sempre no canto claro acima da sidebar (o
+          header verde comeca depois dela); o nome completo fica
+          centralizado na faixa verde. */}
+      <Link
+        href="/inicio"
+        prefetch
+        onClick={aoNavegar("/inicio")}
+        aria-label="We Finance — início"
+        className={`fixed left-0 top-0 z-50 hidden h-[calc(3.25rem+env(safe-area-inset-top))] items-center border-b border-pine/10 bg-ivory pt-[env(safe-area-inset-top)] leading-none transition-[width] lg:flex ${
+          sidebarAberta ? "w-56 justify-start px-6" : "w-[4.25rem] justify-center"
+        }`}
+      >
+        <LogoWe variante="fundo-claro" simbolo semFundo className="h-7 w-auto" />
+      </Link>
       <header className="sticky top-0 z-40 bg-pine pt-[env(safe-area-inset-top)] text-cream shadow-hero">
-        <div className="flex w-full items-center justify-between gap-3 px-4 py-2 lg:px-6">
+        <Link
+          href="/inicio"
+          prefetch
+          onClick={aoNavegar("/inicio")}
+          aria-label="We Finance — início"
+          className="absolute left-1/2 top-[calc(50%+env(safe-area-inset-top)/2)] hidden -translate-x-1/2 -translate-y-1/2 leading-none lg:block"
+        >
+          <LogoWe variante="fundo-escuro" className="h-7 w-auto" />
+        </Link>
+        <div className="flex w-full items-center justify-between gap-3 px-4 py-2 lg:justify-end lg:px-6">
           <Link
             href="/inicio"
             prefetch
             onClick={aoNavegar("/inicio")}
-            className="leading-none"
+            className="leading-none lg:hidden"
             aria-label="We Finance — início"
           >
-            <span className="lg:hidden"><LogoWe variante="fundo-escuro" className="h-7 w-auto" /></span>
-            <span className="hidden lg:block">{sidebarAberta ? <LogoWe variante="fundo-escuro" className="h-7 w-auto" /> : <LogoWe variante="fundo-escuro" simbolo className="h-8 w-8 rounded-lg" />}</span>
+            <LogoWe variante="fundo-escuro" className="h-7 w-auto" />
           </Link>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -391,7 +415,7 @@ export default function NavBar() {
           </div>
         </aside>
       )}
-      <style>{`@media (min-width:1024px){ body{ padding-left:${sidebarAberta ? 14 : 4.25}rem; } }`}</style>
+      <style>{`@media (min-width:1024px){ body{ padding-left:${sidebarAberta ? 14 : 4.25}rem; transition:padding-left .2s ease; } }`}</style>
       <AvisoDesfazer />
     </>
   );
