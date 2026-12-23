@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { NOVIDADES_3_0, VERSAO_ATUAL } from "@/lib/novidades";
+import LogoWe from "@/components/LogoWe";
 
 export const metadata = {
   title: `WeFinance ${VERSAO_ATUAL} — o que mudou`,
@@ -10,7 +11,8 @@ export const metadata = {
 export default function Versao30() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-10">
-      <p className="eyebrow">WeFinance · versão {VERSAO_ATUAL}</p>
+      <LogoWe variante="fundo-claro" className="h-9 w-auto" />
+      <p className="eyebrow mt-5">WeFinance · versão {VERSAO_ATUAL}</p>
       <h1 className="mt-2 font-serif text-3xl leading-tight">
         A 3.0 junta as ideias do Meu Controle Financeiro com as ideias do
         WeFinance

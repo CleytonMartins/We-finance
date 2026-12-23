@@ -9,6 +9,7 @@ import AvisoDesfazer from "./AvisoDesfazer";
 import AdicionarApp from "./AdicionarApp";
 import TemaToggle from "./TemaToggle";
 import NavIcon from "./NavIcons";
+import LogoWe from "./LogoWe";
 import { t } from "@/lib/i18n";
 import {
   ABAS_MOBILE,
@@ -221,10 +222,10 @@ export default function NavBar() {
             href="/inicio"
             prefetch
             onClick={aoNavegar("/inicio")}
-            className="flex items-baseline gap-1 leading-none"
+            className="leading-none"
+            aria-label="We Finance — início"
           >
-            <span className="font-serif text-2xl italic text-honey-soft">We</span>
-            <span className="font-serif text-2xl text-cream">Finance</span>
+            <LogoWe variante="fundo-escuro" className="h-7 w-auto" />
           </Link>
 
           <div className="flex items-center gap-2 sm:gap-3">

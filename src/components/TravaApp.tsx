@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {useSession} from "next-auth/react";
+import LogoWe from "./LogoWe";
 async function hash(pin:string){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(`wf:${pin}`));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");}
 export default function TravaApp({children}:{children:React.ReactNode}){
  const {status}=useSession();const [travado,setTravado]=useState(false);const [pin,setPin]=useState("");const [erro,setErro]=useState("");const [tour,setTour]=useState(false);
@@ -15,7 +16,7 @@ export default function TravaApp({children}:{children:React.ReactNode}){
  async function faceId(){try{const credId=localStorage.getItem("wf_cred");if(!credId)throw new Error("sem credencial");
   await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{id:Uint8Array.from(atob(credId),c=>c.charCodeAt(0)),type:"public-key"}],userVerification:"required",timeout:60000}});
   sessionStorage.setItem("wf_aberto","1");setTravado(false);}catch{setErro("Face ID não liberou. Use o PIN.");}}
- if(travado)return <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4"><h1 className="font-serif text-3xl">We Finance</h1><p className="mt-2 text-sm text-sage">Digite seu PIN para abrir.</p>
+ if(travado)return <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4"><h1><LogoWe variante="fundo-claro" className="h-9 w-auto"/></h1><p className="mt-2 text-sm text-sage">Digite seu PIN para abrir.</p>
   <input aria-label="PIN" inputMode="numeric" type="password" maxLength={6} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,""))} className="input mt-4 text-center text-2xl tracking-[0.5em]"/>
   {erro&&<p className="mt-2 text-sm text-clay">{erro}</p>}
   <button onClick={abrir} className="btn-primary mt-4 py-3">Abrir</button>
