@@ -57,6 +57,8 @@ export default function NavBar() {
   const router = useRouter();
   const { data: session } = useSession();
   const [maisAberto, setMaisAberto] = useState(false);
+  const [contaAberta, setContaAberta] = useState(false);
+  const menuContaRef = useRef<HTMLDivElement>(null);
   const [busca, setBusca] = useState("");
   const [sidebarAberta, setSidebarAberta] = useState(true);
   useEffect(()=>{try{setSidebarAberta(localStorage.getItem("wf-sidebar")!=="recolhida")}catch{}},[]);
@@ -70,10 +72,28 @@ export default function NavBar() {
   }, [session?.user?.mustChangePassword, router]);
 
   useEffect(() => {
+    setContaAberta(false);
     setMaisAberto(false);
     setBusca("");
     setPendente(null);
   }, [pathname]);
+
+  // Clique fora / Esc fecha o menu da conta.
+  useEffect(() => {
+    if (!contaAberta) return;
+    function fora(e: MouseEvent) {
+      if (!menuContaRef.current?.contains(e.target as Node)) setContaAberta(false);
+    }
+    function esc(e: KeyboardEvent) {
+      if (e.key === "Escape") setContaAberta(false);
+    }
+    document.addEventListener("mousedown", fora);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", fora);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [contaAberta]);
 
   // Esc fecha o "Mais".
   useEffect(() => {
@@ -265,16 +285,45 @@ export default function NavBar() {
             <TemaToggle />
             <SinoNotificacoes />
             {primeiroNome && (
-              <span className="hidden text-sm text-cream/70 xl:inline">
-                {t("nav.ola", { nome: primeiroNome })}
-              </span>
+              <div ref={menuContaRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setContaAberta((v) => !v)}
+                  aria-haspopup="menu"
+                  aria-expanded={contaAberta}
+                  aria-label={`${t("nav.ola", { nome: primeiroNome })} — ${t("nav.conta")}`}
+                  className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 text-sm text-cream/85 transition-colors hover:bg-cream/10 hover:text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-honey-soft"
+                >
+                  <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-full bg-honey font-semibold text-pine-deep">
+                    {primeiroNome.charAt(0).toUpperCase()}
+                  </span>
+                  <span className="hidden xl:inline">{t("nav.ola", { nome: primeiroNome })}</span>
+                  <span aria-hidden className="text-xs text-cream/60">▾</span>
+                </button>
+                {contaAberta && (
+                  <div role="menu" aria-label={t("nav.conta")} className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-64 overflow-hidden rounded-2xl border border-pine/10 bg-ivory text-ink shadow-hero">
+                    <div className="border-b border-pine/10 px-4 py-3">
+                      <p className="truncate font-medium">{session?.user?.name}</p>
+                      {session?.user?.email && <p className="truncate text-xs text-sage">{session.user.email}</p>}
+                    </div>
+                    <Link role="menuitem" href="/minha-casa" prefetch={false} {...aquecerAoApontar("/minha-casa")} onClick={() => setContaAberta(false)} className="block px-4 py-2.5 text-sm transition-colors hover:bg-pine/[0.06] focus-visible:bg-pine/[0.06] focus-visible:outline-none">
+                      {t("nav.perfil")}
+                      <span className="block text-xs text-sage">{t("nav.minhaCasaDesc")}</span>
+                    </Link>
+                    <Link role="menuitem" href="/minha-casa#ajustes" prefetch={false} {...aquecerAoApontar("/minha-casa")} onClick={() => setContaAberta(false)} className="block px-4 py-2.5 text-sm transition-colors hover:bg-pine/[0.06] focus-visible:bg-pine/[0.06] focus-visible:outline-none">
+                      {t("nav.ajustes")}
+                      <span className="block text-xs text-sage">PIN, Face ID, idioma e moeda</span>
+                    </Link>
+                    <Link role="menuitem" href="/casa-e-pessoas" prefetch={false} {...aquecerAoApontar("/casa-e-pessoas")} onClick={() => setContaAberta(false)} className="block px-4 py-2.5 text-sm transition-colors hover:bg-pine/[0.06] focus-visible:bg-pine/[0.06] focus-visible:outline-none">
+                      {t("nav.casaEPessoas")}
+                    </Link>
+                    <button role="menuitem" type="button" onClick={sair} className="flex w-full items-center gap-2 border-t border-pine/10 px-4 py-2.5 text-left text-sm text-clay transition-colors hover:bg-clay/10 focus-visible:bg-clay/10 focus-visible:outline-none">
+                      <NavIcon nome="sair" tamanho={17} /> {t("nav.sair")}
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
-            <button
-              onClick={sair}
-              className="hidden text-sm text-cream/60 transition-colors hover:text-cream lg:inline"
-            >
-              {t("nav.sair")}
-            </button>
           </div>
         </div>
       </header>
