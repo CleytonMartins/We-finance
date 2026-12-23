@@ -12,6 +12,7 @@ import type { ChaveI18n } from "./i18n";
 
 export type NomeIconeNav =
   | "inicio"
+  | "dashboard"
   | "extrato"
   | "lancar"
   | "contas"
@@ -78,6 +79,13 @@ const VENCIMENTOS_RECORRENCIAS: ItemNav = {
   aliases: ["/a-pagar", "/recorrencias", "/contas-a-pagar"],
   busca: "vencimento vencimentos a pagar pagar recorrencia recorrencias fixa fixas salario assinatura aluguel mensalidade repetir repete todo mes due recurring fixed salary subscription",
 };
+export const ITEM_DASHBOARD: ItemNav = {
+  href: "/dashboard",
+  label: "nav.dashboard",
+  desc: "nav.dashboardDesc",
+  icone: "dashboard",
+  busca: "dashboard visoes graficos relatorio evolucao comparativo categorias fluxo projecao charts report",
+};
 const DIVIDIR: ItemNav = {
   href: "/dividir",
   label: "nav.dividirGastos",
@@ -103,7 +111,7 @@ export const ROTAS_PREFETCH_IDLE: string[] = [
 
 /** "Mais" do celular: agrupado, sem repetir o que ja esta nas abas. */
 export const GRUPOS_MAIS: GrupoNav[] = [
-  { titulo: "nav.grupoDiaADia", itens: [VENCIMENTOS_RECORRENCIAS, DIVIDIR] },
+  { titulo: "nav.grupoDiaADia", itens: [ITEM_DASHBOARD, VENCIMENTOS_RECORRENCIAS, DIVIDIR] },
   {
     titulo: "nav.grupoPlanejamento",
     itens: [
@@ -157,7 +165,7 @@ export const GRUPOS_MAIS: GrupoNav[] = [
 export const GRUPOS_SIDEBAR: GrupoNav[] = [
   {
     titulo: "nav.grupoDiaADia",
-    itens: [ITEM_INICIO, ITEM_EXTRATO, ITEM_CONTAS, VENCIMENTOS_RECORRENCIAS, DIVIDIR],
+    itens: [ITEM_INICIO, ITEM_DASHBOARD, ITEM_EXTRATO, ITEM_CONTAS, VENCIMENTOS_RECORRENCIAS, DIVIDIR],
   },
   ...GRUPOS_MAIS.slice(1),
 ];

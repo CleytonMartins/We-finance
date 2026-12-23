@@ -45,6 +45,8 @@ const pt = {
 
   // Navegacao (NavBar)
   "nav.inicio": "Início",
+  "nav.dashboard": "Dashboard",
+  "nav.dashboardDesc": "Visões e gráficos: categorias, contas, cartões, cofrinho, metas e projeção.",
   "nav.inicioDesc": "Como está seu mês: o que entrou, o que saiu e quanto sobra.",
   "nav.extrato": "Extrato",
   "nav.extratoDesc": "Cada gasto e cada entrada, um por um.",
@@ -392,6 +394,8 @@ const en: Record<ChaveI18n, string> = {
   "comum.gerando": "Generating...",
 
   "nav.inicio": "Home",
+  "nav.dashboard": "Dashboard",
+  "nav.dashboardDesc": "Views and charts: categories, accounts, cards, savings, goals and projection.",
   "nav.inicioDesc": "How your month is going: what came in, what went out, and what's left.",
   "nav.extrato": "Statement",
   "nav.extratoDesc": "Every expense and income, one by one.",
@@ -732,6 +736,8 @@ const es: Record<ChaveI18n, string> = {
   "comum.gerando": "Generando...",
 
   "nav.inicio": "Inicio",
+  "nav.dashboard": "Dashboard",
+  "nav.dashboardDesc": "Vistas y gráficos: categorías, cuentas, tarjetas, alcancía, metas y proyección.",
   "nav.inicioDesc": "Cómo va tu mes: qué entró, qué salió y cuánto queda.",
   "nav.extrato": "Extracto",
   "nav.extratoDesc": "Cada gasto y cada ingreso, uno por uno.",

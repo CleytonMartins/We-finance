@@ -49,6 +49,7 @@ export const config = {
     "/api/metas/:path*",
     "/api/contas-a-pagar/:path*",
     "/api/relatorios/:path*",
+    "/api/visoes/:path*",
     "/api/regras/:path*",
     "/api/dividir/:path*",
     "/api/transferencias/:path*",

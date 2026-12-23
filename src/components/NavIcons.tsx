@@ -15,6 +15,13 @@ const TRACOS: Record<NomeIcone, React.ReactNode> = {
       <path d="M10 19v-5h4v5" />
     </>
   ),
+  // Barras de grafico subindo
+  dashboard: (
+    <>
+      <path d="M4 20h16" />
+      <path d="M7 20v-6M12 20V9M17 20v-9" />
+    </>
+  ),
   // Folha com linhas de lancamento
   extrato: (
     <>
