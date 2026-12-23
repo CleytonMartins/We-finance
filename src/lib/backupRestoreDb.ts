@@ -157,7 +157,7 @@ async function carregarEstado(
   const fixasMesesExistentes = new Map<string, string>();
   if (billIds.length > 0) {
     const linhas = await tx`
-      SELECT t.id, t.bill_id, substr(t.date, 1, 7) AS mes FROM transactions t
+      SELECT t.id, t.bill_id, coalesce(t.occurrence_month, substr(t.date, 1, 7)) AS mes FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.household_id = ${householdId} AND t.bill_id = ANY(${billIds})
     `;
@@ -331,42 +331,83 @@ export async function restaurarBackup(
   }
 }
 
-// Reimportacao do Meu Controle e' sincronizacao dos ids mc-*: o que a
-// conversao nova nao traz mais (antes da trava D0, ocorrencia futura de
-// fixa) sai; pago/consumir_limite e modelo de fixa sao atualizados.
-// So toca linhas mc-* da propria casa; lancamento manual fica intacto.
+// Reimportacao do Meu Controle e' sincronizacao: ids mc-* sao
+// REMAPEADOS para UUID deterministico na restauracao (casa de origem !=
+// casa de destino), entao toda reconciliacao precisa mapear os ids -
+// procurar prefixo mc-* no banco nunca encontra nada (causa da
+// divergencia da primeira importacao: futuros/pre-D0 permaneceram).
+// Limpeza so de linha de fixa/parcela importada; manual fica intacto.
 async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, backup: BackupValidado) {
   const txs = backup.secoes.transacoes.filter((t) => String(t.id).startsWith("mc-"));
   if (txs.length === 0) return;
-  const ids = txs.map((t) => String(t.id));
-  await tx`
-    DELETE FROM transactions t USING accounts a
-    WHERE t.account_id = a.id AND a.household_id = ${householdId}
-      AND (t.id LIKE 'mc-lanc-%' OR t.id LIKE 'mc-pagfat-%')
-      AND t.id <> ALL(${ids})
-  `;
-  for (const t of txs) {
-    await tx`
-      UPDATE transactions SET paid_at = ${(t.paid_at as string | null) ?? null},
-        consumir_limite = ${t.consumir_limite !== false}
-      WHERE id = ${String(t.id)}
-    `;
-  }
-  for (const c of backup.secoes.contas.filter((x) => String(x.id).startsWith("mc-conta-"))) {
+  const idFinal = (secao: SecaoBackup, id: string) => idRemapeado(householdId, secao, id);
+  const ids = txs.map((t) => idFinal("transacoes", String(t.id)));
+  const contas = backup.secoes.contas.filter((x) => String(x.id).startsWith("mc-conta-"));
+  const contaIds = contas.map((c) => idFinal("contas", String(c.id)));
+  const fixas = backup.secoes.contasAPagar.filter((x) => String(x.id).startsWith("mc-fixa-"));
+  const fixaIds = fixas.map((b) => idFinal("contasAPagar", String(b.id)));
+  const hoje = new Date(new Date(backup.exportadoEm ?? nowIso()).getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+  const d0 = fixas.map((b) => b.gerar_a_partir_de as string).filter(Boolean).sort()[0] ?? null;
+
+  for (const c of contas) {
     await tx`
       UPDATE accounts SET type = ${String(c.type)}
-      WHERE id = ${String(c.id)} AND household_id = ${householdId}
+      WHERE id = ${idFinal("contas", String(c.id))} AND household_id = ${householdId}
     `;
   }
-  for (const b of backup.secoes.contasAPagar.filter((x) => String(x.id).startsWith("mc-fixa-"))) {
+  for (const b of fixas) {
     await tx`
       UPDATE bills SET fim = ${(b.fim as string | null) ?? null},
         gerar_a_partir_de = ${(b.gerar_a_partir_de as string | null) ?? null},
         consumir_limite = ${b.consumir_limite !== false}
-      WHERE id = ${String(b.id)} AND household_id = ${householdId}
+      WHERE id = ${idFinal("contasAPagar", String(b.id))} AND household_id = ${householdId}
     `;
   }
-  // Saldo espelho de todas as contas importadas, com a semantica nova.
+  for (const t of txs) {
+    await tx`
+      UPDATE transactions SET paid_at = ${(t.paid_at as string | null) ?? null},
+        consumir_limite = ${t.consumir_limite !== false},
+        occurrence_month = ${(t.occurrence_month as string | null) ?? null},
+        fingerprint = ${String(t.id)}
+      WHERE id = ${idFinal("transacoes", String(t.id))}
+    `;
+  }
+  // Futuros/pre-D0 da primeira importacao e ocorrencias geradas alem do
+  // mes seguinte: so linha de fixa importada (bill_id) ou parcela
+  // pre-D0; lancamento manual e parcela de cartao futura ficam.
+  await tx`
+    DELETE FROM transactions t
+    WHERE t.account_id = ANY(${contaIds})
+      AND t.id <> ALL(${ids})
+      AND (
+        (t.bill_id = ANY(${fixaIds}) AND (
+          (${d0}::text IS NOT NULL AND coalesce(t.occurrence_month, substr(t.date,1,7)) < ${d0})
+          OR t.date > ${hoje}
+        ))
+        OR (${d0}::text IS NOT NULL AND t.installment_group_id IS NOT NULL AND t.date < ${d0 + "-01"})
+      )
+  `;
+  // Fixa gerada duplicando ocorrencia importada antecipada (Meli+):
+  // mesma fixa+competencia, mantem a importada (fingerprint mc-*).
+  await tx`
+    DELETE FROM transactions t
+    WHERE t.bill_id = ANY(${fixaIds})
+      AND coalesce(t.fingerprint, '') NOT LIKE 'mc-%'
+      AND EXISTS (
+        SELECT 1 FROM transactions i
+        WHERE i.bill_id = t.bill_id
+          AND coalesce(i.occurrence_month, substr(i.date,1,7)) = coalesce(t.occurrence_month, substr(t.date,1,7))
+          AND i.fingerprint LIKE 'mc-%'
+      )
+  `;
+  // Ocorrencia gerada depois do fim do modelo (IPTU 10x em dezembro).
+  await tx`
+    DELETE FROM transactions t USING bills b
+    WHERE t.bill_id = b.id AND b.id = ANY(${fixaIds})
+      AND b.fim IS NOT NULL
+      AND coalesce(t.occurrence_month, substr(t.date,1,7)) > b.fim
+      AND coalesce(t.fingerprint, '') NOT LIKE 'mc-%'
+  `;
   await tx`
     UPDATE accounts a SET
       balance = coalesce(a.initial_balance_cents, 0) + coalesce((
@@ -382,6 +423,6 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
         FROM transactions t WHERE t.account_id = a.id
       ), 0),
       updated_at = ${nowIso()}
-    WHERE a.household_id = ${householdId} AND a.id LIKE 'mc-conta-%' AND a.is_manual = true
+    WHERE a.household_id = ${householdId} AND a.id = ANY(${contaIds}) AND a.is_manual = true
   `;
 }

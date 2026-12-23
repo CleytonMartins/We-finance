@@ -3131,9 +3131,9 @@ export async function gerarContasFixasDoMes(
       const r = await tx`
         INSERT INTO transactions
           (id, account_id, category_id, description, type, amount_cents, date, due_date,
-           source, bill_id, is_manual, created_at, consumir_limite)
+           source, bill_id, occurrence_month, is_manual, created_at, consumir_limite)
         VALUES (${newId()}, ${b.conta_destino}, ${b.category_id ?? null}, ${b.name}, ${tipoLancamento},
-                ${Number(b.amount)}, ${data}, ${data}, 'recurring', ${b.id}, true, ${nowIso()}, ${b.consumir_limite !== false})
+                ${Number(b.amount)}, ${data}, ${data}, 'recurring', ${b.id}, ${month}, true, ${nowIso()}, ${b.consumir_limite !== false})
         ON CONFLICT DO NOTHING
         RETURNING id
       `;
@@ -3865,7 +3865,7 @@ export async function monthlyEvolution(householdId: string, month: string, meses
 export async function dashboardMonth(householdId: string, month: string, userId?: string): Promise<Row> {
   // Ocorrencias fixas do mes corrente nascem do modelo (idempotente):
   // salario do dia 30 entra na receita do mes sem importar futuro.
-  if (month === mesDeHojeSP()) for (let i = 0; i <= 6; i++) await gerarContasFixasDoMes(householdId, addMonthKey(month, i));
+  if (month === mesDeHojeSP()) for (let i = 0; i <= 1; i++) await gerarContasFixasDoMes(householdId, addMonthKey(month, i));
   const [overviewRows, categorias, metasRows, billRows, aporteRows, contas, evolucao, projecao, meses, ultimos, patrimonio, compromissos, fixasRows] =
     await Promise.all([
       sql`

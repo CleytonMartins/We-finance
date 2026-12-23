@@ -139,6 +139,10 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
       Array.isArray(l.tags) && l.tags.length ? `Tags: ${l.tags.join(", ")}` : "",
     ].filter(Boolean).join(" · ") || null,
     bill_id: l.rec ? `mc-fixa-${String(l.rec)}` : null,
+    // Competencia da ocorrencia: fixa antecipada (Meli+ de dez em 28/11)
+    // nao pode ser gerada de novo em dezembro.
+    occurrence_month: l.rec ? (mesOk(String(l.ref ?? "").split("|")[1]) ? String(l.ref).split("|")[1] : String(l.data).slice(0, 7)) : null,
+    fingerprint: id,
     consumir_limite: l.consumirLimite !== false,
   });
 
@@ -209,12 +213,14 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
         transacoes.push({
           ...baseTx(l, id), account_id: contaId(l.conta), type: "estorno",
           estorno_of_id: espelhoId, bill_id: null,
+          paid_at: l.pago ? (dataOk(l.payData) ? l.payData : l.data) : null,
         });
       } else {
         usadoEstorno.set(String(original.id), (usadoEstorno.get(String(original.id)) ?? 0) + Math.abs(cents(l.valor)));
         transacoes.push({
           ...baseTx(l, id), account_id: contaId(l.conta), type: "estorno",
           estorno_of_id: `mc-lanc-${String(original.id)}`, bill_id: null,
+          paid_at: l.pago ? (dataOk(l.payData) ? l.payData : l.data) : null,
         });
       }
       continue;
@@ -262,7 +268,7 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     const comum = {
       category_id: null, description: desc, type: "transfer",
       amount_cents: String(Math.abs(cents(p.valor))), date: p.data,
-      source: "transfer", is_manual: true, transfer_group_id: grupo,
+      source: "transfer", is_manual: true, transfer_group_id: grupo, fingerprint: grupo,
     };
     transacoes.push({ ...comum, id: `${grupo}-saida`, account_id: contaId(p.conta), transfer_direction: "saida" });
     transacoes.push({ ...comum, id: `${grupo}-entrada`, account_id: contaId(p.cid), transfer_direction: "entrada" });
