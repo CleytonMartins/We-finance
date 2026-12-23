@@ -19,7 +19,8 @@ import SaldoComprometido, { type SaldoDados } from "@/components/SaldoComprometi
 import SetupGuiado, { type SetupDados } from "@/components/SetupGuiado";
 import { Recarregando, SkeletonCards, SkeletonTabela } from "@/components/Skeleton";
 import { getJson, mensagemDeErro } from "@/lib/http";
-import { formatDateBR, nomesMeses, rotuloMesCurto } from "@/lib/formato";
+import { formatDateBR } from "@/lib/formato";
+import { t, tituloDoMes, rotuloMesCurtoI18n, type ChaveI18n } from "@/lib/i18n";
 import Money from "@/components/Money";
 import type { Fluxo } from "@/lib/dinheiro";
 import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
@@ -89,19 +90,18 @@ const mesAtual = mesDeHojeSP;
 const TTL_CACHE_MS = 60_000;
 
 function tituloMes(chave: string) {
-  const [ano, mes] = chave.split("-");
-  return `${nomesMeses[Number(mes) - 1]} de ${ano}`;
+  return tituloDoMes(chave);
 }
 
 // A tabela antiga misturava pedacos da receita com coisas de outra natureza e
 // nada somava com nada - nao dava para conferir. Agora sao tres blocos que se
 // somam, cada um com seu subtotal, e a sobra sai da conta dos tres.
-type Linha = { rotulo: string; campo: keyof Coluna; dica: string };
+type Linha = { rotulo: ChaveI18n; campo: keyof Coluna; dica: ChaveI18n };
 type Bloco = {
-  titulo: string;
+  titulo: ChaveI18n;
   linhas: Linha[];
   totalCampo: keyof Coluna;
-  totalRotulo: string;
+  totalRotulo: ChaveI18n;
   fluxo: Fluxo;
   /** Guardado subtrai da sobra, entao leva sinal - mas nao e' perda, e por isso
    *  nao leva vermelho. Pintar poupanca de vermelho seria mentir sobre ela. */
@@ -110,41 +110,41 @@ type Bloco = {
 
 const BLOCOS: Bloco[] = [
   {
-    titulo: "Entrou",
+    titulo: "inicio.entrou",
     totalCampo: "entrou",
-    totalRotulo: "Total que entrou",
+    totalRotulo: "inicio.totalEntrou",
     fluxo: "entrada",
     linhas: [
-      { rotulo: "Salário", campo: "salario", dica: "Lançamentos de entrada com a categoria Salário" },
-      { rotulo: "VA", campo: "va", dica: "Entradas numa conta do tipo Vale alimentação" },
-      { rotulo: "VR", campo: "vr", dica: "Entradas numa conta do tipo Vale refeição" },
+      { rotulo: "inicio.salario", campo: "salario", dica: "inicio.dicaSalario" },
+      { rotulo: "inicio.va", campo: "va", dica: "inicio.dicaVa" },
+      { rotulo: "inicio.vr", campo: "vr", dica: "inicio.dicaVr" },
       {
-        rotulo: "Investimentos",
+        rotulo: "inicio.investimentos",
         campo: "investido",
-        dica: "Quanto você APORTOU neste mês (não o saldo que já tem)",
+        dica: "inicio.dicaInvestimentos",
       },
-      { rotulo: "Outras entradas", campo: "outrasEntradas", dica: "Todo o resto que entrou no mês" },
+      { rotulo: "inicio.outrasEntradas", campo: "outrasEntradas", dica: "inicio.dicaOutrasEntradas" },
     ],
   },
   {
-    titulo: "Saiu",
+    titulo: "inicio.saiu",
     totalCampo: "saiu",
-    totalRotulo: "Total que saiu",
+    totalRotulo: "inicio.totalSaiu",
     fluxo: "saida",
     linhas: [
-      { rotulo: "Parcelas", campo: "parcelas", dica: "As parcelas que caem neste mês" },
-      { rotulo: "Contas fixas", campo: "contasFixas", dica: "As recorrentes ainda não marcadas como pagas" },
-      { rotulo: "Outros gastos", campo: "outrosGastos", dica: "Despesas avulsas lançadas no mês" },
+      { rotulo: "inicio.parcelas", campo: "parcelas", dica: "inicio.dicaParcelas" },
+      { rotulo: "inicio.contasFixas", campo: "contasFixas", dica: "inicio.dicaContasFixas" },
+      { rotulo: "inicio.outrosGastos", campo: "outrosGastos", dica: "inicio.dicaOutrosGastos" },
     ],
   },
   {
-    titulo: "Guardado",
+    titulo: "inicio.guardado",
     totalCampo: "guardado",
-    totalRotulo: "Total guardado",
+    totalRotulo: "inicio.totalGuardado",
     fluxo: "saida",
     semCor: true,
     linhas: [
-      { rotulo: "Aportes em metas", campo: "aportes", dica: "O que você separou para as metas neste mês" },
+      { rotulo: "inicio.aportesMetas", campo: "aportes", dica: "inicio.dicaAportes" },
     ],
   },
 ];
@@ -158,13 +158,13 @@ function CardPatrimonio({ patrimonio }: { patrimonio?: Dados["patrimonio"] }) {
 
   return (
     <div className="card p-5">
-      <p className="eyebrow">Patrimônio líquido</p>
+      <p className="eyebrow">{t("inicio.patrimonioLiquido")}</p>
       <p className="mt-2 font-serif text-3xl">
         <Money valor={p?.liquido ?? 0} fluxo="auto" />
       </p>
       <p className="mt-1 text-xs text-sage">
-        <Money valor={p?.ativos ?? 0} fluxo="neutro" semCor /> em ativos −{" "}
-        <Money valor={p?.passivos ?? 0} fluxo="neutro" semCor /> em dívidas
+        <Money valor={p?.ativos ?? 0} fluxo="neutro" semCor /> {t("inicio.emAtivos")} −{" "}
+        <Money valor={p?.passivos ?? 0} fluxo="neutro" semCor /> {t("inicio.emDividas")}
       </p>
 
       {p && (p.itensAtivos.length > 0 || p.itensPassivos.length > 0) && (
@@ -174,15 +174,15 @@ function CardPatrimonio({ patrimonio }: { patrimonio?: Dados["patrimonio"] }) {
             aria-expanded={aberto}
             className="link-honey mt-3 text-xs"
           >
-            {aberto ? "Esconder a conta" : "Ver de onde vem"}
+            {aberto ? t("inicio.esconderConta") : t("inicio.verDeOndeVem")}
           </button>
 
           {aberto && (
             <div className="mt-3 space-y-3 border-t border-pine/10 pt-3 text-sm">
-              <Lado titulo="Ativos" itens={p.itensAtivos} total={p.ativos} fluxo="entrada" />
-              <Lado titulo="Dívidas" itens={p.itensPassivos} total={p.passivos} fluxo="saida" />
+              <Lado titulo={t("inicio.ativos")} itens={p.itensAtivos} total={p.ativos} fluxo="entrada" />
+              <Lado titulo={t("inicio.dividas")} itens={p.itensPassivos} total={p.passivos} fluxo="saida" />
               <div className="flex items-baseline justify-between border-t border-pine/15 pt-2 font-semibold">
-                <span>Líquido</span>
+                <span>{t("inicio.liquido")}</span>
                 <Money valor={p.liquido} fluxo="auto" />
               </div>
             </div>
@@ -208,7 +208,7 @@ function Lado({
     return (
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-sage">{titulo}</p>
-        <p className="mt-1 text-xs text-sage">Nada aqui.</p>
+        <p className="mt-1 text-xs text-sage">{t("inicio.nadaAqui")}</p>
       </div>
     );
   }
@@ -227,7 +227,7 @@ function Lado({
         ))}
       </ul>
       <p className="mt-1 flex items-baseline justify-between border-t border-pine/8 pt-1 font-medium">
-        <span>Total</span>
+        <span>{t("comum.total")}</span>
         <Money valor={total} fluxo={fluxo} />
       </p>
     </div>
@@ -236,13 +236,13 @@ function Lado({
 
 function MetricCard(props: { label: string; value: number; detail?: string; fluxo?: Fluxo; href?: string }) {
   return (
-    <Link href={props.href ?? "/extrato"} className="card block p-5 transition-colors hover:bg-pine/[0.03]" aria-label={`${props.label}: ver composição`}>
+    <Link href={props.href ?? "/extrato"} className="card block p-5 transition-colors hover:bg-pine/[0.03]" aria-label={t("inicio.verComposicaoAria", { rotulo: props.label })}>
       <p className="eyebrow">{props.label}</p>
       <p className="mt-2 font-serif text-3xl">
         <Money valor={props.value} fluxo={props.fluxo ?? "auto"} />
       </p>
       {props.detail && <p className="mt-1 text-xs text-sage">{props.detail}</p>}
-      <p className="mt-2 text-xs font-semibold text-honey-deep">Ver composição ›</p>
+      <p className="mt-2 text-xs font-semibold text-honey-deep">{t("inicio.verComposicao")}</p>
     </Link>
   );
 }
@@ -352,13 +352,13 @@ export default function DashboardPage() {
 
         <section className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="eyebrow text-honey-deep">Início</p>
+            <p className="eyebrow text-honey-deep">{t("nav.inicio")}</p>
             <h1 className="mt-1 font-serif text-4xl text-ink">{tituloMes(mes)}</h1>
             <p className="mt-1 text-sm text-sage">
-              {dados ? `${dados.contas.total} conta(s) cadastrada(s).` : "Carregando..."}
+              {dados ? t("inicio.contasCadastradas", { n: dados.contas.total }) : t("comum.carregando")}
             </p>
           </div>
-          <Link href="/novo" className="btn-primary">+ Lançar</Link>
+          <Link href="/novo" className="btn-primary">{t("nav.lancar")}</Link>
         </section>
 
         {/* Primeiros passos (1.4.0): so casa nova ve, e some sozinho
@@ -370,7 +370,7 @@ export default function DashboardPage() {
           <button
             onClick={() => setMes((m) => addMonthKey(m, -1))}
             className="btn-ghost"
-            aria-label="Mês anterior"
+            aria-label={t("comum.mesAnterior")}
           >
             ‹
           </button>
@@ -378,22 +378,22 @@ export default function DashboardPage() {
             value={mes}
             onChange={(e) => setMes(e.target.value)}
             className="input w-auto"
-            aria-label="Mês exibido"
+            aria-label={t("comum.mesExibido")}
           >
             {(meses.includes(mes) ? meses : [mes, ...meses]).map((m) => (
-              <option key={m} value={m}>{rotuloMesCurto(m)}</option>
+              <option key={m} value={m}>{rotuloMesCurtoI18n(m)}</option>
             ))}
           </select>
           <button
             onClick={() => setMes((m) => addMonthKey(m, 1))}
             className="btn-ghost"
-            aria-label="Próximo mês"
+            aria-label={t("comum.proximoMes")}
           >
             ›
           </button>
           {mes !== mesAtual() && (
             <button onClick={() => setMes(mesAtual())} className="link-honey text-sm">
-              voltar para o mês atual
+              {t("comum.voltarMesAtual")}
             </button>
           )}
           <button
@@ -403,9 +403,9 @@ export default function DashboardPage() {
             }}
             disabled={carregando}
             className="btn-ghost ml-auto text-sm disabled:opacity-50"
-            title="Buscar os numeros deste mês de novo"
+            title={t("inicio.buscarNumerosTitle")}
           >
-            {carregando ? "Atualizando..." : "Atualizar"}
+            {carregando ? t("comum.atualizando") : t("comum.atualizar")}
           </button>
         </section>
 
@@ -424,8 +424,8 @@ export default function DashboardPage() {
               entrou e saiu <em>neste mês</em>. Para o salário aparecer aqui, lance-o como entrada.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Link href="/novo" className="btn-primary text-sm">Lançar meu salário</Link>
-              <Link href="/importar-extrato" className="btn-ghost text-sm">Ou importar o extrato</Link>
+              <Link href="/novo" className="btn-primary text-sm">{t("inicio.lancarSalario")}</Link>
+              <Link href="/importar-extrato" className="btn-ghost text-sm">{t("inicio.importarExtratoBotao")}</Link>
             </div>
           </div>
         )}
@@ -435,7 +435,7 @@ export default function DashboardPage() {
             href="/contas"
             className="block rounded-xl border border-honey/35 bg-honey/10 px-4 py-3 text-sm font-medium text-honey-deep"
           >
-            {dados.contas.semEntidade} conta(s) sem divisão ficam fora do resumo por pessoa.
+            {t("inicio.contaSemDivisao", { n: dados.contas.semEntidade })}
           </Link>
         )}
 
@@ -454,13 +454,13 @@ export default function DashboardPage() {
                   lugares para a mesma pergunta. Ficaram os tres numeros que
                   fecham a conta: entrou − saiu = sobra. */}
               <section className="grid gap-4 sm:grid-cols-3">
-                <MetricCard href={`/extrato?mes=${mes}`} label="Entrou" value={casal?.entrou ?? 0} detail="Tudo que chegou no mês" fluxo="entrada" />
-                <MetricCard href={`/extrato?mes=${mes}`} label="Saiu" value={casal?.saiu ?? 0} detail="Contas fixas, parcelas e gastos" fluxo="saida" />
+                <MetricCard href={`/extrato?mes=${mes}`} label={t("inicio.entrou")} value={casal?.entrou ?? 0} detail={t("inicio.detalheEntrou")} fluxo="entrada" />
+                <MetricCard href={`/extrato?mes=${mes}`} label={t("inicio.saiu")} value={casal?.saiu ?? 0} detail={t("inicio.detalheSaiu")} fluxo="saida" />
                 <MetricCard
                   href={`/extrato?mes=${mes}`}
-                  label="Resultado do mês"
+                  label={t("inicio.resultadoMes")}
                   value={casal?.sobra ?? 0}
-                  detail="Entrou − saiu (guardado é separado)"
+                  detail={t("inicio.detalheResultado")}
                   fluxo="auto"
                 />
               </section>
@@ -477,19 +477,19 @@ export default function DashboardPage() {
                   className="card flex flex-wrap items-center justify-between gap-3 p-5 transition-colors hover:bg-pine/[0.03]"
                 >
                   <div>
-                    <p className="eyebrow">Acerto do mês</p>
+                    <p className="eyebrow">{t("inicio.acertoMes")}</p>
                     <p className="mt-1 text-sm text-ink/80">
                       {acerto.receber > 0 && (
-                        <>A receber <strong><Money valor={acerto.receber} fluxo="neutro" semCor /></strong></>
+                        <>{t("inicio.aReceber")} <strong><Money valor={acerto.receber} fluxo="neutro" semCor /></strong></>
                       )}
                       {acerto.receber > 0 && acerto.pagar > 0 && " · "}
                       {acerto.pagar > 0 && (
-                        <>A pagar <strong><Money valor={acerto.pagar} fluxo="neutro" semCor /></strong></>
+                        <>{t("nav.aPagar")} <strong><Money valor={acerto.pagar} fluxo="neutro" semCor /></strong></>
                       )}{" "}
-                      — {acerto.pessoas} pessoa(s) no rateio.
+                      {t("inicio.pessoasRateio", { n: acerto.pessoas })}
                     </p>
                   </div>
-                  <span className="btn-primary text-sm">Ver acerto</span>
+                  <span className="btn-primary text-sm">{t("inicio.verAcerto")}</span>
                 </Link>
               )}
 
@@ -497,7 +497,7 @@ export default function DashboardPage() {
 
               <section className="space-y-4">
                 <div>
-                  <h2 className="eyebrow">Resumo do mês</h2>
+                  <h2 className="eyebrow">{t("inicio.resumoMes")}</h2>
                   <p className="mt-1 text-sm text-sage">
                     Só conta o que foi <strong>lançado</strong> neste mês. Saldo parado em conta não
                     aparece aqui — ele está em Patrimônio, mais abaixo.
@@ -508,11 +508,11 @@ export default function DashboardPage() {
                   <table className="w-full min-w-[560px] text-sm">
                     <thead className="bg-pine/[0.04] text-left text-sage">
                       <tr>
-                        <th className="px-4 py-2 font-medium">Item</th>
+                        <th className="px-4 py-2 font-medium">{t("inicio.item")}</th>
                         {pessoas.map((p) => (
                           <th key={p.key} className="px-4 py-2 text-right font-medium">{p.nome}</th>
                         ))}
-                        <th className="px-4 py-2 text-right font-semibold text-ink">Casal</th>
+                        <th className="px-4 py-2 text-right font-semibold text-ink">{t("inicio.casal")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -520,14 +520,14 @@ export default function DashboardPage() {
                         <Fragment key={bloco.titulo}>
                           <tr className="border-t border-pine/12 bg-pine/[0.03]">
                             <td colSpan={pessoas.length + 2} className="px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-sage">
-                              {bloco.titulo}
+                              {t(bloco.titulo)}
                             </td>
                           </tr>
                           {bloco.linhas.map((linha) => (
                             <tr key={linha.campo} className="border-t border-pine/8">
                               <td className="px-4 py-2 pl-6">
-                                {linha.rotulo}
-                                <span className="block text-xs text-sage">{linha.dica}</span>
+                                {t(linha.rotulo)}
+                                <span className="block text-xs text-sage">{t(linha.dica)}</span>
                               </td>
                               {pessoas.map((p) => (
                                 <td key={p.key} className="px-4 py-2 text-right tabular-nums">
@@ -540,7 +540,7 @@ export default function DashboardPage() {
                             </tr>
                           ))}
                           <tr className="border-t border-pine/8 font-medium">
-                            <td className="px-4 py-2 pl-6">{bloco.totalRotulo}</td>
+                            <td className="px-4 py-2 pl-6">{t(bloco.totalRotulo)}</td>
                             {pessoas.map((p) => (
                               <td key={p.key} className="px-4 py-2 text-right tabular-nums">
                                 <Money valor={p[bloco.totalCampo] as number} fluxo={bloco.fluxo} semCor={bloco.semCor} />
@@ -555,9 +555,9 @@ export default function DashboardPage() {
 
                       <tr className="border-t-2 border-pine/20 bg-pine/[0.04] font-semibold">
                         <td className="px-4 py-3">
-                          Sobra
+                          {t("inicio.sobra")}
                           <span className="block text-xs font-normal text-sage">
-                            Entrou − saiu − guardado
+                            {t("inicio.sobraDetalhe")}
                           </span>
                         </td>
                         {pessoas.map((p) => (
@@ -587,8 +587,8 @@ export default function DashboardPage() {
 
               <section className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="eyebrow">Metas</h2>
-                  <Link href="/metas" className="link-honey text-sm">Gerenciar</Link>
+                  <h2 className="eyebrow">{t("nav.metas")}</h2>
+                  <Link href="/metas" className="link-honey text-sm">{t("inicio.gerenciar")}</Link>
                 </div>
                 <div className="card divide-y divide-pine/8">
                   {(dados?.metas ?? []).map((m) => (
@@ -596,29 +596,29 @@ export default function DashboardPage() {
                       <div>
                         <p className="font-medium text-ink">{m.nome}</p>
                         <p className="text-xs text-sage">
-                          <Money valor={m.guardado} fluxo="neutro" semCor /> de <Money valor={m.alvo} fluxo="neutro" semCor />
-                          {m.targetDate ? ` | até ${formatDateBR(m.targetDate)}` : ""}
+                          <Money valor={m.guardado} fluxo="neutro" semCor /> {t("comum.de")} <Money valor={m.alvo} fluxo="neutro" semCor />
+                          {m.targetDate ? ` ${t("inicio.ateData", { data: formatDateBR(m.targetDate) })}` : ""}
                         </p>
                         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-pine/10">
                           <div className="h-full bg-honey" style={{ width: `${m.percent}%` }} />
                         </div>
                       </div>
                       <div>
-                        <p className="text-xs text-sage">Falta</p>
+                        <p className="text-xs text-sage">{t("inicio.falta")}</p>
                         <p className="font-medium tabular-nums"><Money valor={m.restante} fluxo="neutro" semCor /></p>
                       </div>
                       <div>
-                        <p className="text-xs text-sage">Aporte no mês</p>
+                        <p className="text-xs text-sage">{t("inicio.aporteMes")}</p>
                         <p className="font-medium tabular-nums"><Money valor={m.aporteDoMes} fluxo="neutro" semCor /></p>
                       </div>
                       <div>
-                        <p className="text-xs text-sage">Planejado/mês</p>
+                        <p className="text-xs text-sage">{t("inicio.planejadoMes")}</p>
                         <p className="font-medium tabular-nums"><Money valor={m.planejadoMes} fluxo="neutro" semCor /></p>
                       </div>
                     </div>
                   ))}
                   {(dados?.metas ?? []).length === 0 && (
-                    <p className="px-5 py-8 text-center text-sm text-sage">Nenhuma meta cadastrada.</p>
+                    <p className="px-5 py-8 text-center text-sm text-sage">{t("inicio.nenhumaMeta")}</p>
                   )}
                 </div>
 
@@ -651,8 +651,8 @@ export default function DashboardPage() {
               {(dados?.cartoes ?? []).length > 0 && (
                 <section className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <h2 className="eyebrow">Meus cartões</h2>
-                    <Link href="/contas#cartoes" className="link-honey text-sm">Ver faturas</Link>
+                    <h2 className="eyebrow">{t("inicio.meusCartoes")}</h2>
+                    <Link href="/contas#cartoes" className="link-honey text-sm">{t("inicio.verFaturas")}</Link>
                   </div>
                   <div className="grid gap-4 lg:grid-cols-2">
                     {(dados?.cartoes ?? []).map((c) => (
@@ -664,8 +664,8 @@ export default function DashboardPage() {
 
               <section className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="eyebrow">Últimos lançamentos</h2>
-                  <Link href="/extrato" className="link-honey text-sm">Ver todos</Link>
+                  <h2 className="eyebrow">{t("inicio.ultimosLancamentos")}</h2>
+                  <Link href="/extrato" className="link-honey text-sm">{t("inicio.verTodos")}</Link>
                 </div>
                 <div className="card divide-y divide-pine/8">
                   {(dados?.ultimosLancamentos ?? []).map((t: any) => (
@@ -686,7 +686,7 @@ export default function DashboardPage() {
                     </div>
                   ))}
                   {(dados?.ultimosLancamentos ?? []).length === 0 && (
-                    <p className="px-5 py-10 text-center text-sm text-sage">Nenhum lançamento ainda.</p>
+                    <p className="px-5 py-10 text-center text-sm text-sage">{t("inicio.nenhumLancamento")}</p>
                   )}
                 </div>
               </section>

@@ -42,6 +42,8 @@ type Pessoa = {
   saldo: number;
   acertado: number;
   itens: Item[];
+  telefone?: string | null;
+  pixKey?: string | null;
 };
 
 function tituloMes(chave: string) {
@@ -92,7 +94,15 @@ function DividirConteudo() {
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [mensagem, setMensagem] = useState<{ pessoa: string; texto: string } | null>(null);
+  const [mensagem, setMensagem] = useState<{
+    pessoa: string;
+    texto: string;
+    telefone: string | null;
+    pixDaPessoa: string | null;
+    saldo: number;
+  } | null>(null);
+  const [editandoContato, setEditandoContato] = useState<Pessoa | null>(null);
+  const [contatoForm, setContatoForm] = useState({ telefone: "", pixKey: "" });
   const [fonteMensagem, setFonteMensagem] = useState<
     { tipo: "mes"; pessoa: Pessoa } | { tipo: "item"; item: Item } | null
   >(null);
@@ -162,9 +172,13 @@ function DividirConteudo() {
     setFonteMensagem({ tipo: "mes", pessoa: p });
     setMensagem({
       pessoa: p.pessoa,
+      telefone: p.telefone ?? null,
+      pixDaPessoa: p.pixKey ?? null,
+      saldo: p.saldo,
       texto: mensagemAcertoMes(paraResumo(p), mes, {
         incluirPix: comPix,
         pixKey,
+        pixKeyPessoa: p.pixKey ?? null,
         linkAcompanhamento: linkAcompanhamento(),
       }),
     });
@@ -172,9 +186,15 @@ function DividirConteudo() {
   }
 
   function abrirMensagemItem(item: Item, comPix = incluirPix) {
+    const pessoa = pessoas.find(
+      (p) => p.pessoa.trim().toLowerCase() === item.pessoa.trim().toLowerCase()
+    );
     setFonteMensagem({ tipo: "item", item });
     setMensagem({
       pessoa: item.pessoa,
+      telefone: pessoa?.telefone ?? null,
+      pixDaPessoa: pessoa?.pixKey ?? null,
+      saldo: item.direcao === "a_receber" ? item.parte : -item.parte,
       texto: mensagemAcertoItem(
         {
           id: item.id,
@@ -186,10 +206,39 @@ function DividirConteudo() {
           status: item.status,
           direcao: item.direcao,
         },
-        { incluirPix: comPix, pixKey, linkAcompanhamento: linkAcompanhamento() }
+        {
+          incluirPix: comPix,
+          pixKey,
+          pixKeyPessoa: pessoa?.pixKey ?? null,
+          linkAcompanhamento: linkAcompanhamento(),
+        }
       ),
     });
     setCopiado(false);
+  }
+
+  function abrirContato(p: Pessoa) {
+    setEditandoContato(p);
+    setContatoForm({ telefone: p.telefone ?? "", pixKey: p.pixKey ?? "" });
+  }
+
+  async function salvarContato() {
+    if (!editandoContato) return;
+    setOcupado(`contato:${editandoContato.pessoa}`);
+    try {
+      await postJson("/api/dividir/contato", {
+        nome: editandoContato.pessoa,
+        telefone: contatoForm.telefone.trim() || null,
+        pixKey: contatoForm.pixKey.trim() || null,
+      });
+      setEditandoContato(null);
+      await load();
+      setErro("");
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setOcupado(null);
+    }
   }
 
   function alternarPix(valor: boolean) {
@@ -292,6 +341,9 @@ function DividirConteudo() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <button onClick={() => abrirContato(p)} className="btn-ghost text-sm">
+                    {p.telefone || p.pixKey ? "Telefone e Pix ✓" : "Telefone e Pix"}
+                  </button>
                   <button onClick={() => abrirMensagemMes(p)} className="btn-ghost text-sm">
                     Mensagem do mês
                   </button>
@@ -387,10 +439,17 @@ function DividirConteudo() {
                 checked={incluirPix}
                 onChange={(e) => alternarPix(e.target.checked)}
               />
-              Incluir minha chave Pix
-              {!pixKey && (
+              {mensagem.saldo < 0
+                ? `Incluir o Pix de ${mensagem.pessoa}`
+                : "Incluir minha chave Pix"}
+              {mensagem.saldo >= 0 && !pixKey && (
                 <span className="text-sage">
                   (nenhuma cadastrada — <Link href="/minha-casa" className="link-honey">cadastrar em Minha casa</Link>)
+                </span>
+              )}
+              {mensagem.saldo < 0 && !mensagem.pixDaPessoa && (
+                <span className="text-sage">
+                  (nenhum Pix cadastrado para {mensagem.pessoa} — use o botão “Telefone e Pix”)
                 </span>
               )}
             </label>
@@ -403,10 +462,13 @@ function DividirConteudo() {
             />
             <p className="text-xs text-sage">
               Confira e ajuste o texto antes de enviar. Nada é enviado sem você confirmar no WhatsApp.
+              {mensagem.telefone
+                ? ` Abre direto na conversa de ${mensagem.pessoa}.`
+                : ` Sem telefone cadastrado, o WhatsApp pede para escolher a conversa.`}
             </p>
             <div className="flex flex-wrap gap-2">
               <a
-                href={linkWhatsApp(mensagem.texto)}
+                href={linkWhatsApp(mensagem.texto, mensagem.telefone)}
                 target="_blank"
                 rel="noreferrer"
                 className="btn-primary"
@@ -419,6 +481,53 @@ function DividirConteudo() {
             </div>
           </section>
         )}
+
+        <Modal
+          aberto={editandoContato !== null}
+          titulo={`Telefone e Pix de ${editandoContato?.pessoa ?? ""}`}
+          aoFechar={() => !ocupado && setEditandoContato(null)}
+        >
+          <div className="space-y-3">
+            <label className="block text-sm text-ink/80">
+              Telefone (WhatsApp)
+              <input
+                value={contatoForm.telefone}
+                onChange={(e) => setContatoForm({ ...contatoForm, telefone: e.target.value })}
+                placeholder="11 99999-0000"
+                inputMode="tel"
+                className="input mt-1 w-full"
+              />
+              <span className="mt-1 block text-xs text-sage">
+                Com telefone, o acerto abre direto na conversa da pessoa.
+              </span>
+            </label>
+            <label className="block text-sm text-ink/80">
+              Chave Pix da pessoa
+              <input
+                value={contatoForm.pixKey}
+                onChange={(e) => setContatoForm({ ...contatoForm, pixKey: e.target.value })}
+                placeholder="Pix para quando você deve para ela"
+                className="input mt-1 w-full"
+              />
+            </label>
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                onClick={() => setEditandoContato(null)}
+                disabled={ocupado !== null}
+                className="btn-ghost text-sm disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={salvarContato}
+                disabled={ocupado !== null}
+                className="btn-primary text-sm disabled:opacity-60"
+              >
+                {ocupado ? "Salvando..." : "Salvar"}
+              </button>
+            </div>
+          </div>
+        </Modal>
 
         <Modal
           aberto={tirandoItem !== null}

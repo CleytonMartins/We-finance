@@ -6,12 +6,15 @@ import ErroBanner from "./ErroBanner";
 import { getJson, postJson, mensagemDeErro } from "@/lib/http";
 import { dataDeHojeSP, lerValorBR, resumirParcelamento, installmentPlanCents } from "@/lib/rules";
 import { faturaDoLancamento, previaParcelasCartao } from "@/lib/cartao";
-import { formatDateBR, nomesMeses } from "@/lib/formato";
+import { formatDateBR } from "@/lib/formato";
+import { t, mesPorExtenso, type ChaveI18n } from "@/lib/i18n";
+import { formatarDinheiro, idiomaAtual, moedaAtual } from "@/lib/dinheiro";
 
 export type ContaLancamento = { id:string; name:string; type?:string; closingDay?:number|null; dueDay?:number|null; entity?:{id:string;name:string}|null };
 type Categoria = { id:string; name:string; icon:string; isIncome?:boolean };
 type Tipo = "despesa"|"receita"|"transferencia"|"estorno";
-const brl=(v:number)=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const brl=(v:number)=>formatarDinheiro(v,"neutro");
+const simboloMoeda=()=>new Intl.NumberFormat(idiomaAtual(),{style:"currency",currency:moedaAtual()}).formatToParts(0).find(p=>p.type==="currency")?.value??"R$";
 
 export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicialId?:string;aoSalvar:(m:string)=>void}){
  const [tipo,setTipo]=useState<Tipo>("despesa");
@@ -31,61 +34,61 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
  const cfg=conta?.type==="CARTAO"&&conta.closingDay!=null&&conta.dueDay!=null?{limiteCents:null,diaFechamento:conta.closingDay,diaVencimento:conta.dueDay}:null;
  const fatura=cfg&&tipo==="despesa"?faturaDoLancamento(form.date,cfg):null;
  const previaFaturas=cfg&&parcelasCents?previaParcelasCartao(form.date,parcelasCents,cfg):null;
- const resumo=useMemo(()=>{if(!valor||!form.description)return"";const cat=categorias.find(c=>c.id===form.categoryId)?.name;return `${tipo==="despesa"?"Despesa":tipo==="receita"?"Receita":"Estorno"} de ${brl(Math.abs(valor))} · ${form.description}${cat?` · ${cat}`:""}${conta?` · ${conta.name}`:""} · ${formatDateBR(form.date)}${parcelas>1?` · ${parcelas}x`:""}${fatura?` · fatura de ${nomesMeses[Number(fatura.mesFatura.slice(5,7))-1]}/${fatura.mesFatura.slice(0,4)}`:""}`;},[valor,form,categorias,conta,tipo,parcelas,fatura]);
+ const resumo=useMemo(()=>{if(!valor||!form.description)return"";const cat=categorias.find(c=>c.id===form.categoryId)?.name;return `${t("lancar.resumoDe",{tipo:t(tipo==="despesa"?"lancar.despesa":tipo==="receita"?"lancar.receita":"lancar.estorno"),valor:brl(Math.abs(valor))})} · ${form.description}${cat?` · ${cat}`:""}${conta?` · ${conta.name}`:""} · ${formatDateBR(form.date)}${parcelas>1?` · ${parcelas}x`:""}${fatura?` · ${t("lancar.resumoFatura",{mes:mesPorExtenso(Number(fatura.mesFatura.slice(5,7))),ano:fatura.mesFatura.slice(0,4)})}`:""}`;},[valor,form,categorias,conta,tipo,parcelas,fatura]);
  async function salvar(e:React.FormEvent){e.preventDefault();if(salvando)return;setErro("");
-  if(!(valor>0)){setErro("Informe um valor maior que zero.");return;}
+  if(!(valor>0)){setErro(t("lancar.erroValorMaiorZero"));return;}
   setSalvando(true);
   try{
    if(tipo==="estorno"){
-    if(!form.compraId)throw new Error("Escolha a compra que será estornada.");
+    if(!form.compraId)throw new Error(t("lancar.erroEscolhaCompra"));
     await postJson("/api/estornos",{transactionId:form.compraId,amount:Math.abs(valor),date:form.date,description:form.description||null});
    }else{
     await postJson("/api/transacoes",{accountId:form.accountId,categoryId:form.categoryId||null,description:form.description,amount:tipo==="despesa"?-Math.abs(valor):Math.abs(valor),date:form.date,pago:conta?.type==="CARTAO"?undefined:form.pago,divisao:tipo==="despesa"?payloadDivisao(dividir,participantes):null,...(parcelas>1?{installments:parcelas,installmentMode:form.modoParcela}:{})});
    }
-   aoSalvar(tipo==="despesa"?"Despesa lançada. ✓":tipo==="receita"?"Receita lançada. ✓":"Estorno lançado. ✓");
+   aoSalvar(t(tipo==="despesa"?"lancar.sucessoDespesa":tipo==="receita"?"lancar.sucessoReceita":"lancar.sucessoEstorno"));
    setForm(f=>({...f,categoryId:"",description:"",amount:"",parcelas:"1",compraId:""}));setDividir(false);setParticipantes([]);
   }catch(err){setErro(mensagemDeErro(err));}finally{setSalvando(false);}
  }
  return <div className="space-y-4">
-  <div className="grid grid-cols-4 gap-1.5" role="tablist" aria-label="Tipo de lançamento">
-   {([["despesa","Despesa"],["receita","Receita"],["transferencia","Transferência"],["estorno","Estorno"]] as [Tipo,string][]).map(([v,r])=><button key={v} type="button" role="tab" aria-selected={tipo===v} onClick={()=>setTipo(v)} className={`rounded-xl px-1 py-2.5 text-[13px] font-semibold ${tipo===v?"bg-pine text-cream":"bg-pine/[0.06] text-ink/70"}`}>{r}</button>)}
+  <div className="grid grid-cols-4 gap-1.5" role="tablist" aria-label={t("lancar.tipoAria")}>
+   {([["despesa","lancar.despesa"],["receita","lancar.receita"],["transferencia","lancar.transferencia"],["estorno","lancar.estorno"]] as [Tipo,ChaveI18n][]).map(([v,r])=><button key={v} type="button" role="tab" aria-selected={tipo===v} onClick={()=>setTipo(v)} className={`rounded-xl px-1 py-2.5 text-[13px] font-semibold ${tipo===v?"bg-pine text-cream":"bg-pine/[0.06] text-ink/70"}`}>{t(r)}</button>)}
   </div>
   <ErroBanner mensagem={erro}/>
-  {tipo==="transferencia"?<TransferirForm contas={contas} deContaIdInicial={contaInicialId} aoSalvar={()=>aoSalvar("Transferência registrada. ✓")}/>:
+  {tipo==="transferencia"?<TransferirForm contas={contas} deContaIdInicial={contaInicialId} aoSalvar={()=>aoSalvar(t("lancar.sucessoTransferencia"))}/>:
   <form onSubmit={salvar} className="card space-y-4 p-5">
-   <div><label className="eyebrow" htmlFor="lf-valor">Quanto foi?</label>
-    <div className="flex items-baseline gap-2 rounded-xl border border-pine/15 bg-white/70 px-4 py-3"><span className="font-serif text-2xl text-sage">R$</span>
+   <div><label className="eyebrow" htmlFor="lf-valor">{t("lancar.quantoFoi")}</label>
+    <div className="flex items-baseline gap-2 rounded-xl border border-pine/15 bg-white/70 px-4 py-3"><span className="font-serif text-2xl text-sage">{simboloMoeda()}</span>
     <input id="lf-valor" required autoFocus inputMode="decimal" placeholder="0,00" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})} className="w-full bg-transparent font-serif text-4xl text-ink tnum focus:outline-none"/></div>
     <div className="mt-2 flex gap-2">{[10,50,100].map(v=><button key={v} type="button" onClick={()=>setForm(f=>({...f,amount:((lerValorBR(f.amount)??0)+v).toFixed(2).replace(".",",")}))} className="chip bg-pine/[0.06] text-pine">+{v}</button>)}</div>
    </div>
-   <div><label className="eyebrow" htmlFor="lf-desc">{tipo==="receita"?"De onde veio?":"Com o quê?"}</label>
-   <input id="lf-desc" required={tipo!=="estorno"} placeholder={tipo==="receita"?"Ex: Salário":"Ex: Mercado"} value={form.description} onChange={e=>setForm({...form,description:e.target.value})} className="input"/></div>
-   {tipo==="estorno"&&<div><label className="eyebrow" htmlFor="lf-compra">Compra original</label>
-    <select id="lf-compra" required value={form.compraId} onChange={e=>setForm({...form,compraId:e.target.value})} className="input"><option value="" disabled>Escolher compra</option>
+   <div><label className="eyebrow" htmlFor="lf-desc">{tipo==="receita"?t("lancar.deOndeVeio"):t("lancar.comOQue")}</label>
+   <input id="lf-desc" required={tipo!=="estorno"} placeholder={tipo==="receita"?t("lancar.exSalario"):t("lancar.exMercado")} value={form.description} onChange={e=>setForm({...form,description:e.target.value})} className="input"/></div>
+   {tipo==="estorno"&&<div><label className="eyebrow" htmlFor="lf-compra">{t("lancar.compraOriginal")}</label>
+    <select id="lf-compra" required value={form.compraId} onChange={e=>setForm({...form,compraId:e.target.value})} className="input"><option value="" disabled>{t("lancar.escolherCompra")}</option>
     {compras.map((t:any)=><option key={t.id} value={t.id}>{formatDateBR(t.date)} · {t.description} · {brl(Math.abs(t.amount))}</option>)}</select>
-    <p className="mt-1 text-xs text-sage">Estorno abate a despesa e a fatura — não vira receita.</p></div>}
+    <p className="mt-1 text-xs text-sage">{t("lancar.estornoAjuda")}</p></div>}
    {tipo!=="estorno"&&<>
-   <div className="flex flex-wrap gap-1.5" aria-label="Categorias rápidas">{cats.slice(0,10).map(c=><button key={c.id} type="button" onClick={()=>setForm({...form,categoryId:c.id})} className={`chip ${form.categoryId===c.id?"bg-pine text-cream":"bg-pine/[0.06] text-ink/75"}`}>{c.icon} {c.name}</button>)}</div>
+   <div className="flex flex-wrap gap-1.5" aria-label={t("lancar.categoriasRapidasAria")}>{cats.slice(0,10).map(c=><button key={c.id} type="button" onClick={()=>setForm({...form,categoryId:c.id})} className={`chip ${form.categoryId===c.id?"bg-pine text-cream":"bg-pine/[0.06] text-ink/75"}`}>{c.icon} {c.name}</button>)}</div>
    <div className="grid gap-3 sm:grid-cols-2">
-    <div><label className="eyebrow" htmlFor="lf-data">Data</label><input id="lf-data" type="date" required value={form.date} onChange={e=>setForm({...form,date:e.target.value})} className="input"/></div>
-    <div><label className="eyebrow" htmlFor="lf-conta">Conta ou cartão</label>
-     <select id="lf-conta" required value={form.accountId} onChange={e=>setForm({...form,accountId:e.target.value})} className="input"><option value="" disabled>Escolher</option>{contas.map(a=><option key={a.id} value={a.id}>{a.name}{a.entity?` (${a.entity.name})`:""}</option>)}</select></div>
+    <div><label className="eyebrow" htmlFor="lf-data">{t("comum.data")}</label><input id="lf-data" type="date" required value={form.date} onChange={e=>setForm({...form,date:e.target.value})} className="input"/></div>
+    <div><label className="eyebrow" htmlFor="lf-conta">{t("lancar.contaOuCartao")}</label>
+     <select id="lf-conta" required value={form.accountId} onChange={e=>setForm({...form,accountId:e.target.value})} className="input"><option value="" disabled>{t("comum.escolher")}</option>{contas.map(a=><option key={a.id} value={a.id}>{a.name}{a.entity?` (${a.entity.name})`:""}</option>)}</select></div>
    </div>
-   {conta?.type!=="CARTAO"&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.pago} onChange={e=>setForm({...form,pago:e.target.checked})}/> Já pago</label>}
-   <fieldset><legend className="eyebrow">À vista ou parcelado?</legend>
+   {conta?.type!=="CARTAO"&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.pago} onChange={e=>setForm({...form,pago:e.target.checked})}/> {t("lancar.jaPago")}</label>}
+   <fieldset><legend className="eyebrow">{t("lancar.aVistaOuParcelado")}</legend>
     <div className="mt-1 flex flex-wrap items-center gap-3 text-sm">
-     <label className="flex gap-2"><input type="radio" checked={parcelas===1} onChange={()=>setForm({...form,parcelas:"1"})}/> À vista</label>
-     <label className="flex gap-2"><input type="radio" checked={parcelas>1} onChange={()=>setForm({...form,parcelas:"2"})}/> Parcelado</label>
-     {parcelas>1&&<><input aria-label="Quantidade de parcelas" type="number" min={2} max={420} value={form.parcelas} onChange={e=>setForm({...form,parcelas:e.target.value})} className="input w-24"/>
-     <select aria-label="Como parcelar" value={form.modoParcela} onChange={e=>setForm({...form,modoParcela:e.target.value as any})} className="input w-auto"><option value="split">Valor é o total</option><option value="fixed">Valor de cada parcela</option></select></>}
+     <label className="flex gap-2"><input type="radio" checked={parcelas===1} onChange={()=>setForm({...form,parcelas:"1"})}/> {t("lancar.aVista")}</label>
+     <label className="flex gap-2"><input type="radio" checked={parcelas>1} onChange={()=>setForm({...form,parcelas:"2"})}/> {t("lancar.parcelado")}</label>
+     {parcelas>1&&<><input aria-label={t("lancar.qtdParcelasAria")} type="number" min={2} max={420} value={form.parcelas} onChange={e=>setForm({...form,parcelas:e.target.value})} className="input w-24"/>
+     <select aria-label={t("lancar.comoParcelarAria")} value={form.modoParcela} onChange={e=>setForm({...form,modoParcela:e.target.value as any})} className="input w-auto"><option value="split">{t("lancar.valorEhTotal")}</option><option value="fixed">{t("lancar.valorCadaParcela")}</option></select></>}
     </div>
-    {parcelasCents&&<p className="mt-2 rounded-xl bg-pine/[0.05] px-3 py-2 text-sm">{`${parcelas}x de ${brl(parcelasCents[0]/100)} · total ${brl(parcelasCents.reduce((a,b)=>a+b,0)/100)}`}{previaFaturas?` · faturas: ${previaFaturas.mesesFaturas.map((m:string)=>`${nomesMeses[Number(m.slice(5,7))-1]}/${m.slice(2,4)}`).join(", ")}`:""}</p>}
+    {parcelasCents&&<p className="mt-2 rounded-xl bg-pine/[0.05] px-3 py-2 text-sm">{t("lancar.parcelasResumo",{n:parcelas,valor:brl(parcelasCents[0]/100),total:brl(parcelasCents.reduce((a,b)=>a+b,0)/100)})}{previaFaturas?t("lancar.faturasLista",{meses:previaFaturas.mesesFaturas.map((m:string)=>`${mesPorExtenso(Number(m.slice(5,7)))}/${m.slice(2,4)}`).join(", ")}):""}</p>}
    </fieldset>
    {tipo==="despesa"&&<DivisaoForm totalCents={parcelasCents?parcelasCents.reduce((s,x)=>s+x,0):cents} parcelasCents={parcelasCents} ativo={dividir} setAtivo={setDividir} participantes={participantes} setParticipantes={setParticipantes}/>}
    </>}
-   {fatura&&parcelas===1&&<p className="rounded-xl bg-pine/[0.05] px-3 py-2 text-sm">Cai na fatura de <strong>{nomesMeses[Number(fatura.mesFatura.slice(5,7))-1]} de {fatura.mesFatura.slice(0,4)}</strong>, vence {formatDateBR(fatura.vencimento)}.</p>}
-   {resumo&&<p className="rounded-xl border border-honey/30 bg-honey/10 px-3 py-2 text-sm"><strong>Confira:</strong> {resumo}</p>}
-   <button disabled={salvando} className="btn-accent w-full py-3 disabled:opacity-60">{salvando?"Salvando...":tipo==="despesa"?"Lançar despesa":tipo==="receita"?"Lançar receita":"Lançar estorno"}</button>
+   {fatura&&parcelas===1&&<p className="rounded-xl bg-pine/[0.05] px-3 py-2 text-sm">{t("lancar.caiNaFatura")} <strong>{t("lancar.caiNaFaturaMesAno",{mes:mesPorExtenso(Number(fatura.mesFatura.slice(5,7))),ano:fatura.mesFatura.slice(0,4)})}</strong>{t("lancar.caiNaFaturaVence",{data:formatDateBR(fatura.vencimento)})}</p>}
+   {resumo&&<p className="rounded-xl border border-honey/30 bg-honey/10 px-3 py-2 text-sm"><strong>{t("lancar.confira")}</strong> {resumo}</p>}
+   <button disabled={salvando} className="btn-accent w-full py-3 disabled:opacity-60">{salvando?t("comum.salvando"):t(tipo==="despesa"?"lancar.lancarDespesa":tipo==="receita"?"lancar.lancarReceita":"lancar.lancarEstorno")}</button>
   </form>}
  </div>;
 }

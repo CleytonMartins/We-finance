@@ -450,6 +450,20 @@ export const pixKeySchema = z.object({
   pixKey: z.string().trim().max(140).nullish(),
 });
 
+// Contato da pessoa da divisao: telefone (WhatsApp do acerto) e Pix
+// dela. Telefone aceita a mascara que a pessoa digitar; a normalizacao
+// para digitos+DDI acontece na lib (pessoasContato).
+export const contatoPessoaSchema = z.object({
+  nome: nome,
+  telefone: z
+    .string()
+    .trim()
+    .max(30)
+    .regex(/^[+()\-.\s\d]*$/, "telefone inválido")
+    .nullish(),
+  pixKey: z.string().trim().max(140).nullish(),
+});
+
 // Reparo assistido (2.2.0 Fatia 2): aplicar/recusar/desfazer item a item.
 export const reparoAplicarSchema = z.object({
   tipo: z.enum(["transferencia", "pagamento_fatura", "duplicado"]),

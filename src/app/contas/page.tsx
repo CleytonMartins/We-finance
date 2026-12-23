@@ -12,6 +12,8 @@ import { lerValorBR } from "@/lib/rules";
 import { formatDateBR } from "@/lib/formato";
 import Money from "@/components/Money";
 import LancamentoForm from "@/components/LancamentoForm";
+import { t, type ChaveI18n } from "@/lib/i18n";
+import CofrinhoCard from "@/components/CofrinhoCard";
 
 type Transferencia = {
   groupId: string;
@@ -63,15 +65,15 @@ const accountTypes = [
 ];
 
 // VALE_ALIMENTACAO -> "Vale alimentação (VA)"
-const accountTypeLabel: Record<string, string> = {
-  CORRENTE: "Conta corrente",
-  POUPANCA: "Poupança",
-  CARTAO: "Cartão de crédito",
-  INVESTIMENTO: "Investimento",
-  DINHEIRO: "Dinheiro",
-  VALE_ALIMENTACAO: "Vale alimentação (VA)",
-  VALE_REFEICAO: "Vale refeição (VR)",
-  OUTRO: "Outro",
+const accountTypeLabel: Record<string, ChaveI18n> = {
+  CORRENTE: "contas.tipoCorrente",
+  POUPANCA: "contas.tipoPoupanca",
+  CARTAO: "contas.tipoCartao",
+  INVESTIMENTO: "contas.tipoInvestimento",
+  DINHEIRO: "contas.tipoDinheiro",
+  VALE_ALIMENTACAO: "contas.tipoValeAlimentacao",
+  VALE_REFEICAO: "contas.tipoValeRefeicao",
+  OUTRO: "contas.tipoOutro",
 };
 
 export default function ContasPage() {
@@ -121,14 +123,14 @@ export default function ContasPage() {
   async function confirmarAjuste() {
     if (!ajustando) return;
     const valor = lerValorBR(novoSaldoTexto);
-    if (valor == null) { setErro("Valor inválido"); return; }
+    if (valor == null) { setErro(t("contas.valorInvalido")); return; }
     setOcupado(ajustando.id);
     try {
       const res = await fetch("/api/contas/ajustar-saldo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accountId: ajustando.id, novoSaldo: valor }) });
-      if (!res.ok) throw new Error((await res.json()).message ?? "Falha ao ajustar");
+      if (!res.ok) throw new Error((await res.json()).message ?? t("contas.falhaAjustar"));
       setAjustando(null);
       await load();
-    } catch (e) { setErro(e instanceof Error ? e.message : "Falha ao ajustar"); } finally { setOcupado(null); }
+    } catch (e) { setErro(e instanceof Error ? e.message : t("contas.falhaAjustar")); } finally { setOcupado(null); }
   }
 
   async function apagar(a: Account) {
@@ -246,12 +248,12 @@ export default function ContasPage() {
       <NavBar />
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
         <div className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-ink">Contas e cartões</h1>
+          <h1 className="font-serif text-3xl text-ink">{t("nav.contasECartoes")}</h1>
           <button
             onClick={() => (showForm ? cancelarEdicao() : setShowForm(true))}
             className="btn-primary"
           >
-            {showForm ? "Cancelar" : "Nova conta manual"}
+            {showForm ? t("comum.cancelar") : t("contas.novaContaManual")}
           </button>
         </div>
 
@@ -264,7 +266,7 @@ export default function ContasPage() {
           >
             <input
               required
-              placeholder="Nome (ex: Carteira)"
+              placeholder={t("contas.nomePlaceholder")}
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="input sm:col-span-2"
@@ -274,9 +276,9 @@ export default function ContasPage() {
               onChange={(e) => setForm({ ...form, type: e.target.value })}
               className="input"
             >
-              {accountTypes.map((t) => (
-                <option key={t} value={t}>
-                  {accountTypeLabel[t] ?? t}
+              {accountTypes.map((tipo) => (
+                <option key={tipo} value={tipo}>
+                  {accountTypeLabel[tipo] ? t(accountTypeLabel[tipo]) : tipo}
                 </option>
               ))}
             </select>
@@ -285,7 +287,7 @@ export default function ContasPage() {
               onChange={(e) => setForm({ ...form, entityId: e.target.value })}
               className="input"
             >
-              <option value="">Sem divisão</option>
+              <option value="">{t("contas.semDivisao")}</option>
               {entities.map((en) => (
                 <option key={en.id} value={en.id}>
                   {en.name}
@@ -293,7 +295,7 @@ export default function ContasPage() {
               ))}
             </select>
             <input
-              placeholder="Saldo inicial"
+              placeholder={t("contas.saldoInicial")}
               type="number"
               step="0.01"
               value={form.balance}
@@ -307,9 +309,9 @@ export default function ContasPage() {
                   dias de fechamento e vencimento (estão no app do banco).
                 </p>
                 <label className="text-sm">
-                  <span className="mb-1 block text-sage">Limite do cartão</span>
+                  <span className="mb-1 block text-sage">{t("contas.limiteCartao")}</span>
                   <input
-                    placeholder="Ex.: 5.000"
+                    placeholder={t("contas.ex5000")}
                     inputMode="decimal"
                     value={form.cardLimit}
                     onChange={(e) => setForm({ ...form, cardLimit: e.target.value })}
@@ -317,9 +319,9 @@ export default function ContasPage() {
                   />
                 </label>
                 <label className="text-sm">
-                  <span className="mb-1 block text-sage">Dia de fechamento</span>
+                  <span className="mb-1 block text-sage">{t("contas.diaFechamento")}</span>
                   <input
-                    placeholder="Ex.: 28"
+                    placeholder={t("contas.ex28")}
                     inputMode="numeric"
                     value={form.closingDay}
                     onChange={(e) => setForm({ ...form, closingDay: e.target.value })}
@@ -327,9 +329,9 @@ export default function ContasPage() {
                   />
                 </label>
                 <label className="text-sm">
-                  <span className="mb-1 block text-sage">Dia de vencimento</span>
+                  <span className="mb-1 block text-sage">{t("contas.diaVencimento")}</span>
                   <input
-                    placeholder="Ex.: 5"
+                    placeholder={t("contas.ex5")}
                     inputMode="numeric"
                     value={form.dueDay}
                     onChange={(e) => setForm({ ...form, dueDay: e.target.value })}
@@ -339,14 +341,14 @@ export default function ContasPage() {
               </>
             )}
             <button type="submit" className="btn-primary sm:col-span-4">
-              Salvar conta
+              {t("contas.salvarConta")}
             </button>
           </form>
         )}
 
         {unassigned.length > 0 && (
           <section className="rounded-2xl border border-honey/25 bg-honey/8 p-5">
-            <h2 className="font-semibold text-pine">Contas sincronizadas sem divisão definida</h2>
+            <h2 className="font-semibold text-pine">{t("contas.sincronizadasSemDivisao")}</h2>
             <p className="mt-1 text-sm text-ink/70">
               Classifique cada conta puxada da Pluggy como Casa, Pessoal ou PJ.
             </p>
@@ -362,7 +364,7 @@ export default function ContasPage() {
                     className="rounded-md border border-pine/15 px-2 py-1 text-sm"
                   >
                     <option value="" disabled>
-                      Escolher divisão
+                      {t("contas.escolherDivisao")}
                     </option>
                     {entities.map((en) => (
                       <option key={en.id} value={en.id}>
@@ -381,7 +383,7 @@ export default function ContasPage() {
         {cartoes.length > 0 && (
           <section id="cartoes" className="space-y-4">
             <div>
-              <h2 className="font-serif text-2xl text-ink">Meus cartões</h2>
+              <h2 className="font-serif text-2xl text-ink">{t("inicio.meusCartoes")}</h2>
               <p className="text-sm text-sage">
                 Toque no cartão para virar e ver o fechamento, o vencimento e as faturas.
               </p>
@@ -389,7 +391,7 @@ export default function ContasPage() {
             <div className="grid gap-6 lg:grid-cols-2">
               {cartoes.map((c) => (
                 <div key={c.id} className="relative">
-                <button type="button" aria-label={`Lançar rápido no cartão ${c.name}`} title="Lançamento rápido" onClick={()=>{const a=accounts.find(x=>x.id===c.id); if(a) setLancandoEm(a);}} className="absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-cream/25 text-lg font-medium text-cream backdrop-blur-sm">+</span></button>
+                <button type="button" aria-label={t("contas.lancarRapidoCartaoAria", { nome: c.name })} title={t("contas.lancamentoRapido")} onClick={()=>{const a=accounts.find(x=>x.id===c.id); if(a) setLancandoEm(a);}} className="absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-cream/25 text-lg font-medium text-cream backdrop-blur-sm">+</span></button>
                 <CartaoVisual
                   key={c.id}
                   cartao={c}
@@ -407,35 +409,38 @@ export default function ContasPage() {
         )}
 
         {aviso && <p className="rounded-xl bg-pine/10 px-4 py-3 text-sm font-medium text-pine">{aviso}</p>}
-        <section className="space-y-3"><h2 className="font-serif text-2xl text-ink">Contas</h2>
+        <section className="space-y-3"><h2 className="font-serif text-2xl text-ink">{t("contas.contas")}</h2>
           <div className="grid gap-3 sm:grid-cols-2">{accounts.filter(a=>a.type!=="CARTAO").map(a=>(
             <div key={a.id} className="card relative p-4">
-              <button type="button" aria-label={`Lançar rápido em ${a.name}`} title="Lançamento rápido" onClick={()=>setLancandoEm(a)} className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg font-medium text-pine">+</span></button>
+              <button type="button" aria-label={t("contas.lancarRapidoContaAria", { nome: a.name })} title={t("contas.lancamentoRapido")} onClick={()=>setLancandoEm(a)} className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg font-medium text-pine">+</span></button>
               <p className="pr-10 text-sm text-sage">{a.name}{a.entity?` · ${a.entity.name}`:""}</p>
               <p className="mt-1 font-serif text-2xl text-ink"><Money valor={a.balance} fluxo="auto"/></p>
-              <p className="text-xs text-sage">saldo atual</p>
+              <p className="text-xs text-sage">{t("contas.saldoAtual")}</p>
             </div>))}</div>
         </section>
+        {/* Cofrinho CDI: so aparece se houver conta de investimento;
+            abrir a tela credita os dias uteis decorridos. */}
+        <CofrinhoCard />
         {/* No celular a tabela rola na horizontal em vez de espremer as colunas. */}
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[600px] text-sm">
             <thead className="bg-pine/[0.04] text-left text-sage">
               <tr>
-                <th className="px-4 py-2">Conta</th>
-                <th className="px-4 py-2">Tipo</th>
-                <th className="px-4 py-2">Divisão</th>
-                <th className="px-4 py-2">Origem</th>
-                <th className="px-4 py-2 text-right">Saldo</th>
-                <th className="px-4 py-2 text-right">Ações</th>
+                <th className="px-4 py-2">{t("comum.conta")}</th>
+                <th className="px-4 py-2">{t("contas.tipo")}</th>
+                <th className="px-4 py-2">{t("contas.divisao")}</th>
+                <th className="px-4 py-2">{t("contas.origem")}</th>
+                <th className="px-4 py-2 text-right">{t("contas.saldo")}</th>
+                <th className="px-4 py-2 text-right">{t("comum.acoes")}</th>
               </tr>
             </thead>
             <tbody>
               {accounts.map((a) => (
                 <tr key={a.id} className="border-t border-pine/8">
                   <td className="px-4 py-2 font-medium">{a.name}</td>
-                  <td className="px-4 py-2 text-sage">{accountTypeLabel[a.type] ?? a.type}</td>
+                  <td className="px-4 py-2 text-sage">{accountTypeLabel[a.type] ? t(accountTypeLabel[a.type]) : a.type}</td>
                   <td className="px-4 py-2 text-sage">{a.entity?.name || "-"}</td>
-                  <td className="px-4 py-2 text-sage">{a.isManual ? "Manual" : "Pluggy"}</td>
+                  <td className="px-4 py-2 text-sage">{a.isManual ? t("contas.manual") : "Pluggy"}</td>
                   <td className="px-4 py-2 text-right font-medium">
                     <Money valor={a.balance} fluxo="auto" />
                     {a.composicao && (
@@ -449,7 +454,7 @@ export default function ContasPage() {
                     <div className="flex items-center justify-end gap-2">
                       {a.isManual && (
                         <button onClick={() => ajustarSaldoConta(a)} className="btn-ghost text-xs">
-                          Ajustar saldo
+                          {t("contas.ajustarSaldo")}
                         </button>
                       )}
                       <button
@@ -459,7 +464,7 @@ export default function ContasPage() {
                         }}
                         className="btn-ghost text-xs"
                       >
-                        Transferir
+                        {t("comum.transferir")}
                       </button>
                       <AcoesDaLinha tipo="a conta" nome={a.name} ocupado={ocupado === a.id} aoEditar={() => editar(a)} aoApagar={() => apagar(a)} />
                     </div>
@@ -469,7 +474,7 @@ export default function ContasPage() {
               {accounts.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-6 text-center text-sage">
-                    Nenhuma conta ainda.
+                    {t("contas.nenhumaConta")}
                   </td>
                 </tr>
               )}
@@ -483,7 +488,7 @@ export default function ContasPage() {
         <section id="transferencias" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-serif text-2xl text-ink">Transferências</h2>
+              <h2 className="font-serif text-2xl text-ink">{t("contas.transferencias")}</h2>
               <p className="text-sm text-sage">
                 Dinheiro que só mudou de lugar — não entra no resumo do mês.
               </p>
@@ -495,7 +500,7 @@ export default function ContasPage() {
               }}
               className="btn-primary"
             >
-              {transferindoDe !== null ? "Cancelar" : "Nova transferência"}
+              {transferindoDe !== null ? t("comum.cancelar") : t("contas.novaTransferencia")}
             </button>
           </div>
 
@@ -519,7 +524,7 @@ export default function ContasPage() {
 
           {programadas.filter((p) => p.status === "pendente").length > 0 && (
             <div className="card overflow-x-auto">
-              <h3 className="px-4 pt-4 font-medium text-ink">Programadas</h3>
+              <h3 className="px-4 pt-4 font-medium text-ink">{t("contas.programadas")}</h3>
               <table className="w-full min-w-[600px] text-sm">
                 <tbody>
                   {programadas
@@ -529,7 +534,7 @@ export default function ContasPage() {
                         <td className="px-4 py-2 text-sage">{formatDateBR(p.dataProgramada)}</td>
                         <td className="px-4 py-2">
                           {p.deConta} → {p.paraConta}
-                          <span className="ml-2 chip bg-honey/15 text-honey-deep">programada</span>
+                          <span className="ml-2 chip bg-honey/15 text-honey-deep">{t("contas.programada")}</span>
                         </td>
                         <td className="px-4 py-2 text-right font-medium">
                           <Money valor={p.valor} fluxo="neutro" semCor />
@@ -540,7 +545,7 @@ export default function ContasPage() {
                             disabled={ocupado === p.id}
                             className="btn-ghost text-xs text-clay disabled:opacity-60"
                           >
-                            Cancelar
+                            {t("comum.cancelar")}
                           </button>
                         </td>
                       </tr>
@@ -554,10 +559,10 @@ export default function ContasPage() {
             <table className="w-full min-w-[600px] text-sm">
               <thead className="bg-pine/[0.04] text-left text-sage">
                 <tr>
-                  <th className="px-4 py-2">Data</th>
-                  <th className="px-4 py-2">De → Para</th>
-                  <th className="px-4 py-2 text-right">Valor</th>
-                  <th className="px-4 py-2 text-right">Ações</th>
+                  <th className="px-4 py-2">{t("comum.data")}</th>
+                  <th className="px-4 py-2">{t("contas.dePara")}</th>
+                  <th className="px-4 py-2 text-right">{t("comum.valor")}</th>
+                  <th className="px-4 py-2 text-right">{t("comum.acoes")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -598,7 +603,7 @@ export default function ContasPage() {
                 {transferencias.length === 0 && (
                   <tr>
                     <td colSpan={4} className="px-4 py-6 text-center text-sage">
-                      Nenhuma transferência ainda.
+                      {t("contas.nenhumaTransferencia")}
                     </td>
                   </tr>
                 )}
@@ -608,10 +613,10 @@ export default function ContasPage() {
         </section>
       </main>
       {lancandoEm && (
-        <div className="fixed inset-0 z-[70] bg-ink/45" role="dialog" aria-modal="true" aria-label={`Lançamento rápido em ${lancandoEm.name}`} onClick={()=>setLancandoEm(null)}>
+        <div className="fixed inset-0 z-[70] bg-ink/45" role="dialog" aria-modal="true" aria-label={t("contas.lancamentoRapidoEmAria", { nome: lancandoEm.name })} onClick={()=>setLancandoEm(null)}>
           <div className="absolute inset-x-0 bottom-0 max-h-[92dvh] overflow-y-auto rounded-t-3xl bg-ivory px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 sm:inset-x-auto sm:right-6 sm:top-16 sm:bottom-6 sm:w-[480px] sm:rounded-3xl" onClick={e=>e.stopPropagation()}>
-            <div className="mb-3 flex items-center justify-between"><div><p className="eyebrow">Lançamento rápido</p><h2 className="font-serif text-2xl text-ink">{lancandoEm.name}</h2></div>
-            <button type="button" aria-label="Fechar" onClick={()=>setLancandoEm(null)} className="flex h-11 w-11 items-center justify-center rounded-full bg-pine/[0.07] text-xl">×</button></div>
+            <div className="mb-3 flex items-center justify-between"><div><p className="eyebrow">{t("contas.lancamentoRapido")}</p><h2 className="font-serif text-2xl text-ink">{lancandoEm.name}</h2></div>
+            <button type="button" aria-label={t("comum.fechar")} onClick={()=>setLancandoEm(null)} className="flex h-11 w-11 items-center justify-center rounded-full bg-pine/[0.07] text-xl">×</button></div>
             <LancamentoForm contaInicialId={lancandoEm.id} aoSalvar={async(m)=>{setLancandoEm(null);setAviso(m);await load();setTimeout(()=>setAviso(""),3000);}}/>
           </div>
         </div>)}

@@ -44,3 +44,195 @@ export function iofRetiradaCents(lotes: Lote[], rendimentoAcumuladoCents: number
   }
   return Math.round(iof);
 }
+
+// ------------------------------------------------------------------
+// Persistencia (0033): lotes derivados do ledger + plano de credito
+// diario idempotente. Funcoes puras: quem grava e' cofrinhoRepo.ts.
+// ------------------------------------------------------------------
+
+export type LoteCofrinho = { chave: string; valorCents: number; dataAporte: string };
+export type MovimentoCofrinho = { chave: string; data: string; deltaCents: number };
+
+/**
+ * Monta os lotes atuais a partir dos movimentos da conta (aporte +,
+ * retirada -) e dos rendimentos ja creditados por lote. Retirada
+ * consome o lote mais antigo primeiro (FIFO), incluindo o rendimento
+ * dele - e' a ordem que o IR/IOF enxergam. Deterministico: rodar de
+ * novo com os mesmos dados devolve os mesmos lotes (idempotente).
+ */
+export function montarLotes(
+  movimentos: MovimentoCofrinho[],
+  creditosPorChave: ReadonlyMap<string, number> = new Map()
+): LoteCofrinho[] {
+  const lotes: LoteCofrinho[] = [];
+  let retiradas = 0;
+  for (const m of [...movimentos].sort((a, b) => a.data.localeCompare(b.data))) {
+    if (m.deltaCents > 0) {
+      lotes.push({
+        chave: m.chave,
+        valorCents: m.deltaCents + (creditosPorChave.get(m.chave) ?? 0),
+        dataAporte: m.data,
+      });
+    } else if (m.deltaCents < 0) {
+      retiradas += -m.deltaCents;
+    }
+  }
+  for (const lote of lotes) {
+    if (retiradas <= 0) break;
+    const consome = Math.min(retiradas, lote.valorCents);
+    lote.valorCents -= consome;
+    retiradas -= consome;
+  }
+  return lotes;
+}
+
+// Feriados nacionais (dia sem CDI). A serie oficial do BCB ja define os
+// dias uteis passados; esta lista serve para o credito PROVISORIO de
+// dia decorrido ainda sem taxa publicada. Se errar (feriado estadual,
+// ponto facultativo), a reconciliacao estorna quando a serie oficial
+// mostra que o dia nao existiu.
+function pascoa(ano: number): string {
+  // Computus gregoriano.
+  const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31);
+  const dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+}
+function somarDiasIso(data: string, dias: number): string {
+  const d = new Date(`${data}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+const feriadosCache = new Map<number, Set<string>>();
+export function feriadosNacionais(ano: number): Set<string> {
+  const pronto = feriadosCache.get(ano);
+  if (pronto) return pronto;
+  const p = pascoa(ano);
+  const fixos = ["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"];
+  const set = new Set(fixos.map((md) => `${ano}-${md}`));
+  // Carnaval (seg/ter), Sexta-feira Santa e Corpus Christi.
+  for (const delta of [-48, -47, -2, 60]) set.add(somarDiasIso(p, delta));
+  feriadosCache.set(ano, set);
+  return set;
+}
+export function ehDiaUtil(data: string): boolean {
+  const dow = new Date(`${data}T12:00:00Z`).getUTCDay();
+  if (dow === 0 || dow === 6) return false;
+  return !feriadosNacionais(Number(data.slice(0, 4))).has(data);
+}
+
+export type CreditoPlanejado = {
+  chave: string;
+  data: string;
+  baseCents: number;
+  valorCents: number;
+  taxaDia: number;
+  status: "oficial" | "provisorio" | "manual";
+};
+
+export type PlanoCreditos = { creditos: CreditoPlanejado[]; semTaxa: boolean };
+
+/**
+ * Quais creditos diarios faltam, sem duplicar os ja feitos.
+ *
+ * Regras (paridade Meu Controle):
+ * - rende dia util JA DECORRIDO (data < hoje), a partir do inicio da
+ *   configuracao e do dia seguinte ao aporte (aporte hoje rende
+ *   amanha); nada retroativo a configuracao;
+ * - taxa oficial do BCB por data quando publicada ('oficial'); dia
+ *   util decorrido alem da ultima taxa publicada entra 'provisorio'
+ *   pela ultima taxa e reconcilia depois; dia <= ultima publicada e
+ *   fora da serie era fim de semana/feriado: nao rende;
+ * - taxa manual informada substitui a oficial ('manual', nao
+ *   reconcilia) e usa o calendario de dias uteis;
+ * - sem taxa manual e sem serie oficial acessivel: nao inventa taxa,
+ *   devolve semTaxa=true e nenhum credito;
+ * - liquido de IR pela idade de cada lote; IOF nunca abate aqui.
+ *
+ * Invariante do chamador: os creditos ja feitos formam um prefixo
+ * (o plano sempre preenche em ordem), entao a base de cada dia novo e'
+ * o valor atual do lote + creditos planejados anteriores (juros
+ * compostos). Janela limitada a 800 dias para tras.
+ */
+export function planejarCreditos(args: {
+  lotes: LoteCofrinho[];
+  pctCDI: number;
+  inicio: string;
+  hoje: string;
+  jaCreditados: ReadonlySet<string>; // `${chave}|${data}`
+  taxaOficialPorData?: ReadonlyMap<string, number>;
+  ultimaDataOficial?: string | null;
+  ultimaTaxaOficial?: number | null;
+  taxaManual?: number | null;
+}): PlanoCreditos {
+  const { lotes, pctCDI, hoje, jaCreditados } = args;
+  const taxaManual = args.taxaManual ?? null;
+  const oficial = args.taxaOficialPorData ?? new Map<string, number>();
+  const ultimaData = args.ultimaDataOficial ?? null;
+  const ultimaTaxa = args.ultimaTaxaOficial ?? null;
+  if (taxaManual == null && (ultimaData == null || ultimaTaxa == null)) {
+    return { creditos: [], semTaxa: true };
+  }
+  const piso = somarDiasIso(hoje, -800);
+  const inicio = args.inicio < piso ? piso : args.inicio;
+  const creditos: CreditoPlanejado[] = [];
+  for (const lote of lotes) {
+    if (lote.valorCents <= 0) continue;
+    let base = lote.valorCents;
+    // Primeiro dia rendido: max(inicio, dia seguinte ao aporte).
+    let dia = somarDiasIso(lote.dataAporte, 1);
+    if (dia < inicio) dia = inicio;
+    for (; dia < hoje; dia = somarDiasIso(dia, 1)) {
+      if (jaCreditados.has(`${lote.chave}|${dia}`)) continue;
+      let taxaDia: number;
+      let status: CreditoPlanejado["status"];
+      if (taxaManual != null) {
+        if (!ehDiaUtil(dia)) continue;
+        taxaDia = taxaManual;
+        status = "manual";
+      } else if (oficial.has(dia)) {
+        taxaDia = oficial.get(dia)!;
+        status = "oficial";
+      } else if (ultimaData != null && dia > ultimaData) {
+        if (!ehDiaUtil(dia)) continue;
+        taxaDia = ultimaTaxa!;
+        status = "provisorio";
+      } else {
+        continue; // fim de semana/feriado segundo a serie oficial
+      }
+      const valorCents = rendimentoDiaCents(base, pctCDI, taxaDia, diasEntre(lote.dataAporte, dia));
+      if (valorCents <= 0) continue;
+      creditos.push({ chave: lote.chave, data: dia, baseCents: base, valorCents, taxaDia, status });
+      base += valorCents;
+    }
+  }
+  creditos.sort((a, b) => a.data.localeCompare(b.data) || a.chave.localeCompare(b.chave));
+  return { creditos, semTaxa: false };
+}
+
+/**
+ * Reconciliacao de um credito provisorio quando a taxa oficial do dia
+ * sai: recomputa sobre a MESMA base guardada. taxaOficial=null significa
+ * que o dia nao existe na serie (feriado): estorna tudo. A cadeia de
+ * juros compostos dos dias seguintes nao e' recalculada (diferenca de
+ * centavos sobre centavos) - documentado, nao escondido.
+ */
+export function reconciliarCredito(args: {
+  baseCents: number;
+  pctCDI: number;
+  idadeDias: number;
+  valorAtualCents: number;
+  taxaOficial: number | null;
+}): { novoValorCents: number; deltaCents: number } {
+  const novoValorCents =
+    args.taxaOficial == null
+      ? 0
+      : rendimentoDiaCents(args.baseCents, args.pctCDI, args.taxaOficial, args.idadeDias);
+  return { novoValorCents, deltaCents: novoValorCents - args.valorAtualCents };
+}
