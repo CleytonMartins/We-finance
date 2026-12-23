@@ -11,7 +11,9 @@ const nextConfig = {
   // continuam funcionando.
   async redirects() {
     return [
-      { source: "/dashboard", destination: "/inicio", permanent: false },
+      // /dashboard NAO redireciona mais: virou topico proprio de visoes
+      // (antes era apelido antigo do Inicio e o redirect interceptava a
+      // pagina nova, deixando o menu ativo sem sair do Inicio).
       { source: "/transacoes", destination: "/extrato", permanent: false },
       { source: "/contas-a-pagar", destination: "/a-pagar", permanent: false },
       { source: "/orcamentos", destination: "/limites", permanent: false },

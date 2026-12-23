@@ -79,6 +79,14 @@ export default function NavBar() {
     setPendente(null);
   }, [pathname]);
 
+  // Se a navegacao nao trocar de rota (redirect de volta, erro de rede),
+  // o item clicado nao pode ficar aceso para sempre sobre a tela antiga.
+  useEffect(() => {
+    if (!pendente || pendente === pathname) return;
+    const timer = setTimeout(() => setPendente(null), 8000);
+    return () => clearTimeout(timer);
+  }, [pendente, pathname]);
+
   // Clique fora / Esc fecha o menu da conta.
   useEffect(() => {
     if (!contaAberta) return;
