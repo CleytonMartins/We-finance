@@ -174,7 +174,8 @@ export const divisaoSchema = z.object({
 export const transactionCreateSchema = z.object({
   accountId: id,
   description: nome,
-  amount: valor,
+  // Zero/sub-centavo viraria lancamento de R$ 0,00 (receita, pelo sinal).
+  amount: valor.refine((v) => Math.round(Math.abs(v) * 100) >= 1, "informe um valor maior que zero"),
   date: data,
   categoryId: id.nullish(),
   notes: z.string().trim().max(500).nullish(),
@@ -193,6 +194,27 @@ export const transactionCreateSchema = z.object({
   // Juros em pontos-base para não guardar dinheiro/taxa em float: 1,99% a.m. = 199.
   interestRateBps: z.number().int().min(0).max(100000).nullish(),
   creditor: z.string().trim().max(120).nullish(),
+}).superRefine((v, ctx) => {
+  if (!v.installments || v.installments <= 1) return;
+  // Parcelamento e' compra/divida (despesa): receita parcelada caia no
+  // createInstallmentPurchase, que grava expense, e virava gasto.
+  if (v.amount >= 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["installments"],
+      message: "parcelado só vale para despesa",
+    });
+  }
+  // Split com total menor que o numero de parcelas gera parcela de
+  // R$ 0,00 (ex.: 0,02 em 3x -> 0,01/0,01/0,00).
+  if ((v.installmentMode ?? "fixed") === "split" &&
+      Math.round(Math.abs(v.amount) * 100) < v.installments) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["installments"],
+      message: "valor pequeno demais para tantas parcelas",
+    });
+  }
 });
 
 // ---------- Categorias (2.1.0: padrao global + por casa) ----------
@@ -247,7 +269,11 @@ export const transactionUpdateSchema = z.object({
 
 // ---------- Cartoes: estorno e pagamento de fatura (1.2.0) ----------
 
-const valorPositivoEstrito = valor.refine((v) => v > 0, "informe um valor maior que zero");
+// Pelo menos 1 centavo: 0,001 arredondava para R$ 0,00 no banco.
+const valorPositivoEstrito = valor.refine(
+  (v) => Math.round(v * 100) >= 1,
+  "informe um valor maior que zero"
+);
 
 export const estornoCreateSchema = z.object({
   transactionId: id,
@@ -434,7 +460,7 @@ export const transferCreateSchema = z
   .object({
     fromAccountId: id,
     toAccountId: id,
-    amount: valorPositivo,
+    amount: valorPositivoEstrito,
     description: z.string().trim().max(120).nullish(),
     date: data,
     // Presente = programada para esta data (nao executa agora se futura).
@@ -448,7 +474,7 @@ export const transferCreateSchema = z
 
 export const transferUpdateSchema = z.object({
   groupId: id,
-  amount: valorPositivo.optional(),
+  amount: valorPositivoEstrito.optional(),
   date: data.optional(),
   description: z.string().trim().max(120).optional(),
 });

@@ -4,11 +4,45 @@
 // updateViaCache "none", checagem ao abrir/voltar pro app e a cada
 // 30 min, banner "Atualizar" sem recarregar no meio de um lancamento.
 // Recarregar nao desloga nem apaga dados.
+//
+// O banner nao cobre conteudo nem abas: fica acima da barra de abas
+// (com folga para o botao central elevado), reserva a propria altura
+// no fim da pagina via --wf-banner-atualizacao (globals.css soma no
+// padding do body, entao o fim do conteudo rola para fora dele),
+// fica abaixo de folha/modal/menu (z-40) e some com o teclado aberto.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export default function RegistrarSW() {
   const [novaVersao, setNovaVersao] = useState(false);
+  const [tecladoAberto, setTecladoAberto] = useState(false);
+  const bannerRef = useRef<HTMLDivElement>(null);
+
+  // Reserva de espaco + some com o teclado (lancamento em andamento
+  // nao pode ficar atras do aviso nem do teclado).
+  useEffect(() => {
+    if (!novaVersao) return;
+    const raiz = document.documentElement;
+    const medir = () => {
+      const altura = bannerRef.current?.offsetHeight ?? 0;
+      raiz.style.setProperty("--wf-banner-atualizacao", altura ? `${altura + 12}px` : "0px");
+    };
+    medir();
+    const observador = typeof ResizeObserver !== "undefined" ? new ResizeObserver(medir) : null;
+    if (bannerRef.current) observador?.observe(bannerRef.current);
+    const vv = window.visualViewport;
+    const aoRedimensionar = () => {
+      setTecladoAberto(!!vv && window.innerHeight - vv.height > 120);
+    };
+    aoRedimensionar();
+    vv?.addEventListener("resize", aoRedimensionar);
+    return () => {
+      observador?.disconnect();
+      vv?.removeEventListener("resize", aoRedimensionar);
+      raiz.style.removeProperty("--wf-banner-atualizacao");
+      setTecladoAberto(false);
+    };
+  }, [novaVersao]);
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") return;
@@ -28,6 +62,9 @@ export default function RegistrarSW() {
       .register("/sw.js", { scope: "/", updateViaCache: "none" })
       .then((reg) => {
         registro = reg;
+        // Atualizacao que ja estava instalada esperando antes de o
+        // listener existir tambem merece o banner.
+        if (reg.waiting && navigator.serviceWorker.controller) setNovaVersao(true);
         checar();
         reg.addEventListener("updatefound", () => {
           const novo = reg.installing;
@@ -53,9 +90,12 @@ export default function RegistrarSW() {
   if (!novaVersao) return null;
   return (
     <div
+      ref={bannerRef}
       role="status"
-      className="fixed inset-x-3 z-[60] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-pine px-4 py-3 text-sm text-cream shadow-hero"
-      style={{ bottom: "calc(5.25rem + env(safe-area-inset-bottom))" }}
+      aria-hidden={tecladoAberto || undefined}
+      className={`fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-pine px-4 py-3 text-sm text-cream shadow-hero lg:bottom-[calc(1rem+env(safe-area-inset-bottom))] ${
+        tecladoAberto ? "invisible pointer-events-none" : ""
+      }`}
     >
       <span>Nova versão disponível</span>
       <span className="flex items-center gap-2">

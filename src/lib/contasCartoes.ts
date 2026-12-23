@@ -149,3 +149,54 @@ export function rotuloStatusFatura(f: Pick<FaturaSimples, "status" | "legado" | 
       return f.status;
   }
 }
+
+// ---------- Movimentos da conta (folha de detalhe) ----------
+
+/** Linha de /api/transacoes?accountId=… (amount já vem com sinal). */
+export type MovimentoSimples = {
+  amount: number; // reais, com sinal: + entrou, − saiu
+  type?: string | null; // income | expense | transfer | estorno …
+  transferDirection?: string | null; // in | out
+  estornoOfId?: string | null;
+};
+
+export type ResumoMovimentos = {
+  entrouCents: number;
+  saiuCents: number; // magnitude positiva
+  saldoCents: number; // entrou − saiu, ao centavo
+  quantidade: number;
+};
+
+/**
+ * Resumo dos movimentos MOSTRADOS na folha (não é o saldo da conta,
+ * que vem pronto do servidor): quanto entrou, quanto saiu e o saldo
+ * do recorte, em centavos para não acumular erro de float.
+ */
+export function resumoMovimentos(movimentos: MovimentoSimples[]): ResumoMovimentos {
+  let entrouCents = 0;
+  let saiuCents = 0;
+  for (const m of movimentos) {
+    const v = cents(m.amount);
+    if (v >= 0) entrouCents += v;
+    else saiuCents += -v;
+  }
+  return {
+    entrouCents,
+    saiuCents,
+    saldoCents: entrouCents - saiuCents,
+    quantidade: movimentos.length,
+  };
+}
+
+/** Rótulo curto do movimento, na linguagem do dia a dia. */
+export function rotuloMovimento(m: MovimentoSimples): string {
+  if (m.type === "transfer" || m.transferDirection) {
+    return m.transferDirection === "in" || m.amount > 0
+      ? "Transferência que entrou"
+      : "Transferência que saiu";
+  }
+  if (m.type === "estorno" || m.estornoOfId) return "Estorno — dinheiro de volta";
+  if (m.type === "income") return "Entrou";
+  if (m.type === "expense") return "Saiu";
+  return m.amount >= 0 ? "Entrou" : "Saiu";
+}

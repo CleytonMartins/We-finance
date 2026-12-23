@@ -4,6 +4,8 @@ import {
   composicaoFatura,
   faturaPrincipal,
   filtrarFaturas,
+  resumoMovimentos,
+  rotuloMovimento,
   rotuloStatusFatura,
   type FaturaSimples,
 } from "@/lib/contasCartoes";
@@ -234,5 +236,40 @@ describe("legado importado futuro/pré-D0 nunca vira vencida", () => {
     expect(contaEhAlerta({ ...vencida, estado: "encerrada" }, "2026-12")).toBe(false);
     expect(contaEhAlerta({ ...vencida, ativa: false }, "2026-12")).toBe(false);
     expect(contaEhAlerta(vencida, "2026-12")).toBe(true);
+  });
+});
+
+describe("resumoMovimentos (folha de detalhe da conta)", () => {
+  it("entrou, saiu e saldo do recorte batem ao centavo", () => {
+    const r = resumoMovimentos([
+      { amount: 1000.1, type: "income" },
+      { amount: -250.25, type: "expense" },
+      { amount: -0.05, type: "expense" },
+      { amount: 49.9, type: "transfer", transferDirection: "in" },
+    ]);
+    expect(r.entrouCents).toBe(105000);
+    expect(r.saiuCents).toBe(25030);
+    expect(r.saldoCents).toBe(105000 - 25030);
+    expect(r.quantidade).toBe(4);
+  });
+  it("lista vazia zera tudo", () => {
+    expect(resumoMovimentos([])).toEqual({
+      entrouCents: 0,
+      saiuCents: 0,
+      saldoCents: 0,
+      quantidade: 0,
+    });
+  });
+});
+
+describe("rotuloMovimento", () => {
+  it("transferência, estorno, entrada e saída na linguagem do dia a dia", () => {
+    expect(rotuloMovimento({ amount: 10, type: "transfer", transferDirection: "in" })).toContain("entrou");
+    expect(rotuloMovimento({ amount: -10, type: "transfer", transferDirection: "out" })).toContain("saiu");
+    expect(rotuloMovimento({ amount: 10, type: "estorno" })).toContain("Estorno");
+    expect(rotuloMovimento({ amount: 10, estornoOfId: "x" })).toContain("Estorno");
+    expect(rotuloMovimento({ amount: 10, type: "income" })).toBe("Entrou");
+    expect(rotuloMovimento({ amount: -10, type: "expense" })).toBe("Saiu");
+    expect(rotuloMovimento({ amount: -10 })).toBe("Saiu");
   });
 });

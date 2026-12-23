@@ -23,6 +23,7 @@ import { getJson, mensagemDeErro } from "@/lib/http";
 import { formatDateBR } from "@/lib/formato";
 import { t, tituloDoMes, rotuloMesCurtoI18n, type ChaveI18n } from "@/lib/i18n";
 import Money from "@/components/Money";
+import { FolhaCofrinho } from "@/components/CofrinhoCard";
 import type { Fluxo } from "@/lib/dinheiro";
 import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
 import {
@@ -577,12 +578,16 @@ function PendentesEFaturas({ saldo, cartoes }: { saldo?: SaldoDados; cartoes?: C
 // ---------- Cofrinho ----------
 
 function Cofrinho({ saldo }: { saldo?: SaldoDados }) {
+  const [aberto, setAberto] = useState(false);
   if (!saldo) return null;
   const valor = saldo.cofrinho ?? 0;
   return (
-    <Link
-      href="/contas"
-      className="card flex items-center justify-between gap-3 p-4 transition-colors hover:bg-pine/[0.03] active:scale-[0.99]"
+    <>
+    <button
+      type="button"
+      onClick={() => setAberto(true)}
+      aria-label="Cofrinho: tocar para ver o rendimento"
+      className="card flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-pine/[0.03] active:scale-[0.99]"
     >
       <span className="min-w-0">
         <span className="eyebrow block">{t("inicio.cofrinho")}</span>
@@ -596,7 +601,9 @@ function Cofrinho({ saldo }: { saldo?: SaldoDados }) {
       <span className="shrink-0 text-xs font-semibold text-honey-deep">
         {t("inicio.verCofrinho")} ›
       </span>
-    </Link>
+    </button>
+    {aberto && <FolhaCofrinho aoFechar={() => setAberto(false)} />}
+    </>
   );
 }
 

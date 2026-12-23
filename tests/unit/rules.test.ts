@@ -437,3 +437,36 @@ describe("@regression resumirParcelamento", () => {
     expect(resumirParcelamento(10000, 6, "fixed", "2026-11-30").ultimoMes).toBe("2027-04");
   });
 });
+
+import { lerValorDecimal } from "@/lib/rules";
+
+describe("@regression lerValorBR malformado nao vira outro numero", () => {
+  it("grupo de milhar errado devolve null", () => {
+    expect(lerValorBR("12.34,56")).toBeNull();
+    expect(lerValorBR("1.234,56.78")).toBeNull();
+    expect(lerValorBR("1,234.56")).toBeNull();
+    expect(lerValorBR("1..2")).toBeNull();
+    expect(lerValorBR("--1")).toBeNull();
+  });
+  it("aceita sinal de mais, virgula final e moeda colada", () => {
+    expect(lerValorBR("+20")).toBe(20);
+    expect(lerValorBR("50,")).toBe(50);
+    expect(lerValorBR(",50")).toBe(0.5);
+    expect(lerValorBR("-R$ 20")).toBe(-20);
+  });
+});
+
+describe("@regression lerValorDecimal (percentual/taxa)", () => {
+  it("ponto so' e' decimal: a taxa 0.050 nao vira 50", () => {
+    expect(lerValorDecimal("0.050")).toBe(0.05);
+    expect(lerValorDecimal("0,0508")).toBe(0.0508);
+    expect(lerValorDecimal("110.000")).toBe(110);
+    expect(lerValorDecimal("110,5")).toBe(110.5);
+    expect(lerValorDecimal("130%")).toBe(130);
+  });
+  it("lixo devolve null", () => {
+    expect(lerValorDecimal("abc")).toBeNull();
+    expect(lerValorDecimal("1.2.3")).toBeNull();
+    expect(lerValorDecimal("")).toBeNull();
+  });
+});

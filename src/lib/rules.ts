@@ -96,7 +96,8 @@ export function addMonths(dateOnly: string, k: number): string {
 // 1.5, porque ele para no primeiro caractere invalido. Como o app EXIBE dinheiro
 // em pt-BR, o usuario digita do jeito que le na tela.
 export function lerValorBR(entrada: string): number | null {
-  const limpo = entrada.trim().replace(/\s/g, "").replace(/R\$/gi, "");
+  // Simbolo de moeda colado ("R$ 2.000,00", "-R$ 20", "$20") nao e' numero.
+  const limpo = entrada.trim().replace(/\s/g, "").replace(/R\$|[$€£]/gi, "");
   if (!limpo) return null;
 
   // "10.000" e' dez mil em pt-BR e dez em en - o ponto e' ambiguo. Regra:
@@ -105,14 +106,35 @@ export function lerValorBR(entrada: string): number | null {
   //   3) qualquer outra  -> o ponto e' decimal ("1500.50")
   // O app exibe dinheiro em pt-BR, entao o caso 2 tem que ganhar do 3: quem
   // digita "10.000" esta copiando o que le na tela.
-  const normalizado = limpo.includes(",")
-    ? limpo.replace(/\./g, "").replace(",", ".")
-    : /^-?\d{1,3}(\.\d{3})+$/.test(limpo)
-    ? limpo.replace(/\./g, "")
-    : limpo;
+  // Grupo de milhar malformado ("12.34,56", "1.234,56.78", "1,234.56")
+  // devolve null em vez de virar outro numero calado.
+  let normalizado: string;
+  if (limpo.includes(",")) {
+    if (!/^[+-]?(\d{1,3}(\.\d{3})+|\d+)?,\d*$/.test(limpo)) return null;
+    normalizado = limpo.replace(/\./g, "").replace(",", ".");
+  } else if (/^[+-]?\d{1,3}(\.\d{3})+$/.test(limpo)) {
+    normalizado = limpo.replace(/\./g, "");
+  } else {
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(limpo)) return null;
+    normalizado = limpo;
+  }
 
-  if (!/^-?\d*\.?\d+$/.test(normalizado)) return null;
   const n = Number(normalizado);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Le percentual/taxa digitado ("110", "110,5", "0,0508", "0.050").
+ * Diferente de dinheiro, aqui um ponto so' e' SEMPRE decimal: a regra
+ * de milhar do lerValorBR transformava a taxa "0.050" em 50 (% ao dia).
+ * Com virgula, vale a grafia pt-BR ("1.234,56" = 1234.56).
+ */
+export function lerValorDecimal(entrada: string): number | null {
+  const limpo = entrada.trim().replace(/\s/g, "").replace(/%$/, "");
+  if (!limpo) return null;
+  if (limpo.includes(",")) return lerValorBR(limpo);
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(limpo)) return null;
+  const n = Number(limpo);
   return Number.isFinite(n) ? n : null;
 }
 

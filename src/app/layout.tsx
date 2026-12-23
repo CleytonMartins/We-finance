@@ -50,6 +50,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Teclado aberto encolhe a area visivel (dvh) em vez de cobrir o
+  // formulario/folha; no iOS a folha acompanha o visualViewport.
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
