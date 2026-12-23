@@ -18,16 +18,76 @@ export type Lote = { valorCents: number; dataAporte: string };
 function diasEntre(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
 }
+export const DIAS_UTEIS_ANO = 252;
+
+/**
+ * Taxa diária efetiva de um % do CDI — convenção de CDB/cofrinho:
+ * o % incide sobre a taxa ANUAL do CDI e o dia útil é a raiz 252ª.
+ *   CDI anual      = (1 + taxaDiaCDI)^252 − 1
+ *   taxa do produto = %CDI × CDI anual          (ao ano)
+ *   taxa do dia     = (1 + taxa do produto)^(1/252) − 1
+ * Multiplicar %CDI direto pela taxa diária (130% × 0,050788%) infla
+ * o rendimento: R$ 5.000 a 130% daria R$ 2,56 líquido/dia, quando o
+ * Mercado Pago credita ~R$ 2,52 — pela fórmula anual/252 dá R$ 2,51
+ * sobre R$ 5.000 exatos (R$ 2,52 com o saldo de R$ 5.015,13 e teto
+ * de R$ 5.000), que é o número real do banco.
+ */
+export function taxaDiaEfetiva(pctCDI: number, taxaDiaCDI: number): number {
+  if (pctCDI <= 0 || taxaDiaCDI <= 0) return 0;
+  const cdiAnual = Math.pow(1 + taxaDiaCDI, DIAS_UTEIS_ANO) - 1;
+  return Math.pow(1 + (pctCDI / 100) * cdiAnual, 1 / DIAS_UTEIS_ANO) - 1;
+}
+
+/**
+ * Teto opcional da taxa promocional (ex.: "até R$ 5.000 rendem 130%
+ * do CDI"): até `tetoCents` rende `pctCDI`; o que passar rende
+ * `pctAcimaTeto` (padrão 100% do CDI, o rendimento comum fora da
+ * campanha). Sem teto, tudo rende `pctCDI`.
+ * `basePromocionalCents` fixa quanto da base está dentro do teto —
+ * usado quando o teto é da CONTA e vários lotes dividem o teto
+ * (planejarCreditos aloca FIFO) e na reconciliação do crédito.
+ */
+export type TetoCofrinho = {
+  tetoCents?: number | null;
+  pctAcimaTeto?: number | null;
+  basePromocionalCents?: number | null;
+};
+
 /** Rendimento de 1 dia útil, líquido de IR, em centavos. */
-export function rendimentoDiaCents(saldoCents: number, pctCDI: number, taxaDiaCDI: number, idadeDias: number): number {
-  const bruto = saldoCents * (pctCDI / 100) * taxaDiaCDI;
+export function rendimentoDiaCents(
+  saldoCents: number,
+  pctCDI: number,
+  taxaDiaCDI: number,
+  idadeDias: number,
+  teto?: TetoCofrinho
+): number {
+  if (saldoCents <= 0) return 0;
+  const promocional = Math.max(
+    0,
+    Math.min(
+      saldoCents,
+      teto?.basePromocionalCents ?? teto?.tetoCents ?? saldoCents
+    )
+  );
+  const acima = saldoCents - promocional;
+  const bruto =
+    promocional * taxaDiaEfetiva(pctCDI, taxaDiaCDI) +
+    (acima > 0 ? acima * taxaDiaEfetiva(teto?.pctAcimaTeto ?? 100, taxaDiaCDI) : 0);
   return Math.round(bruto * (1 - aliquotaIR(idadeDias)));
 }
 /** Projeção líquida de IR (sem IOF, supondo retirada após 30 dias de cada lote). */
-export function projetarCofrinhoCents(saldoCents: number, pctCDI: number, taxaDiaCDI: number, diasUteis: number, idadeDias = 0): number {
+export function projetarCofrinhoCents(
+  saldoCents: number,
+  pctCDI: number,
+  taxaDiaCDI: number,
+  diasUteis: number,
+  idadeDias = 0,
+  teto?: TetoCofrinho
+): number {
   if (saldoCents <= 0 || pctCDI <= 0 || taxaDiaCDI <= 0 || diasUteis <= 0) return 0;
   let saldo = saldoCents;
-  for (let i = 0; i < diasUteis; i++) saldo += rendimentoDiaCents(saldo, pctCDI, taxaDiaCDI, idadeDias + Math.round(i * 1.4));
+  for (let i = 0; i < diasUteis; i++)
+    saldo += rendimentoDiaCents(saldo, pctCDI, taxaDiaCDI, idadeDias + Math.round(i * 1.4), teto);
   return saldo - saldoCents;
 }
 
@@ -46,21 +106,40 @@ export function projetarLotesCents(args: {
   taxaDiaCDI: number;
   diasUteis: number;
   hoje: string;
+  tetoCents?: number | null;
+  pctAcimaTeto?: number | null;
 }): number {
-  let total = 0;
-  for (const lote of args.lotes) {
-    total += projetarCofrinhoCents(
-      lote.valorCents, args.pctCDI, args.taxaDiaCDI, args.diasUteis,
-      Math.max(0, diasEntre(lote.dataAporte, args.hoje))
-    );
-  }
+  if (args.pctCDI <= 0 || args.taxaDiaCDI <= 0 || args.diasUteis <= 0) return 0;
+  // Lotes simulados JUNTOS dia a dia: o teto é da conta, então quem
+  // entra primeiro (FIFO) ocupa a taxa promocional e o resto rende o
+  // % acima do teto. Residual entra por último na fila do teto.
+  const saldos = [...args.lotes]
+    .sort((a, b) => a.dataAporte.localeCompare(b.dataAporte))
+    .map((l) => ({
+      saldo: Math.max(0, l.valorCents),
+      idade: Math.max(0, diasEntre(l.dataAporte, args.hoje)),
+    }));
   if ((args.residualCents ?? 0) > 0) {
-    total += projetarCofrinhoCents(
-      args.residualCents!, args.pctCDI, args.taxaDiaCDI, args.diasUteis,
-      Math.max(0, args.idadeResidualDias ?? 0)
-    );
+    saldos.push({
+      saldo: args.residualCents!,
+      idade: Math.max(0, args.idadeResidualDias ?? 0),
+    });
   }
-  return total;
+  const inicial = saldos.reduce((s, l) => s + l.saldo, 0);
+  for (let i = 0; i < args.diasUteis; i++) {
+    let tetoRestante = args.tetoCents ?? Number.POSITIVE_INFINITY;
+    for (const lote of saldos) {
+      if (lote.saldo <= 0) continue;
+      const promocional = Math.min(lote.saldo, Math.max(0, tetoRestante));
+      tetoRestante -= promocional;
+      lote.saldo += rendimentoDiaCents(
+        lote.saldo, args.pctCDI, args.taxaDiaCDI,
+        lote.idade + Math.round(i * 1.4),
+        { basePromocionalCents: promocional, pctAcimaTeto: args.pctAcimaTeto }
+      );
+    }
+  }
+  return saldos.reduce((s, l) => s + l.saldo, 0) - inicial;
 }
 
 export type SerieCDI = {
@@ -201,6 +280,9 @@ export type CreditoPlanejado = {
   chave: string;
   data: string;
   baseCents: number;
+  /** Quanto da base rendeu o %CDI promocional (o resto, o % acima do teto). */
+  basePromocionalCents: number;
+  pctAcimaTeto: number;
   valorCents: number;
   taxaDia: number;
   status: "oficial" | "provisorio" | "manual";
@@ -223,7 +305,11 @@ export type PlanoCreditos = { creditos: CreditoPlanejado[]; semTaxa: boolean };
  *   reconcilia) e usa o calendario de dias uteis;
  * - sem taxa manual e sem serie oficial acessivel: nao inventa taxa,
  *   devolve semTaxa=true e nenhum credito;
- * - liquido de IR pela idade de cada lote; IOF nunca abate aqui.
+ * - liquido de IR pela idade de cada lote; IOF nunca abate aqui;
+ * - %CDI pela formula anual/252 (taxaDiaEfetiva), nunca % x taxa do
+ *   dia direto; com teto, o teto e' da CONTA: a cada dia os lotes
+ *   mais antigos (FIFO) ocupam a taxa promocional ate o teto e o
+ *   excedente rende pctAcimaTeto (padrao 100% do CDI).
  *
  * Invariante do chamador: os creditos ja feitos formam um prefixo
  * (o plano sempre preenche em ordem), entao a base de cada dia novo e'
@@ -240,6 +326,8 @@ export function planejarCreditos(args: {
   ultimaDataOficial?: string | null;
   ultimaTaxaOficial?: number | null;
   taxaManual?: number | null;
+  tetoCents?: number | null;
+  pctAcimaTeto?: number | null;
 }): PlanoCreditos {
   const { lotes, pctCDI, hoje, jaCreditados } = args;
   const taxaManual = args.taxaManual ?? null;
@@ -251,35 +339,54 @@ export function planejarCreditos(args: {
   }
   const piso = somarDiasIso(hoje, -800);
   const inicio = args.inicio < piso ? piso : args.inicio;
+  const pctAcimaTeto = args.pctAcimaTeto ?? 100;
+  // Dia a dia, lotes juntos: o teto e' da conta e e' alocado FIFO a
+  // cada dia. A base de cada lote anda com os creditos planejados
+  // (juros compostos); dia ja creditado consome teto mas nao entra
+  // de novo nem soma na base (o valor atual do lote ja o inclui).
+  const estados = lotes
+    .filter((l) => l.valorCents > 0)
+    .sort((a, b) => a.dataAporte.localeCompare(b.dataAporte) || a.chave.localeCompare(b.chave))
+    .map((lote) => {
+      // Primeiro dia rendido: max(inicio, dia seguinte ao aporte).
+      let primeiroDia = somarDiasIso(lote.dataAporte, 1);
+      if (primeiroDia < inicio) primeiroDia = inicio;
+      return { lote, base: lote.valorCents, primeiroDia };
+    });
   const creditos: CreditoPlanejado[] = [];
-  for (const lote of lotes) {
-    if (lote.valorCents <= 0) continue;
-    let base = lote.valorCents;
-    // Primeiro dia rendido: max(inicio, dia seguinte ao aporte).
-    let dia = somarDiasIso(lote.dataAporte, 1);
-    if (dia < inicio) dia = inicio;
-    for (; dia < hoje; dia = somarDiasIso(dia, 1)) {
-      if (jaCreditados.has(`${lote.chave}|${dia}`)) continue;
-      let taxaDia: number;
-      let status: CreditoPlanejado["status"];
-      if (taxaManual != null) {
-        if (!ehDiaUtil(dia)) continue;
-        taxaDia = taxaManual;
-        status = "manual";
-      } else if (oficial.has(dia)) {
-        taxaDia = oficial.get(dia)!;
-        status = "oficial";
-      } else if (ultimaData != null && dia > ultimaData) {
-        if (!ehDiaUtil(dia)) continue;
-        taxaDia = ultimaTaxa!;
-        status = "provisorio";
-      } else {
-        continue; // fim de semana/feriado segundo a serie oficial
-      }
-      const valorCents = rendimentoDiaCents(base, pctCDI, taxaDia, diasEntre(lote.dataAporte, dia));
+  for (let dia = inicio; dia < hoje; dia = somarDiasIso(dia, 1)) {
+    let taxaDia: number;
+    let status: CreditoPlanejado["status"];
+    if (taxaManual != null) {
+      if (!ehDiaUtil(dia)) continue;
+      taxaDia = taxaManual;
+      status = "manual";
+    } else if (oficial.has(dia)) {
+      taxaDia = oficial.get(dia)!;
+      status = "oficial";
+    } else if (ultimaData != null && dia > ultimaData) {
+      if (!ehDiaUtil(dia)) continue;
+      taxaDia = ultimaTaxa!;
+      status = "provisorio";
+    } else {
+      continue; // fim de semana/feriado segundo a serie oficial
+    }
+    let tetoRestante = args.tetoCents ?? Number.POSITIVE_INFINITY;
+    for (const estado of estados) {
+      if (dia < estado.primeiroDia) continue;
+      const basePromocionalCents = Math.min(estado.base, Math.max(0, tetoRestante));
+      tetoRestante -= basePromocionalCents;
+      if (jaCreditados.has(`${estado.lote.chave}|${dia}`)) continue;
+      const valorCents = rendimentoDiaCents(
+        estado.base, pctCDI, taxaDia, diasEntre(estado.lote.dataAporte, dia),
+        { basePromocionalCents, pctAcimaTeto }
+      );
       if (valorCents <= 0) continue;
-      creditos.push({ chave: lote.chave, data: dia, baseCents: base, valorCents, taxaDia, status });
-      base += valorCents;
+      creditos.push({
+        chave: estado.lote.chave, data: dia, baseCents: estado.base,
+        basePromocionalCents, pctAcimaTeto, valorCents, taxaDia, status,
+      });
+      estado.base += valorCents;
     }
   }
   creditos.sort((a, b) => a.data.localeCompare(b.data) || a.chave.localeCompare(b.chave));
@@ -299,10 +406,16 @@ export function reconciliarCredito(args: {
   idadeDias: number;
   valorAtualCents: number;
   taxaOficial: number | null;
+  /** Quanto da base estava dentro do teto (credito antigo sem o dado = base inteira). */
+  basePromocionalCents?: number | null;
+  pctAcimaTeto?: number | null;
 }): { novoValorCents: number; deltaCents: number } {
   const novoValorCents =
     args.taxaOficial == null
       ? 0
-      : rendimentoDiaCents(args.baseCents, args.pctCDI, args.taxaOficial, args.idadeDias);
+      : rendimentoDiaCents(args.baseCents, args.pctCDI, args.taxaOficial, args.idadeDias, {
+          basePromocionalCents: args.basePromocionalCents ?? args.baseCents,
+          pctAcimaTeto: args.pctAcimaTeto,
+        });
   return { novoValorCents, deltaCents: novoValorCents - args.valorAtualCents };
 }

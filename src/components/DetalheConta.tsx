@@ -49,6 +49,8 @@ type CofrinhoResumo = {
   accountId: string;
   configurado: boolean;
   pctCdi: number;
+  teto?: number | null;
+  pctCdiAcimaTeto?: number;
   ativo: boolean;
   rendimentoTotal: number;
   rendimentoMes: number;
@@ -212,6 +214,9 @@ export function FolhaConta({
             <>
               <p className="mt-1 text-sm text-ink/80">
                 Rendendo {cofrinho.pctCdi.toLocaleString("pt-BR")}% do CDI
+                {cofrinho.teto != null && (
+                  <> até <Money valor={cofrinho.teto} fluxo="neutro" semCor /> (acima, {(cofrinho.pctCdiAcimaTeto ?? 100).toLocaleString("pt-BR")}% do CDI)</>
+                )}
                 {cofrinho.ativo ? "" : " (pausado)"} · já rendeu{" "}
                 <Money valor={cofrinho.rendimentoTotal} fluxo="entrada" /> no total,{" "}
                 <Money valor={cofrinho.rendimentoMes} fluxo="neutro" semCor /> neste mês.
