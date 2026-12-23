@@ -57,6 +57,7 @@ function CartaoFrente({
 }) {
   const [virado, setVirado] = useState(false);
   const [hover, setHover] = useState(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mostrandoVerso = virado || hover;
   const aPagar = cartao.resumo?.faturaAPagar;
   const principal =
@@ -73,9 +74,17 @@ function CartaoFrente({
 
   return (
     <div
-      className="relative h-[198px] [perspective:1200px]"
-      onMouseEnter={() => { if (podeHover()) setHover(true); }}
-      onMouseLeave={() => setHover(false)}
+      className="relative h-[208px] [perspective:1200px]"
+      onMouseEnter={(e) => {
+        // Hover com intencao: so vira se o mouse ficar sobre o card
+        // (passar de raspao ou arrastando o carrossel nao vira).
+        if (!podeHover() || e.buttons !== 0) return;
+        hoverTimer.current = setTimeout(() => setHover(true), 140);
+      }}
+      onMouseLeave={() => {
+        if (hoverTimer.current) clearTimeout(hoverTimer.current);
+        setHover(false);
+      }}
     >
       <div
         className="relative h-full transition-transform duration-500 [transform-style:preserve-3d] motion-reduce:transition-none"
@@ -84,7 +93,7 @@ function CartaoFrente({
         {/* Frente: fatura + limite, compacta */}
         <div
           aria-hidden={mostrandoVerso}
-          className="absolute inset-0 overflow-hidden rounded-3xl bg-gradient-to-br from-pine to-pine-deep p-4 text-cream shadow-card [backface-visibility:hidden]"
+          className={`absolute inset-0 overflow-hidden rounded-3xl bg-gradient-to-br from-pine to-pine-deep p-3.5 text-cream shadow-card [backface-visibility:hidden] ${mostrandoVerso ? "pointer-events-none" : ""}`}
         >
           <BotaoLancamentoRapido
             claro
@@ -102,23 +111,23 @@ function CartaoFrente({
                 ? `${cartao.name}: virar cartão para ver fechamento, vencimento e ações`
                 : `${cartao.name}: tocar para configurar o cartão`
             }
-            className="block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-honey-soft"
+            className="flex h-full w-full flex-col text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-honey-soft"
           >
-            <p className="truncate pr-10 font-medium">{cartao.name}</p>
-            <p className="text-xs text-cream/65">{cartao.institution || "Cartão de crédito"}</p>
+            <p className="truncate pr-10 font-medium leading-5">{cartao.name}</p>
+            <p className="truncate text-xs leading-4 text-cream/65">{cartao.institution || "Cartão de crédito"}</p>
             {!cartao.configurado ? (
-              <p className="mt-3 text-sm text-cream/85">
+              <p className="mt-3 text-sm leading-5 text-cream/85">
                 Informe fechamento e vencimento para ver fatura e limite. Toque para configurar.
               </p>
             ) : (
               <>
-                <p className="mt-3 text-[11px] uppercase tracking-[0.14em] text-cream/60">
+                <p className="mt-2 truncate text-[11px] uppercase leading-4 tracking-[0.14em] text-cream/60">
                   {principal ? `Fatura de ${nomeMes(principal.mesFatura).toLowerCase()}` : "Fatura"}
                 </p>
-                <p className="font-serif text-[28px] leading-tight">
+                <p className="truncate font-serif text-[26px] leading-8">
                   {principal ? <Money valor={principal.total} fluxo="neutro" semCor /> : "—"}
                 </p>
-                <p className="truncate text-[13px] text-cream/85">
+                <p className="truncate text-[13px] leading-[18px] text-cream/85">
                   {principal ? (
                     faltaReal > 0 ? (
                       <>Falta pagar <Money valor={faltaReal} fluxo="neutro" semCor /> · vence {formatDateBR(principal.vencimento)}</>
@@ -127,9 +136,9 @@ function CartaoFrente({
                     )
                   ) : "Nenhuma compra neste cartão ainda."}
                 </p>
-                <p className="mt-3 flex items-baseline justify-between gap-2 text-[13px]">
-                  <span className="text-cream/70">Limite disponível</span>
-                  <strong className="tabular-nums">
+                <p className="mt-2 flex flex-nowrap items-baseline justify-between gap-2 text-[12.5px] leading-[18px]">
+                  <span className="shrink-0 text-cream/70">Limite disponível</span>
+                  <strong className="whitespace-nowrap tabular-nums">
                     {resumo?.limiteDisponivel != null ? <Money valor={resumo.limiteDisponivel} fluxo="neutro" semCor /> : "sem limite"}
                     {cartao.cardLimit != null && <span className="font-normal text-cream/60"> de <Money valor={cartao.cardLimit} fluxo="neutro" semCor /></span>}
                   </strong>
@@ -139,7 +148,7 @@ function CartaoFrente({
                     <div className={`h-full rounded-full ${pct >= 80 ? "bg-clay" : "bg-honey-soft"}`} style={{ width: `${Math.min(pct, 100)}%` }} />
                   </div>
                 )}
-                <p className="mt-2 text-right text-xs font-semibold text-honey-soft">Virar cartão ↻</p>
+                <p className="mt-auto pt-1.5 text-right text-xs font-semibold leading-4 text-honey-soft">Virar cartão ↻</p>
               </>
             )}
           </button>
@@ -148,25 +157,24 @@ function CartaoFrente({
         {/* Verso: fechamento/vencimento, composição e ações */}
         <div
           aria-hidden={!mostrandoVerso}
-          className="absolute inset-0 overflow-hidden rounded-3xl bg-pine-deep p-4 text-cream shadow-card [backface-visibility:hidden] [transform:rotateY(180deg)]"
+          className={`absolute inset-0 flex flex-col overflow-hidden rounded-3xl bg-pine-deep p-3.5 text-cream shadow-card [backface-visibility:hidden] [transform:rotateY(180deg)] ${mostrandoVerso ? "" : "pointer-events-none"}`}
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate font-medium">{cartao.name}</p>
-              <p className="text-xs text-cream/65">
+              <p className="truncate font-medium leading-5">{cartao.name}</p>
+              <p className="truncate text-xs leading-4 text-cream/65">
                 Fecha dia {cartao.closingDay ?? "—"} · vence dia {cartao.dueDay ?? "—"}
-                {principal && <> · {formatDateBR(principal.fechamento)} → {formatDateBR(principal.vencimento)}</>}
               </p>
             </div>
-            <button type="button" tabIndex={mostrandoVerso ? 0 : -1} onClick={() => { setVirado(false); setHover(false); }} aria-label={`Voltar para a frente do cartão ${cartao.name}`} className="shrink-0 rounded-full bg-cream/10 px-2.5 py-1 text-xs font-semibold text-honey-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-honey-soft">Voltar ↺</button>
+            <button type="button" tabIndex={mostrandoVerso ? 0 : -1} onClick={() => { setVirado(false); setHover(false); }} aria-label={`Voltar para a frente do cartão ${cartao.name}`} className="shrink-0 rounded-full bg-cream/10 px-2.5 py-1 text-xs font-semibold leading-4 text-honey-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-honey-soft">Voltar ↺</button>
           </div>
-          <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
-            <div><dt className="text-cream/60">Total da fatura</dt><dd className="font-semibold tabular-nums">{principal ? <Money valor={principal.total} fluxo="neutro" semCor /> : "—"}</dd></div>
-            <div><dt className="text-cream/60">Já pago</dt><dd className="font-semibold tabular-nums"><Money valor={principal?.pago ?? 0} fluxo="neutro" semCor /></dd></div>
-            <div><dt className="text-cream/60">Falta pagar</dt><dd className="font-semibold tabular-nums"><Money valor={faltaReal} fluxo="neutro" semCor /></dd></div>
-            <div><dt className="text-cream/60">Futuras</dt><dd className="font-semibold tabular-nums"><Money valor={resumo?.futuras ?? 0} fluxo="neutro" semCor /></dd></div>
+          <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] leading-[18px]">
+            <div className="min-w-0"><dt className="truncate text-cream/60">Total da fatura</dt><dd className="truncate font-semibold tabular-nums">{principal ? <Money valor={principal.total} fluxo="neutro" semCor /> : "—"}</dd></div>
+            <div className="min-w-0"><dt className="truncate text-cream/60">Já pago</dt><dd className="truncate font-semibold tabular-nums"><Money valor={principal?.pago ?? 0} fluxo="neutro" semCor /></dd></div>
+            <div className="min-w-0"><dt className="truncate text-cream/60">Falta pagar</dt><dd className="truncate font-semibold tabular-nums"><Money valor={faltaReal} fluxo="neutro" semCor /></dd></div>
+            <div className="min-w-0"><dt className="truncate text-cream/60">Futuras</dt><dd className="truncate font-semibold tabular-nums"><Money valor={resumo?.futuras ?? 0} fluxo="neutro" semCor /></dd></div>
           </dl>
-          <div className="absolute inset-x-4 bottom-4 flex gap-2">
+          <div className="mt-auto flex gap-2 pt-3">
             <button type="button" tabIndex={mostrandoVerso ? 0 : -1} onClick={aoAbrir} className="flex-1 rounded-full bg-honey-soft px-3 py-2 text-sm font-semibold text-pine-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream">Ver fatura ›</button>
             <button type="button" tabIndex={mostrandoVerso ? 0 : -1} onClick={aoLancar} aria-label={`Lançar no cartão ${cartao.name}`} className="rounded-full bg-cream/12 px-3 py-2 text-sm font-semibold text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream">+ Lançar</button>
           </div>
