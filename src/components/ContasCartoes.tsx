@@ -60,15 +60,18 @@ export function BotaoLancamentoRapido({
   rotulo,
   aoClicar,
   claro = false,
+  tabIndex,
 }: {
   rotulo: string;
   aoClicar: () => void;
   claro?: boolean;
+  tabIndex?: number;
 }) {
   return (
     <button
       type="button"
       aria-label={rotulo}
+      tabIndex={tabIndex}
       title="Lançamento rápido"
       onClick={(e) => {
         e.stopPropagation();
