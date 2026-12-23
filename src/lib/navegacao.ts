@@ -51,6 +51,8 @@ export const ITEM_EXTRATO: ItemNav = {
   label: "nav.extrato",
   desc: "nav.extratoDesc",
   icone: "extrato",
+  aliases: ["/gerar-extrato", "/transacoes"],
+  busca: "pdf csv imprimir exportar gerar extrato relatorio statement print export",
 };
 export const ITEM_LANCAR: ItemNav = {
   href: "/novo",
@@ -146,12 +148,6 @@ export const GRUPOS_MAIS: GrupoNav[] = [
         label: "nav.repararImportacoes",
         desc: "nav.repararDesc",
         icone: "reparar",
-      },
-      {
-        href: "/gerar-extrato",
-        label: "nav.gerarExtratoPdf",
-        desc: "nav.gerarPdfDesc",
-        icone: "pdf",
       },
     ],
   },

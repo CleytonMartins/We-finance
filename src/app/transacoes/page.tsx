@@ -29,7 +29,8 @@ import { avisarSemAcao } from "@/components/AvisoSemAcao";
 import Money from "@/components/Money";
 import OpcoesContasAgrupadas from "@/components/OpcoesContas";
 import { agruparLancamentosPorDia } from "@/lib/inicio";
-import { idiomaAtual } from "@/lib/dinheiro";
+import { idiomaAtual, moedaAtual } from "@/lib/dinheiro";
+import { BotaoPreviaPdf } from "@/components/PreviaPdf";
 import { FolhaLancamento, type LancamentoDetalheDados } from "@/components/DetalheLancamento";
 import { apagarLancamento } from "@/lib/apagarLancamento";
 import { motivoNaoEditar } from "@/lib/detalheLancamento";
@@ -91,6 +92,7 @@ function TransacoesLista() {
   const [filtros, setFiltros] = useState<FiltrosExtrato>(() => ({
     ...FILTROS_EXTRATO_VAZIOS,
     categoryId: params.get("categoria") ?? "",
+    accountId: params.get("conta") ?? "",
   }));
   const [buscaTexto, setBuscaTexto] = useState("");
   const [valorTexto, setValorTexto] = useState({ min: "", max: "" });
@@ -123,6 +125,28 @@ function TransacoesLista() {
   const pedidoRef = useRef(0);
 
   const qsBase = (verTudo ? "" : `&mes=${mes}`) + queryDosFiltros(filtros);
+  // Exportar o MESMO recorte da tela (Extrato unificado): PDF/CSV/
+  // imprimir saem dos filtros atuais, sem tela separada.
+  const qsExportar = (() => {
+    const p = new URLSearchParams();
+    const contaSel = accounts.find((a) => a.id === filtros.accountId);
+    p.set("escopo", contaSel ? (contaSel.type === "CARTAO" ? "cartao" : "conta") : "geral");
+    if (contaSel) p.set("contaId", contaSel.id);
+    if (!verTudo) {
+      const [ano, m] = mes.split("-").map(Number);
+      p.set("de", `${mes}-01`);
+      p.set("ate", `${mes}-${String(new Date(ano, m, 0).getDate()).padStart(2, "0")}`);
+    } else p.set("atalho", "tudo");
+    if (filtros.busca) p.set("busca", filtros.busca);
+    if (filtros.categoryId) p.set("categoriaId", filtros.categoryId);
+    if (filtros.tipo) p.set("tipo", filtros.tipo === "despesa" ? "gasto" : filtros.tipo === "receita" ? "receita" : filtros.tipo);
+    if (filtros.status) p.set("status", filtros.status);
+    if (filtros.valorMinCents != null) p.set("valorMin", String(filtros.valorMinCents));
+    if (filtros.valorMaxCents != null) p.set("valorMax", String(filtros.valorMaxCents));
+    p.set("moeda", moedaAtual());
+    p.set("idioma", idiomaAtual());
+    return p.toString();
+  })();
   const filtrosAtivos = contarFiltrosAtivos(filtros);
   const fim = resumo != null && transactions.length >= resumo.quantidade;
 
@@ -340,7 +364,9 @@ function TransacoesLista() {
           <h1 className="font-serif text-3xl text-ink">{tr("nav.extrato")}</h1>
           <div className="flex flex-wrap items-center gap-2">
             <Link href="/categorias" className="btn-ghost">{tr("nav.categorias")}</Link>
-            <Link href="/gerar-extrato" className="btn-ghost">{tr("extrato.gerarPdf")}</Link>
+            <BotaoPreviaPdf href={`/api/extrato/exportar?formato=pdf&${qsExportar}`} titulo="Extrato WeFinance" className="btn-ghost">PDF</BotaoPreviaPdf>
+            <a href={`/api/extrato/exportar?formato=csv&${qsExportar}`} className="btn-ghost">CSV</a>
+            <BotaoPreviaPdf href={`/api/extrato/exportar?formato=pdf&${qsExportar}`} titulo="Extrato WeFinance" className="btn-ghost">Imprimir</BotaoPreviaPdf>
             <Link href="/importar-extrato" className="btn-ghost">{tr("nav.importarExtrato")}</Link>
             <Link href="/novo?modo=transferir" className="btn-ghost">{tr("comum.transferir")}</Link>
             <button onClick={() => setLancando(true)} className="btn-primary">
