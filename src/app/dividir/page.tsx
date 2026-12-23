@@ -11,6 +11,7 @@ import Modal from "@/components/Modal";
 import { avisarApagado } from "@/components/AvisoDesfazer";
 import { avisarSemAcao } from "@/components/AvisoSemAcao";
 import { FolhaItem } from "@/components/DetalheLancamento";
+import CadastrarPixInline from "@/components/CadastrarPixInline";
 import { apagarLancamento } from "@/lib/apagarLancamento";
 import { formatDateBR, nomesMeses } from "@/lib/formato";
 import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
@@ -222,7 +223,7 @@ function DividirConteudo() {
     return `${window.location.origin}/dividir?mes=${mes}`;
   }
 
-  function abrirMensagemMes(p: Pessoa, comPix = incluirPix) {
+  function abrirMensagemMes(p: Pessoa, comPix = incluirPix, pix = pixKey) {
     setFonteMensagem({ tipo: "mes", pessoa: p });
     setMensagem({
       pessoa: p.pessoa,
@@ -231,7 +232,7 @@ function DividirConteudo() {
       saldo: p.saldo,
       texto: mensagemAcertoMes(paraResumo(p), mes, {
         incluirPix: comPix,
-        pixKey,
+        pixKey: pix,
         pixKeyPessoa: p.pixKey ?? null,
         linkAcompanhamento: linkAcompanhamento(),
         moeda: moedaAtual(),
@@ -241,7 +242,7 @@ function DividirConteudo() {
     setCopiado(false);
   }
 
-  function abrirMensagemItem(item: Item, comPix = incluirPix) {
+  function abrirMensagemItem(item: Item, comPix = incluirPix, pix = pixKey) {
     const pessoa = pessoas.find(
       (p) => p.pessoa.trim().toLowerCase() === item.pessoa.trim().toLowerCase()
     );
@@ -264,7 +265,7 @@ function DividirConteudo() {
         },
         {
           incluirPix: comPix,
-          pixKey,
+          pixKey: pix,
           pixKeyPessoa: pessoa?.pixKey ?? null,
           linkAcompanhamento: linkAcompanhamento(),
         moeda: moedaAtual(),
@@ -532,9 +533,7 @@ function DividirConteudo() {
                 ? `Incluir o Pix de ${mensagem.pessoa}`
                 : "Incluir minha chave Pix"}
               {mensagem.saldo >= 0 && !pixKey && (
-                <span className="text-sage">
-                  (nenhuma cadastrada — <Link href="/minha-casa" className="link-honey">cadastrar em Minha casa</Link>)
-                </span>
+                <span className="text-sage">(nenhuma cadastrada ainda)</span>
               )}
               {mensagem.saldo < 0 && !mensagem.pixDaPessoa && (
                 <span className="text-sage">
@@ -542,6 +541,19 @@ function DividirConteudo() {
                 </span>
               )}
             </label>
+            {incluirPix && mensagem.saldo >= 0 && !pixKey && (
+              <CadastrarPixInline
+                aoSalvar={(nova) => {
+                  setPixKey(nova);
+                  setIncluirPix(true);
+                  if (fonteMensagem?.tipo === "mes") {
+                    abrirMensagemMes(fonteMensagem.pessoa, true, nova);
+                  } else if (fonteMensagem?.tipo === "item") {
+                    abrirMensagemItem(fonteMensagem.item, true, nova);
+                  }
+                }}
+              />
+            )}
             <textarea
               value={mensagem.texto}
               onChange={(e) => setMensagem({ ...mensagem, texto: e.target.value })}

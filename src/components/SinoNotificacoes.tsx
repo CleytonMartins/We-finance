@@ -14,9 +14,16 @@ import {
   type FaturaAlerta,
   type ItemSino,
 } from "@/lib/sino";
+import {
+  CHAVE_NOVIDADES_LIDAS,
+  NOVIDADES_3_0,
+  VERSAO_ATUAL,
+  novidadesNaoLidas,
+} from "@/lib/novidades";
 
-// Sininho: SO vencidos + proximos 7 dias reais (conta nao paga, fatura com
-// restante), agrupados com resumo. Pagar rapido de conta ja existia e fica.
+// Sininho: vencidos + proximos 7 dias reais PRIMEIRO (prioridade),
+// novidades da versao DEPOIS. Badge conta so vencimentos; novidade nao
+// lida ganha pontinho discreto. Pagar rapido de conta ja existia e fica.
 // Painel rolavel por dentro, com cabecalho/rodape fixos, sem cobrir a barra
 // de abas nem estourar a tela (safe-area dos dois lados).
 //
@@ -73,6 +80,25 @@ export default function SinoNotificacoes() {
   const [erro, setErro] = useState(false);
   const [aberto, setAberto] = useState(false);
   const [pagando, setPagando] = useState<string | null>(null);
+  const [novidadeNova, setNovidadeNova] = useState(false);
+  const [novidadesAbertas, setNovidadesAbertas] = useState(false);
+
+  useEffect(() => {
+    try {
+      setNovidadeNova(
+        novidadesNaoLidas(window.localStorage.getItem(CHAVE_NOVIDADES_LIDAS)),
+      );
+    } catch {
+      setNovidadeNova(false);
+    }
+  }, []);
+
+  function marcarNovidadesLidas() {
+    try {
+      window.localStorage.setItem(CHAVE_NOVIDADES_LIDAS, VERSAO_ATUAL);
+    } catch {}
+    setNovidadeNova(false);
+  }
 
   const carregar = useCallback(() => {
     if (!cache) setCarregando(true);
@@ -223,6 +249,12 @@ export default function SinoNotificacoes() {
             {n > 9 ? "9+" : n}
           </span>
         )}
+        {n === 0 && novidadeNova && (
+          <span
+            aria-label="Novidades da versão"
+            className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-honey ring-2 ring-pine-deep"
+          />
+        )}
       </button>
 
       {aberto && (
@@ -302,6 +334,54 @@ export default function SinoNotificacoes() {
                   Não consegui atualizar agora; mostrando a última conferência.
                 </p>
               )}
+
+              <div className="border-t border-pine/10 px-4 py-3">
+                <button
+                  type="button"
+                  aria-expanded={novidadesAbertas}
+                  onClick={() => {
+                    setNovidadesAbertas((v) => !v);
+                    marcarNovidadesLidas();
+                  }}
+                  className="flex w-full items-center justify-between gap-3 text-left"
+                >
+                  <span>
+                    <span className="block text-sm font-semibold text-ink">
+                      ✨ Novas atualizações · versão {VERSAO_ATUAL}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-sage">
+                      {novidadeNova
+                        ? "Toque para ver tudo o que mudou nesta versão."
+                        : "Tudo o que mudou nesta versão."}
+                    </span>
+                  </span>
+                  <span aria-hidden="true" className="shrink-0 text-honey-deep">
+                    {novidadesAbertas ? "−" : "+"}
+                  </span>
+                </button>
+                {novidadesAbertas && (
+                  <>
+                    <ul className="mt-3 space-y-3">
+                      {NOVIDADES_3_0.map((item) => (
+                        <li key={item.titulo}>
+                          <p className="text-sm font-semibold text-ink">{item.titulo}</p>
+                          <p className="mt-0.5 text-xs leading-relaxed text-sage">
+                            {item.texto}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                    <Link
+                      href="/versao-3-0"
+                      prefetch={false}
+                      onClick={() => setAberto(false)}
+                      className="mt-3 block text-center text-sm font-semibold text-honey-deep"
+                    >
+                      Ver a documentação completa da 3.0
+                    </Link>
+                  </>
+                )}
+              </div>
             </div>
 
             <Link
