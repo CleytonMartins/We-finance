@@ -528,8 +528,8 @@ function PendentesEFaturas({ saldo, cartoes }: { saldo?: SaldoDados; cartoes?: C
   });
 
   return (
-    <section className="grid gap-2 sm:grid-cols-2">
-      <div className="card p-4">
+    <section className="grid h-full items-stretch gap-2 sm:grid-cols-2 lg:gap-3">
+      <div className="card flex h-full flex-col p-4">
         <p className="eyebrow">{t("inicio.pendentes")}</p>
         <p className="mt-1 font-serif text-2xl leading-tight">
           <Money valor={saldo.pendentes} fluxo={saldo.pendentes > 0 ? "saida" : "auto"} />
@@ -538,12 +538,12 @@ function PendentesEFaturas({ saldo, cartoes }: { saldo?: SaldoDados; cartoes?: C
           {saldo.pendentes > 0 ? t("inicio.pendentesDetalhe") : t("inicio.nadaPendente")}
         </p>
         <ListaVencendo itens={pendentes} />
-        <Link href="/a-pagar" className="link-honey mt-2 inline-block text-xs">
+        <Link href="/a-pagar" className="link-honey mt-auto inline-block pt-2 text-xs">
           {t("inicio.verAPagar")} ›
         </Link>
       </div>
 
-      <div className="card p-4">
+      <div className="card flex h-full flex-col p-4">
         <p className="eyebrow">{t("inicio.faturas")}</p>
         <p className="mt-1 font-serif text-2xl leading-tight">
           <Money valor={totalFaturas} fluxo={totalFaturas > 0 ? "saida" : "auto"} />
@@ -577,7 +577,7 @@ function PendentesEFaturas({ saldo, cartoes }: { saldo?: SaldoDados; cartoes?: C
           </ul>
         )}
         <ListaVencendo itens={faturas} />
-        <Link href="/contas#cartoes" className="link-honey mt-2 inline-block text-xs">
+        <Link href="/contas#cartoes" className="link-honey mt-auto inline-block pt-2 text-xs">
           {t("inicio.verFaturas")} ›
         </Link>
       </div>
@@ -597,7 +597,7 @@ function Cofrinho({ saldo }: { saldo?: SaldoDados }) {
       type="button"
       onClick={() => setAberto(true)}
       aria-label="Cofrinho: tocar para ver o rendimento"
-      className="card flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-pine/[0.03] active:scale-[0.99]"
+      className="card flex h-full w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-pine/[0.03] active:scale-[0.99]"
     >
       <span className="min-w-0">
         <span className="eyebrow block">{t("inicio.cofrinho")}</span>
@@ -627,7 +627,7 @@ function Patrimonio({ patrimonio }: { patrimonio?: Dados["patrimonio"] }) {
     { titulo: "inicio.dividas", itens: patrimonio.itensPassivos, total: patrimonio.passivos, fluxo: "saida" },
   ];
   return (
-    <section className="card p-4">
+    <section className="card h-full p-4">
       <button
         onClick={() => setAberto((v) => !v)}
         aria-expanded={aberto}
@@ -963,15 +963,15 @@ export default function DashboardPage() {
           </>
         ) : (
           <Recarregando ativo={carregando && !dados}>
-            <div className="space-y-3 lg:grid lg:grid-cols-12 lg:items-start lg:gap-3 lg:space-y-0">
+            <div className="space-y-3 lg:grid lg:grid-cols-12 lg:items-stretch lg:gap-3 lg:space-y-0">
               {ehMesAtual && <div className="lg:col-span-8 [&>*]:h-full"><HeroSaldo saldo={dados?.saldo} /></div>}
               {ehMesAtual && <div className="lg:col-span-4 [&>*]:h-full"><Cofrinho saldo={dados?.saldo} /></div>}
               <div className="lg:col-span-12"><Atalhos /></div>
               <div className="lg:col-span-12"><EntrouSaiuResultado casal={casal} pessoas={pessoas} mes={mes} /></div>
               {ehMesAtual && (
                 <>
-                  <div className="lg:col-span-7"><PendentesEFaturas saldo={dados?.saldo} cartoes={dados?.cartoes} /></div>
-                  <div className="min-w-0 lg:col-span-5">
+                  <div className="lg:col-span-12"><PendentesEFaturas saldo={dados?.saldo} cartoes={dados?.cartoes} /></div>
+                  <div className="min-w-0 lg:col-span-12">
                   <CartoesInicio
                     cartoes={dados?.cartoes}
                     aoAtualizar={() => {
@@ -1015,14 +1015,14 @@ export default function DashboardPage() {
                 </Link>
               )}
 
-              <section className="space-y-2 lg:col-span-7">
+              <section className={`space-y-2 lg:flex lg:flex-col ${ehMesAtual ? "lg:col-span-7" : "lg:col-span-12"}`}>
                 <div className="flex items-center justify-between">
                   <h2 className="eyebrow">{t("inicio.ultimosLancamentos")}</h2>
                   <Link href="/extrato" className="link-honey text-sm">
                     {t("inicio.verTodos")}
                   </Link>
                 </div>
-                <div className="card divide-y divide-pine/8">
+                <div className="card divide-y divide-pine/8 lg:flex-1">
                   {ultimosPorDia.map((grupo) => (
                     <div key={grupo.chave}>
                       <h3 className="eyebrow px-4 pb-1 pt-3">{grupo.rotulo}</h3>
