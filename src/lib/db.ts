@@ -38,7 +38,9 @@ export const sql: postgres.Sql =
     // limita conexoes de verdade e o pooler do Supabase.
     max: process.env.DATABASE_POOL_MAX
       ? Number(process.env.DATABASE_POOL_MAX)
-      : undefined,
+      : 5,
+    idle_timeout: 20,
+    connect_timeout: 10,
   });
 if (!globalForDb._sql) globalForDb._sql = sql;
 

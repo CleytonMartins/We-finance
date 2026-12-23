@@ -35,7 +35,7 @@ async function unwrap(res: Response) {
 }
 
 export function getJson<T>(url: string): Promise<T> {
-  return fetch(url).then(unwrap);
+  return fetch(url, { signal: AbortSignal.timeout(20000), cache: "no-store" }).then(unwrap);
 }
 
 export function postJson<T>(url: string, body: unknown): Promise<T> {
@@ -74,6 +74,7 @@ export function deleteJsonComCorpo<T>(url: string, body: unknown): Promise<T> {
 // de conexao em vez de "Failed to fetch".
 export function mensagemDeErro(err: unknown): string {
   if (err instanceof ApiRequestError) return err.message;
+  if (err instanceof DOMException && err.name === "TimeoutError") return "Demorou demais para carregar. Toque em Tentar de novo.";
   if (err instanceof TypeError) return "Sem conexão com o servidor. Tente de novo.";
   if (err instanceof Error && err.message) return err.message;
   return "Não foi possível completar a ação.";

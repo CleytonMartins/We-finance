@@ -3086,7 +3086,7 @@ export async function gerarContasFixasDoMes(
   // DA MESMA DIVISAO da conta fixa; so se nao houver nenhuma e' que cai na
   // primeira da casa.
   const bills = await sql`
-    SELECT b.*, coalesce(
+    SELECT b.*, (SELECT type FROM accounts WHERE id=b.account_id) AS conta_tipo, coalesce(
       b.account_id,
       (SELECT a.id FROM accounts a
        WHERE a.household_id = ${householdId} AND a.archived = false
@@ -3111,17 +3111,15 @@ export async function gerarContasFixasDoMes(
   // simplesmente nao esta la. Os nomes voltam para a tela avisar.
   const semConta: string[] = [];
 
-  for (const b of bills) {
+  await Promise.all(bills.map(async (b) => {
     if (!b.conta_destino) {
       semConta.push(b.name);
-      continue;
+      return;
     }
     const data = vencimentoNoMes(month, Number(b.due_day));
     const ehReceita = b.tipo === "receita";
     const tipoLancamento = ehReceita ? "income" : "expense";
-    const [contaDestino] = await sql`
-      SELECT type FROM accounts WHERE id = ${b.conta_destino}
-    `;
+    const contaDestino = { type: b.conta_tipo };
     // Fixa em cartao segue a semantica de compra: debita o saldo do
     // cartao NA GERACAO (paid_at vazio; quem paga e a fatura). Sem
     // isto, a coluna balance ficava intacta e a composicao do saldo
@@ -3143,7 +3141,7 @@ export async function gerarContasFixasDoMes(
       return r.length > 0;
     });
     if (criada) criadas++;
-  }
+  }));
   return { criadas, semConta };
 }
 
@@ -3786,12 +3784,12 @@ export async function compromissosDoMes(householdId: string, month: string): Pro
 
 // Busca os tres lados do patrimonio e delega a CONTA para calculatePatrimony,
 // que e' pura e testada. Aqui so tem I/O.
-export async function patrimonioDaCasa(householdId: string): Promise<PatrimonyBreakdown> {
+export async function patrimonioDaCasa(householdId: string, saldoPronto?: Row): Promise<PatrimonyBreakdown> {
   // Regua Meu Controle: patrimonio liquido = contas (sem cartao) +
   // cofrinho - pendentes do mes - faturas fechada+aberta. Parcela futura
   // de financiamento/cartao nao entra de novo (ja esta na fatura/pendente
   // quando vence) - somar saldo devedor total duplicava a divida.
-  const saldo = await saldoComprometidoDaCasa(householdId);
+  const saldo = saldoPronto ?? await saldoComprometidoDaCasa(householdId);
   const contasCents = toCents(Number(saldo.saldoContas));
   const cofrinhoCents = toCents(Number(saldo.cofrinho));
   const pendentesCents = toCents(Number(saldo.pendentes));
@@ -3865,8 +3863,8 @@ export async function monthlyEvolution(householdId: string, month: string, meses
 export async function dashboardMonth(householdId: string, month: string, userId?: string): Promise<Row> {
   // Ocorrencias fixas do mes corrente nascem do modelo (idempotente):
   // salario do dia 30 entra na receita do mes sem importar futuro.
-  if (month === mesDeHojeSP()) for (let i = 0; i <= 1; i++) await gerarContasFixasDoMes(householdId, addMonthKey(month, i));
-  const [overviewRows, categorias, metasRows, billRows, aporteRows, contas, evolucao, projecao, meses, ultimos, patrimonio, compromissos, fixasRows] =
+  if (month === mesDeHojeSP()) await Promise.all([0,1].map(i=>gerarContasFixasDoMes(householdId, addMonthKey(month, i))));
+  const [overviewRows, categorias, metasRows, billRows, aporteRows, contas, evolucao, projecao, meses, ultimos, compromissos, fixasRows] =
     await Promise.all([
       sql`
         SELECT o.*, u.name AS owner_name
@@ -3925,7 +3923,6 @@ export async function dashboardMonth(householdId: string, month: string, userId?
       // Do MES selecionado - a lista fica embaixo do seletor, ignorar o filtro
       // ali seria mostrar lancamento de outro mes sob o rotulo deste.
       listTransactions(householdId, { month, limit: 8 }),
-      patrimonioDaCasa(householdId),
       compromissosDoMes(householdId, month),
       // Quanto das despesas do mes veio de CONTA FIXA, por dono. E' uma fatia de
       // `despesas`, nao um valor a somar - ver o comentario em resumoDoMes.
@@ -4046,6 +4043,9 @@ export async function dashboardMonth(householdId: string, month: string, userId?
     return a.nome.localeCompare(b.nome, "pt-BR");
   });
 
+  const [cartoes, setup] = await Promise.all([listCartoes(householdId), estadoSetup(householdId, userId)]);
+  const saldo = await saldoComprometidoDaCasa(householdId, { cartoes, jaGerouFixas: month === mesDeHojeSP() });
+  const patrimonio = await patrimonioDaCasa(householdId, saldo);
   return {
     month,
     mesesDisponiveis: meses,
@@ -4100,11 +4100,11 @@ export async function dashboardMonth(householdId: string, month: string, userId?
     bills: mesPassado ? [] : bills.filter((b) => !b.pago),
     ultimosLancamentos: ultimos,
     // Cartoes visuais do Inicio (1.2.0): resumo de fatura por cartao.
-    cartoes: await listCartoes(householdId),
+    cartoes,
     // Saldo comprometido e primeiros passos (1.4.0). O saldo e' uma
     // foto de HOJE - a tela so mostra no mes corrente.
-    saldo: await saldoComprometidoDaCasa(householdId),
-    setup: await estadoSetup(householdId, userId),
+    saldo,
+    setup,
   };
 }
 
@@ -4704,16 +4704,11 @@ export async function listCartoes(householdId: string): Promise<Row[]> {
     WHERE household_id = ${householdId} AND type = 'CARTAO' AND archived = false
     ORDER BY created_at ASC
   `;
-  const resultado: Row[] = [];
-  for (const conta of contas) {
-    const base = await shapeAccount(conta);
-    const dados = await faturasDaConta(conta);
-    if (!dados) {
-      resultado.push({ ...base, configurado: false, resumo: null, faturas: [] });
-      continue;
-    }
+  const resultado: Row[] = await Promise.all(contas.map(async (conta) => {
+    const [base, dados] = await Promise.all([shapeAccount(conta), faturasDaConta(conta)]);
+    if (!dados) return { ...base, configurado: false, resumo: null, faturas: [] };
     const resumo = resumirCartao(dados.faturas, dados.cfg, dataDeHojeSP());
-    resultado.push({
+    return {
       ...base,
       configurado: true,
       resumo: {
@@ -4725,8 +4720,8 @@ export async function listCartoes(householdId: string): Promise<Row[]> {
         futuras: toReais(resumo.futurasCents),
       },
       faturas: dados.faturas.map(shapeFatura),
-    });
-  }
+    };
+  }));
   return resultado;
 }
 
@@ -5317,9 +5312,9 @@ function somarDias(dataIso: string, dias: number): string {
 //   Cartao SEM fechamento/vencimento nao tem fatura calculavel, entao
 //   as compras dele contam como pendentes (igual a tela A pagar).
 // - FATURAS: fechadas nao pagas pesam como conta; a aberta e' reserva.
-export async function saldoComprometidoDaCasa(householdId: string): Promise<Row> {
+export async function saldoComprometidoDaCasa(householdId: string, opcoes: { cartoes?: Row[]; jaGerouFixas?: boolean } = {}): Promise<Row> {
   const hoje = dataDeHojeSP();
-  for (let i = 0; i <= 1; i++) await gerarContasFixasDoMes(householdId, addMonthKey(hoje.slice(0, 7), i));
+  if (!opcoes.jaGerouFixas) await Promise.all([0,1].map(i=>gerarContasFixasDoMes(householdId, addMonthKey(hoje.slice(0, 7), i))));
   const mes = hoje.slice(0, 7);
   const fimDoMes = vencimentoNoMes(mes, 31);
   const limite7 = somarDias(hoje, 7);
@@ -5357,7 +5352,7 @@ export async function saldoComprometidoDaCasa(householdId: string): Promise<Row>
         AND t.date <= ${fimDoMes}
       GROUP BY t.account_id
     `,
-    listCartoes(householdId),
+    opcoes.cartoes ?? listCartoes(householdId),
     projecaoContasAPagar(householdId, mes, 6),
   ]);
 

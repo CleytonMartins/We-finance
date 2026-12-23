@@ -349,6 +349,7 @@ export default function DashboardPage() {
       <NavBar />
       <main className="mx-auto max-w-6xl space-y-8 px-4 py-8">
         <ErroBanner mensagem={erro} />
+        {erro && !dados && <button className="btn-primary" onClick={() => { cache.current.delete(mes); setRevalidacao(n=>n+1); }}>Tentar de novo</button>}
 
         <section className="flex flex-wrap items-end justify-between gap-4">
           <div>
