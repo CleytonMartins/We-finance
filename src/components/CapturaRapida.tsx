@@ -18,6 +18,8 @@ import { divisaoPadraoFixa, type DivisaoResumo } from "@/lib/divisoes";
 import Money from "./Money";
 import { PreviaSaldosTransferencia } from "./TransferirForm";
 import OpcoesContasAgrupadas from "./OpcoesContas";
+import PopupCobrancaDivisao, { type CobrancaDivisao } from "./PopupCobrancaDivisao";
+import { dividirValorCents } from "@/lib/divisao";
 
 type Account = {
   id: string;
@@ -96,6 +98,7 @@ export default function CapturaRapida({
     entityId: "",
   });
   const [dividir, setDividir] = useState(false);
+  const [cobranca, setCobranca] = useState<CobrancaDivisao | null>(null);
   const [participantes, setParticipantes] = useState<ParticipanteForm[]>([]);
 
   // Divisoes da casa (Fatia 6): vem da pagina; as derivadas das contas
@@ -284,7 +287,15 @@ export default function CapturaRapida({
           installmentMode: form.tipo === "gasto" && form.parcelas > 1 ? form.modoParcelas : undefined,
           divisao: payloadDivisao(dividir, participantes),
         });
-        aoSalvar(form.tipo === "gasto" ? "Gasto lançado. ✓" : "Receita lançada. ✓");
+        const payloadDiv = form.tipo === "gasto" ? payloadDivisao(dividir, participantes) : null;
+        if (payloadDiv) {
+          try {
+            const { partes } = dividirValorCents(totalCents, payloadDiv.participantes.map((x) => ({ nome: x.nome, valorCents: x.valor == null ? null : Math.round(x.valor * 100) })));
+            setCobranca({ descricao: form.descricao.trim(), data: form.data, totalCents, parcelas: form.parcelas, partes });
+          } catch { aoSalvar("Gasto lançado. ✓"); }
+        } else {
+          aoSalvar(form.tipo === "gasto" ? "Gasto lançado. ✓" : "Receita lançada. ✓");
+        }
       }
       setFrase("");
       setPrevia(null);
@@ -574,6 +585,12 @@ export default function CapturaRapida({
             Nada foi salvo ainda — o lançamento só entra quando você confirma.
           </p>
         </div>
+      )}
+      {cobranca && (
+        <PopupCobrancaDivisao
+          cobranca={cobranca}
+          aoFechar={() => { setCobranca(null); aoSalvar("Gasto lançado. ✓"); }}
+        />
       )}
     </section>
   );
