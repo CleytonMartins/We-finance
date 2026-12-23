@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
-import SinoNotificacoes from "./SinoNotificacoes";
+import SinoNotificacoes, { limparCacheSino } from "./SinoNotificacoes";
 import AvisoDesfazer from "./AvisoDesfazer";
 import AdicionarApp from "./AdicionarApp";
 import TemaToggle from "./TemaToggle";
@@ -144,6 +144,7 @@ export default function NavBar() {
   }, []);
 
   async function sair() {
+    limparCacheSino();
     // redirect:false + push manual: no celular o retorno acompanha a origem
     // por onde a pessoa acessa, em vez do NEXTAUTH_URL fixo.
     await signOut({ redirect: false });

@@ -20,14 +20,14 @@ type Categoria = { id:string; name:string; icon:string; isIncome?:boolean };
 type Tipo = "despesa"|"receita"|"transferencia"|"estorno";
 const brl=(v:number)=>formatarDinheiro(v,"neutro");
 
-export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=false}:{contaInicialId?:string;aoSalvar:(m:string)=>void;duasColunas?:boolean}){
- const [tipo,setTipo]=useState<Tipo>("despesa");
+export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=false,tipoInicial="despesa",dividirInicial=false}:{contaInicialId?:string;aoSalvar:(m:string)=>void;duasColunas?:boolean;tipoInicial?:Tipo;dividirInicial?:boolean}){
+ const [tipo,setTipo]=useState<Tipo>(tipoInicial);
  const [contas,setContas]=useState<ContaLancamento[]>([]);
  const [categorias,setCategorias]=useState<Categoria[]>([]);
  const [compras,setCompras]=useState<any[]>([]);
  const [erro,setErro]=useState(""); const [salvando,setSalvando]=useState(false);
  const [form,setForm]=useState({accountId:contaInicialId,categoryId:"",description:"",amount:"",date:dataDeHojeSP(),parcelas:"1",modoParcela:"split" as "split"|"fixed",pago:true,compraId:""});
- const [dividir,setDividir]=useState(false); const [cobranca,setCobranca]=useState<CobrancaDivisao|null>(null); const [participantes,setParticipantes]=useState<ParticipanteForm[]>([]);
+ const [dividir,setDividir]=useState(dividirInicial); const [cobranca,setCobranca]=useState<CobrancaDivisao|null>(null); const [participantes,setParticipantes]=useState<ParticipanteForm[]>([]);
  useEffect(()=>{(async()=>{try{const [a,c,t]=await Promise.all([getJson<ContaLancamento[]>("/api/contas"),getJson<Categoria[]>("/api/categorias"),getJson<any[]>("/api/transacoes?limit=100")]);setContas(a);setCategorias(c);setCompras(t.filter((x:any)=>x.amount<0&&x.type!=="transfer"&&x.type!=="estorno"));}catch(e){setErro(mensagemDeErro(e));}})();},[]);
  useEffect(()=>{if(contaInicialId)setForm(f=>({...f,accountId:contaInicialId}));},[contaInicialId]);
  const conta=contas.find(a=>a.id===form.accountId);
