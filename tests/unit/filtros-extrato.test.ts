@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   FILTROS_EXTRATO_VAZIOS,
+  centsDoParametro,
   contarFiltrosAtivos,
   filtrosValidos,
   lancamentoPendente,
@@ -130,5 +131,16 @@ describe("estado dos filtros", () => {
     expect(
       filtrosValidos({ ...FILTROS_EXTRATO_VAZIOS, valorMinCents: -1 }).valorMinCents
     ).toBeNull();
+  });
+});
+
+describe("parametro de faixa ausente", () => {
+  it("ausente/vazio/zero = sem limite, nunca faixa 0..0 (Extrato vazio)", () => {
+    expect(centsDoParametro(null)).toBeNull();
+    expect(centsDoParametro(undefined)).toBeNull();
+    expect(centsDoParametro("")).toBeNull();
+    expect(centsDoParametro("0")).toBeNull();
+    expect(centsDoParametro("1500")).toBe(1500);
+    expect(filtrosValidos({ ...FILTROS_EXTRATO_VAZIOS, valorMaxCents: 0 }).valorMaxCents).toBeNull();
   });
 });
