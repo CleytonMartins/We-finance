@@ -350,7 +350,7 @@ function DividirConteudo() {
         </section>
 
         {!carregando && pessoas.length > 0 && (
-          <section className="grid gap-3 sm:grid-cols-3">
+          <section className="grid gap-3 sm:grid-cols-3 xl:grid-cols-4">
             <div className="card p-4">
               <p className="eyebrow">A receber</p>
               <p className="mt-1 font-serif text-2xl text-pine"><Money valor={totalReceber} fluxo="neutro" semCor /></p>

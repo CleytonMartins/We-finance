@@ -7,7 +7,7 @@
 // ja neste cartao. Os numeros da frente vem do payload leve do
 // dashboard; a folha busca o cartao completo (itens) so ao tocar.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Money from "@/components/Money";
 import ErroBanner from "@/components/ErroBanner";
@@ -172,6 +172,17 @@ export default function CartoesInicio({
   const [lancandoEm, setLancandoEm] = useState<CartaoLeveInicio | null>(null);
   const [erro, setErro] = useState("");
   const trilho = useRef<HTMLDivElement>(null);
+  const arrasto = useRef<{x:number;scroll:number;moveu:boolean}|null>(null);
+  const [arrastando,setArrastando]=useState(false);
+  const [podeVoltar,setPodeVoltar]=useState(false);
+  const [podeAvancar,setPodeAvancar]=useState(false);
+  function atualizarSetas(){const el=trilho.current;if(!el)return;setPodeVoltar(el.scrollLeft>4);setPodeAvancar(el.scrollLeft<el.scrollWidth-el.clientWidth-4)}
+  useEffect(()=>{atualizarSetas();window.addEventListener("resize",atualizarSetas);return()=>window.removeEventListener("resize",atualizarSetas)},[cartoes?.length]);
+  function irPara(i:number){const el=trilho.current;if(!el||!el.children[i])return;(el.children[i] as HTMLElement).scrollIntoView({behavior:"smooth",inline:"start",block:"nearest"})}
+  function passo(dir:number){const el=trilho.current;if(!el)return;const w=(el.children[0] as HTMLElement)?.offsetWidth??320;el.scrollBy({left:dir*(w+12),behavior:"smooth"})}
+  // Roda vertical do mouse/trackpad vira rolagem lateral so sobre o trilho
+  // (desktop); no fim do trilho devolve a rolagem para a pagina.
+  useEffect(()=>{const el=trilho.current;if(!el)return;const onWheel=(e:WheelEvent)=>{if(window.innerWidth<1024)return;const delta=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;if(!delta)return;const noInicio=el.scrollLeft<=0&&delta<0;const noFim=el.scrollLeft>=el.scrollWidth-el.clientWidth-1&&delta>0;if(noInicio||noFim)return;e.preventDefault();el.scrollLeft+=delta};el.addEventListener("wheel",onWheel,{passive:false});return()=>el.removeEventListener("wheel",onWheel)},[cartoes?.length]);
 
   if (!cartoes || cartoes.length === 0) return null;
 
@@ -179,7 +190,7 @@ export default function CartoesInicio({
     const el = trilho.current;
     if (!el || el.children.length === 0) return;
     const largura = (el.children[0] as HTMLElement).offsetWidth + 12;
-    setAtivo(Math.min(cartoes!.length - 1, Math.round(el.scrollLeft / largura)));
+    setAtivo(Math.min(cartoes!.length - 1, Math.round(el.scrollLeft / largura))); atualizarSetas();
   }
 
   async function abrirFatura(cartao: CartaoLeveInicio) {
@@ -221,21 +232,30 @@ export default function CartoesInicio({
     <section aria-label="Meus cartões" className="space-y-2">
       <div className="flex items-center justify-between">
         <h2 className="eyebrow">Meus cartões</h2>
-        <Link href="/contas#cartoes" className="link-honey text-sm">
-          Ver todos
-        </Link>
+        <span className="flex items-center gap-2">
+          {cartoes.length>1 && <span className="hidden gap-1 lg:flex">
+            <button type="button" onClick={()=>passo(-1)} disabled={!podeVoltar} aria-label="Cartão anterior" className="btn-ghost h-8 w-8 rounded-full p-0 disabled:opacity-35">‹</button>
+            <button type="button" onClick={()=>passo(1)} disabled={!podeAvancar} aria-label="Próximo cartão" className="btn-ghost h-8 w-8 rounded-full p-0 disabled:opacity-35">›</button>
+          </span>}
+          <Link href="/contas#cartoes" className="link-honey text-sm">Ver todos</Link>
+        </span>
       </div>
       <ErroBanner mensagem={erro} />
       <div
         ref={trilho}
         onScroll={aoRolar}
-        className="cartoes-trilho -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0"
+        className={`cartoes-trilho -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0 ${arrastando?"arrastando":""}`}
+        onPointerDown={(e)=>{if(e.pointerType!=="mouse")return;arrasto.current={x:e.clientX,scroll:trilho.current?.scrollLeft??0,moveu:false}}}
+        onPointerMove={(e)=>{const a=arrasto.current,el=trilho.current;if(!a||!el||e.pointerType!=="mouse")return;const dx=e.clientX-a.x;if(Math.abs(dx)>6){a.moveu=true;setArrastando(true);el.scrollLeft=a.scroll-dx}}}
+        onPointerUp={()=>{setTimeout(()=>{arrasto.current=null;setArrastando(false)},0)}}
+        onPointerLeave={()=>{arrasto.current=null;setArrastando(false)}}
+        onClickCapture={(e)=>{if(arrasto.current?.moveu){e.preventDefault();e.stopPropagation()}}}
         aria-label="Cartões: deslize para o lado para ver os outros"
       >
         {cartoes.map((c) => (
           <div
             key={c.id}
-            className="w-[86%] max-w-[340px] shrink-0 snap-start sm:w-[340px]"
+            className="w-[86%] max-w-[340px] shrink-0 snap-start sm:w-[340px] lg:w-[min(340px,88%)]"
           >
             <CartaoFrente
               cartao={c}
@@ -251,14 +271,11 @@ export default function CartoesInicio({
         ))}
       </div>
       {cartoes.length > 1 && (
-        <div className="flex justify-center gap-1.5" aria-hidden>
+        <div className="flex justify-center gap-1">
           {cartoes.map((c, i) => (
-            <span
-              key={c.id}
-              className={`h-1.5 rounded-full transition-all ${
-                i === ativo ? "w-5 bg-pine" : "w-1.5 bg-pine/25"
-              }`}
-            />
+            <button key={c.id} type="button" onClick={()=>irPara(i)} aria-label={`Ir para o cartão ${c.name}`} aria-current={i===ativo||undefined} className="flex h-6 items-center px-0.5">
+              <span className={`h-1.5 rounded-full transition-all ${i===ativo?"w-5 bg-pine":"w-1.5 bg-pine/25 hover:bg-pine/50"}`}/>
+            </button>
           ))}
         </div>
       )}
