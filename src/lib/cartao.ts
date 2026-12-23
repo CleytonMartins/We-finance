@@ -105,6 +105,9 @@ export type SinaisLegado = {
   /** gerar_a_partir_de do molde da fixa ('YYYY-MM'). */
   gerarAPartirDe?: string | null;
   installmentGroupId?: string | null;
+  /** Fechamento/vencimento do cartao: definem a fatura aberta na importacao. */
+  diaFechamento?: number | null;
+  diaVencimento?: number | null;
 };
 
 /**
@@ -116,7 +119,11 @@ export type SinaisLegado = {
  *   que a conversao mantem futura de proposito);
  * - ocorrencia de fixa anterior ao mes em que o molde comeca a gerar
  *   (gerada/importada antes da trava; geracao legitima nunca faz isso).
- * Lancamento manual e parcela futura nunca sao legado.
+ * Lancamento manual e parcela futura nunca sao legado. Item futuro da
+ * fatura que estava ABERTA no dia da importacao tambem nao: a conversao
+ * preserva esse item de proposito (sem ele a fatura aberta zerava), e
+ * chama-lo de legado zerava o restanteReal e suprimia vencida/sino
+ * depois do fechamento.
  */
 export function ehLegadoImportado(
   l: { data: string; parcelaTotal?: number | null } & SinaisLegado,
@@ -127,7 +134,14 @@ export function ehLegadoImportado(
   if (!l.fingerprint?.startsWith("mc-lanc-")) return false;
   if (d0 && l.data.slice(0, 7) < d0) return true;
   const parcelaAssumida = !!l.installmentGroupId || (l.parcelaTotal ?? 0) > 1;
-  return !!l.criadoEm && l.data > l.criadoEm && !parcelaAssumida;
+  if (!l.criadoEm || l.data <= l.criadoEm || parcelaAssumida) return false;
+  if (l.diaFechamento != null && l.diaVencimento != null) {
+    const cfg = { limiteCents: null, diaFechamento: l.diaFechamento, diaVencimento: l.diaVencimento };
+    if (faturaDoLancamento(l.data, cfg).mesFatura === faturaAtual(l.criadoEm, cfg).mesFatura) {
+      return false; // item preservado da fatura aberta na importacao
+    }
+  }
+  return true;
 }
 
 export type PagamentoFatura = {
@@ -229,7 +243,10 @@ export function montarFaturas(
     } else if (hoje > info.fechamento) {
       status = pagoCents > 0 && restanteRealCents > 0 ? "parcial" : "fechada";
     } else if (mes === atual.mesFatura) {
-      status = pagoCents > 0 && restanteRealCents > 0 ? "parcial" : "aberta";
+      // Fatura atual ainda recebendo compras e' ABERTA mesmo com item
+      // ja pago/adiantado dentro dela; "parcial" zerava a fatura aberta
+      // na tela (faturaAberta so encontra status aberta).
+      status = "aberta";
     } else {
       status = "futura";
     }

@@ -11,6 +11,7 @@ import {
   mesD0Valido,
   painelFatiaPorNome,
 } from "./inicioControle";
+import { faturaAtual, faturaDoLancamento } from "./cartao";
 
 type Obj = Record<string, any>;
 
@@ -188,10 +189,26 @@ export function converterBackupMeuControle(bruto: unknown): Obj {
     // Regra do Cleyton: nao levar lancamento futuro (principalmente fixa),
     // senao duplica com a geracao do clone. So parcela de cartao ja assumida
     // (grupo de parcelamento) entra futura; fixa futura nasce do modelo.
+    // Excecao: item da FATURA ABERTA com data futura (fixa do dia 23/5/10
+    // que cai na fatura que fecha no mes seguinte). A geracao do clone so
+    // materializa o mes corrente na abertura e a reconciliacao apagava a
+    // ocorrencia futura ja gerada - a fatura aberta zerava (Uniclass so
+    // tinha a fixa de janeiro; CredCard, 443,99 de 449,89). Preservar o
+    // item importado nao duplica: o unique (bill_id, mes) barra a geracao
+    // e a reconciliacao apaga a gerada duplicada. Alem da fatura aberta
+    // (fatura futura), segue removendo.
     if (l.data > hoje) {
       const contaFut = contaPorId.get(String(l.conta))!;
       const parcelaCartao = contaFut.tipo === "Cartão" && l.tipo === "D" && !l.rec && (l.grp || /\(\d+\s*\/\s*\d+\)\s*$/.test(texto(l.desc)));
-      if (!parcelaCartao) { marcarRemocao(); continue; }
+      const cfgCartao =
+        contaFut.tipo === "Cartão" && Number(contaFut.fech) >= 1 && Number(contaFut.venc) >= 1
+          ? { limiteCents: null, diaFechamento: Number(contaFut.fech), diaVencimento: Number(contaFut.venc) }
+          : null;
+      const itemFaturaAberta =
+        cfgCartao !== null &&
+        (l.tipo === "D" || (l.tipo === "R" && (l.estorno || l.cat === "Estorno"))) &&
+        faturaDoLancamento(l.data, cfgCartao).mesFatura === faturaAtual(hoje, cfgCartao).mesFatura;
+      if (!parcelaCartao && !itemFaturaAberta) { marcarRemocao(); continue; }
     }
     const conta = contaPorId.get(String(l.conta))!;
     const ehCartao = conta.tipo === "Cartão";

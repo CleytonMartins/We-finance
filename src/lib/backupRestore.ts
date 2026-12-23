@@ -143,6 +143,12 @@ export type EstadoExistente = {
   fingerprintsExistentes: ReadonlyMap<string, string>;
   // `${billId}|${YYYY-MM}` -> id do lancamento existente (unique parcial).
   fixasMesesExistentes: ReadonlyMap<string, string>;
+  // Chaves de fixasMesesExistentes cuja linha atual e' gerada/manual
+  // (fingerprint nao mc-*): ocorrencia importada do Meu Controle vence
+  // essa duplicada (a camada de banco apaga a gerada antes de inserir;
+  // sem isto a importada antecipada paga era ignorada e a gerada
+  // nao paga ficava - despesas +valor da fixa e sino vencida).
+  fixasMesesGeradas?: ReadonlySet<string>;
   // `${entityId}|${categoryId}|${month}|${year}` de orcamentos da casa.
   orcamentosExistentes: Iterable<string>;
   chavesRecusadasExistentes: Iterable<string>;
@@ -1170,7 +1176,17 @@ export function planejarRestauracao(
           const fixaId = resolverFkOpcional("contasAPagar", linha.bill_id);
           if (linha.bill_id && fixaId) {
             const chaveFixa = `${fixaId}|${(linha.occurrence_month as string) || (linha.date as string).slice(0, 7)}`;
-            if (estado.fixasMesesExistentes.has(chaveFixa) || fixasMesesPlanejados.has(chaveFixa)) {
+            // Importada mc-* vence a gerada duplicada da mesma
+            // competencia (backupRestoreDb apaga a gerada na mesma
+            // transacao, antes de inserir/atualizar a importada).
+            const importadaVenceGerada =
+              idOriginal.startsWith("mc-lanc-") &&
+              String(linha.bill_id).startsWith("mc-fixa-") &&
+              (estado.fixasMesesGeradas?.has(chaveFixa) ?? false);
+            if (
+              fixasMesesPlanejados.has(chaveFixa) ||
+              (estado.fixasMesesExistentes.has(chaveFixa) && !importadaVenceGerada)
+            ) {
               ignorar("fixa-ja-gerada-no-mes");
               break;
             }
