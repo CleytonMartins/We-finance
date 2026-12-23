@@ -3,6 +3,7 @@
 // (previa ao vivo) e no servidor (gravacao), para a previa nunca mentir.
 
 import { addMonths } from "./rules";
+import { normalizarTelefoneWhatsApp, pixDaMensagem } from "./pessoasContato";
 
 // Quem participa da divisao alem de quem lancou. valorCents ausente =
 // parte automatica (divide o que sobra igualmente); presente = parte
@@ -159,7 +160,10 @@ function nomeMes(chave: string): string {
 
 export type OpcoesMensagem = {
   incluirPix?: boolean;
+  // Meu Pix (o da casa): entra quando a pessoa me deve.
   pixKey?: string | null;
+  // Pix da pessoa: entra quando eu devo para ela.
+  pixKeyPessoa?: string | null;
   linkAcompanhamento?: string | null;
 };
 
@@ -189,8 +193,11 @@ export function mensagemAcertoMes(
   } else {
     linhas.push("Saldo do mês: zerado, ninguém deve nada. 🙌");
   }
-  if (opcoes.incluirPix && opcoes.pixKey && resumo.saldoCents > 0) {
-    linhas.push(`Pix: ${opcoes.pixKey}`);
+  const pix = opcoes.incluirPix
+    ? pixDaMensagem(resumo.saldoCents, opcoes.pixKey, opcoes.pixKeyPessoa)
+    : null;
+  if (pix) {
+    linhas.push(resumo.saldoCents < 0 ? `Seu Pix: ${pix}` : `Pix: ${pix}`);
   }
   if (opcoes.linkAcompanhamento) {
     linhas.push(`Acompanhar: ${opcoes.linkAcompanhamento}`);
@@ -210,8 +217,15 @@ export function mensagemAcertoItem(item: ItemAcerto, opcoes: OpcoesMensagem = {}
     "",
     `• ${item.descricao} (${dataBR(item.data)}) — total ${brl(item.totalCents)}, sua parte: ${brl(item.parteCents)}`,
   ];
-  if (opcoes.incluirPix && opcoes.pixKey && item.direcao === "a_receber") {
-    linhas.push(`Pix: ${opcoes.pixKey}`);
+  const pix = opcoes.incluirPix
+    ? pixDaMensagem(
+        item.direcao === "a_receber" ? item.parteCents : -item.parteCents,
+        opcoes.pixKey,
+        opcoes.pixKeyPessoa
+      )
+    : null;
+  if (pix) {
+    linhas.push(item.direcao === "a_pagar" ? `Seu Pix: ${pix}` : `Pix: ${pix}`);
   }
   if (opcoes.linkAcompanhamento) {
     linhas.push(`Acompanhar: ${opcoes.linkAcompanhamento}`);
@@ -219,11 +233,12 @@ export function mensagemAcertoItem(item: ItemAcerto, opcoes: OpcoesMensagem = {}
   return linhas.join("\n");
 }
 
-// Link wa.me com a mensagem pronta. Sem telefone, o WhatsApp abre o
-// seletor de conversa - a pessoa escolhe quem recebe e confirma o envio.
+// Link wa.me com a mensagem pronta. Com o telefone da pessoa, abre
+// direto na conversa dela; sem telefone (ou invalido), o WhatsApp abre
+// o seletor de conversa - quem envia escolhe e confirma o envio.
 export function linkWhatsApp(mensagem: string, telefone?: string | null): string {
   const texto = encodeURIComponent(mensagem);
-  const numero = (telefone ?? "").replace(/\D/g, "");
+  const numero = normalizarTelefoneWhatsApp(telefone);
   return numero ? `https://wa.me/${numero}?text=${texto}` : `https://wa.me/?text=${texto}`;
 }
 

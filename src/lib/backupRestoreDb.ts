@@ -1,0 +1,331 @@
+// Camada de banco da restauracao de backup (o plano puro vive em
+// backupRestore.ts). Previa e restauracao montam o MESMO plano a partir
+// do estado real da casa; a restauracao executa o plano numa transacao
+// so (comCasa: GUCs de RLS setados, tudo ou nada) e ressincroniza os
+// espelhos de saldo/meta das linhas afetadas.
+//
+// Isolamento: toda leitura de "ja existe na casa" e' escopada pelo
+// household da sessao e todo INSERT nasce com esse household_id. A unica
+// leitura sem escopo e' "id ocupado em alguma casa" (so o id, nenhum
+// dado), para nao colidir com a PK ao preservar id de backup da propria
+// casa. Quando a app promover para a role com RLS (ver db.ts), essa
+// leitura passa a enxergar so a propria casa; nesse cenario uma colisao
+// invisivel aborta a transacao inteira com 409 e nada e' gravado -
+// backup de outra casa nao sofre disso porque os ids sao remapeados.
+
+import type postgres from "postgres";
+import { comCasa, nowIso } from "./db";
+import { ApiError } from "./errors";
+import {
+  SECOES_BACKUP,
+  idRemapeado,
+  planejarRestauracao,
+  resumirPlano,
+  type BackupValidado,
+  type EstadoExistente,
+  type PlanoRestauracao,
+  type SecaoBackup,
+} from "./backupRestore";
+
+type Tx = postgres.TransactionSql;
+
+// FKs que podem apontar para linha fora do arquivo (backup parcial):
+// esses ids tambem entram na consulta de "ja existe na casa".
+const REFERENCIAS: { secao: SecaoBackup; coluna: string; destino: SecaoBackup }[] = [
+  { secao: "contas", coluna: "entity_id", destino: "entidades" },
+  { secao: "lotesDeImportacao", coluna: "account_id", destino: "contas" },
+  { secao: "contasAPagar", coluna: "entity_id", destino: "entidades" },
+  { secao: "contasAPagar", coluna: "account_id", destino: "contas" },
+  { secao: "metas", coluna: "entity_id", destino: "entidades" },
+  { secao: "transacoes", coluna: "account_id", destino: "contas" },
+  { secao: "transacoes", coluna: "bill_id", destino: "contasAPagar" },
+  { secao: "transacoes", coluna: "import_batch_id", destino: "lotesDeImportacao" },
+  { secao: "transacoes", coluna: "estorno_of_id", destino: "transacoes" },
+  { secao: "aportesDeMetas", coluna: "goal_id", destino: "metas" },
+  { secao: "aportesDeMetas", coluna: "transaction_id", destino: "transacoes" },
+  { secao: "orcamentos", coluna: "entity_id", destino: "entidades" },
+  { secao: "divisoesDeGastos", coluna: "transaction_id", destino: "transacoes" },
+  { secao: "transferenciasProgramadas", coluna: "from_account_id", destino: "contas" },
+  { secao: "transferenciasProgramadas", coluna: "to_account_id", destino: "contas" },
+  { secao: "transferenciasProgramadas", coluna: "bill_id", destino: "contasAPagar" },
+  { secao: "pagamentosDeFatura", coluna: "account_id", destino: "contas" },
+  { secao: "pagamentosDeFatura", coluna: "from_account_id", destino: "contas" },
+  { secao: "cofrinhoConfig", coluna: "account_id", destino: "contas" },
+  { secao: "cofrinhoLotes", coluna: "account_id", destino: "contas" },
+  { secao: "cofrinhoCreditos", coluna: "account_id", destino: "contas" },
+  { secao: "cofrinhoCreditos", coluna: "transaction_id", destino: "transacoes" },
+];
+
+function idsRelevantes(
+  backup: BackupValidado,
+  householdId: string
+): Map<SecaoBackup, string[]> {
+  const porSecao = new Map<SecaoBackup, Set<string>>();
+  for (const { secao } of SECOES_BACKUP) porSecao.set(secao, new Set());
+  const adicionar = (secao: SecaoBackup, id: unknown) => {
+    if (typeof id !== "string" || id === "") return;
+    porSecao.get(secao)!.add(id);
+    // A restauracao anterior de backup de outra casa gravou o id
+    // deterministico; ele precisa ser reconhecido como "ja existe".
+    porSecao.get(secao)!.add(idRemapeado(householdId, secao, id));
+  };
+  for (const { secao } of SECOES_BACKUP) {
+    for (const linha of backup.secoes[secao]) adicionar(secao, linha.id);
+  }
+  for (const ref of REFERENCIAS) {
+    for (const linha of backup.secoes[ref.secao]) {
+      adicionar(ref.destino, linha[ref.coluna]);
+    }
+  }
+  return new Map([...porSecao].map(([secao, ids]) => [secao, [...ids]]));
+}
+
+async function carregarEstado(
+  tx: Tx,
+  householdId: string,
+  userIdAtual: string,
+  backup: BackupValidado
+): Promise<EstadoExistente> {
+  const relevantes = idsRelevantes(backup, householdId);
+  const idsNaCasa: EstadoExistente["idsNaCasa"] = {};
+  const idsOcupados: EstadoExistente["idsOcupados"] = {};
+
+  for (const { secao, tabela } of SECOES_BACKUP) {
+    const ids = relevantes.get(secao)!;
+    if (ids.length === 0) {
+      idsNaCasa[secao] = [];
+      idsOcupados[secao] = [];
+      continue;
+    }
+    const ocupados = await tx`
+      SELECT id FROM ${tx(tabela)} WHERE id = ANY(${ids})
+    `;
+    idsOcupados[secao] = ocupados.map((r) => r.id as string);
+    if (secao === "categorias") {
+      // "Na casa" para categoria = utilizavel por esta casa (padrao
+      // global ou dela): e' o id que pode ser preservado/mapeado.
+      const utilizaveis = await tx`
+        SELECT id FROM categories
+        WHERE id = ANY(${ids})
+          AND (household_id IS NULL OR household_id = ${householdId})
+      `;
+      idsNaCasa[secao] = utilizaveis.map((r) => r.id as string);
+    } else if (secao === "transacoes") {
+      const naCasa = await tx`
+        SELECT t.id FROM transactions t
+        JOIN accounts a ON a.id = t.account_id
+        WHERE t.id = ANY(${ids}) AND a.household_id = ${householdId}
+      `;
+      idsNaCasa[secao] = naCasa.map((r) => r.id as string);
+    } else {
+      const naCasa = await tx`
+        SELECT id FROM ${tx(tabela)}
+        WHERE id = ANY(${ids}) AND household_id = ${householdId}
+      `;
+      idsNaCasa[secao] = naCasa.map((r) => r.id as string);
+    }
+  }
+
+  const membros = await tx`
+    SELECT u.id, u.email FROM users u
+    JOIN household_members hm ON hm.user_id = u.id
+    WHERE hm.household_id = ${householdId}
+  `;
+  const categorias = await tx`
+    SELECT id, name FROM categories
+    WHERE household_id IS NULL OR household_id = ${householdId}
+  `;
+
+  const fingerprints = backup.secoes.transacoes
+    .filter((t) => t.source === "import" && typeof t.fingerprint === "string")
+    .map((t) => t.fingerprint as string);
+  const fingerprintsExistentes = new Map<string, string>();
+  if (fingerprints.length > 0) {
+    const linhas = await tx`
+      SELECT t.id, t.account_id, t.fingerprint FROM transactions t
+      JOIN accounts a ON a.id = t.account_id
+      WHERE a.household_id = ${householdId}
+        AND t.source = 'import'
+        AND t.fingerprint = ANY(${fingerprints})
+    `;
+    for (const l of linhas) {
+      fingerprintsExistentes.set(`${l.account_id}|${l.fingerprint}`, l.id as string);
+    }
+  }
+
+  const billIds = relevantes.get("contasAPagar")!;
+  const fixasMesesExistentes = new Map<string, string>();
+  if (billIds.length > 0) {
+    const linhas = await tx`
+      SELECT t.id, t.bill_id, substr(t.date, 1, 7) AS mes FROM transactions t
+      JOIN accounts a ON a.id = t.account_id
+      WHERE a.household_id = ${householdId} AND t.bill_id = ANY(${billIds})
+    `;
+    for (const l of linhas) {
+      fixasMesesExistentes.set(`${l.bill_id}|${l.mes}`, l.id as string);
+    }
+  }
+
+  const orcamentos = await tx`
+    SELECT entity_id, category_id, month, year FROM budgets
+    WHERE household_id = ${householdId}
+  `;
+  const chavesBackup = backup.secoes.reparosRecusados.map((r) => r.chave as string);
+  const recusadas =
+    chavesBackup.length > 0
+      ? await tx`
+          SELECT chave FROM reparo_recusados
+          WHERE household_id = ${householdId} AND chave = ANY(${chavesBackup})
+        `
+      : [];
+
+  const [contatos, cofrinhoConfigs, cofrinhoLotes, cofrinhoCreditos] =
+    await Promise.all([
+      tx`SELECT nome_normalizado FROM pessoas_divisao_contatos
+         WHERE household_id = ${householdId}`,
+      tx`SELECT account_id FROM cofrinho_config WHERE household_id = ${householdId}`,
+      tx`SELECT account_id, chave FROM cofrinho_lotes WHERE household_id = ${householdId}`,
+      tx`SELECT account_id, lote_chave, data_credito FROM cofrinho_creditos
+         WHERE household_id = ${householdId}`,
+    ]);
+
+  return {
+    householdId,
+    userIdAtual,
+    membrosAtuais: membros.map((m) => ({
+      id: m.id as string,
+      email: (m.email as string | null) ?? null,
+    })),
+    idsNaCasa,
+    idsOcupados,
+    categoriasUtilizaveis: categorias.map((c) => ({
+      id: c.id as string,
+      name: c.name as string,
+    })),
+    fingerprintsExistentes,
+    fixasMesesExistentes,
+    orcamentosExistentes: orcamentos.map(
+      (o) => `${o.entity_id}|${o.category_id}|${o.month}|${o.year}`
+    ),
+    chavesRecusadasExistentes: recusadas.map((r) => r.chave as string),
+    contatosExistentes: contatos.map((r) => r.nome_normalizado as string),
+    cofrinhoContasConfiguradas: cofrinhoConfigs.map((r) => r.account_id as string),
+    cofrinhoLotesExistentes: cofrinhoLotes.map(
+      (r) => `${r.account_id}|${r.chave}`
+    ),
+    cofrinhoCreditosExistentes: cofrinhoCreditos.map(
+      (r) => `${r.account_id}|${r.lote_chave}|${r.data_credito}`
+    ),
+  };
+}
+
+export async function previaRestauracaoBackup(
+  householdId: string,
+  userId: string,
+  backup: BackupValidado
+) {
+  return comCasa(householdId, userId, async (tx) => {
+    const estado = await carregarEstado(tx, householdId, userId, backup);
+    const plano = planejarRestauracao(backup, estado, nowIso());
+    return resumirPlano(backup, plano);
+  });
+}
+
+const LOTE_INSERT = 500;
+
+async function executarPlano(
+  tx: Tx,
+  householdId: string,
+  plano: PlanoRestauracao
+): Promise<void> {
+  // Insere por secao (ordem do plano ja respeita as FKs), em lotes.
+  // Lancamentos vao em dois tempos: estorno referencia a compra, que
+  // precisa estar gravada antes (FK imediata dentro do mesmo INSERT
+  // multi-linha nao e' garantia).
+  const grupos: { tabela: string; linhas: Record<string, unknown>[] }[] = [];
+  for (const ins of plano.insercoes) {
+    const chave =
+      ins.secao === "transacoes" && ins.linha.type === "estorno"
+        ? "transactions-estorno"
+        : ins.tabela;
+    const ultimo = grupos[grupos.length - 1];
+    if (ultimo && ultimo.tabela === chave) ultimo.linhas.push(ins.linha);
+    else grupos.push({ tabela: chave, linhas: [ins.linha] });
+  }
+  for (const grupo of grupos) {
+    const tabela = grupo.tabela.replace("-estorno", "");
+    const colunas = Object.keys(grupo.linhas[0]);
+    for (let i = 0; i < grupo.linhas.length; i += LOTE_INSERT) {
+      const lote = grupo.linhas.slice(i, i + LOTE_INSERT);
+      await tx`INSERT INTO ${tx(tabela)} ${tx(lote as any, ...colunas)}`;
+    }
+  }
+
+  // Espelhos: saldo da conta manual = inicial + movimentos (semantica
+  // da 0031). Conta conectada ao banco (is_manual=false) nao entra: o
+  // saldo dela vem do banco. Sem isto, restaurar lancamento apagado
+  // numa conta que ja existia deixaria o saldo sem o lancamento.
+  if (plano.contasAfetadas.length > 0) {
+    await tx`
+      UPDATE accounts a SET
+        balance = coalesce(a.initial_balance_cents, 0) + coalesce((
+          SELECT sum(case
+            when t.type = 'income' and t.paid_at is not null then t.amount_cents
+            when t.type = 'expense' and (t.paid_at is not null or a.type = 'CARTAO') then -t.amount_cents
+            when t.type = 'estorno' then t.amount_cents
+            when t.type = 'transfer' and t.transfer_direction = 'entrada' then t.amount_cents
+            when t.type = 'transfer' and t.transfer_direction = 'saida' then -t.amount_cents
+            when t.type = 'ajuste' and t.transfer_direction = 'entrada' then t.amount_cents
+            when t.type = 'ajuste' and t.transfer_direction = 'saida' then -t.amount_cents
+            else 0 end)
+          FROM transactions t WHERE t.account_id = a.id
+        ), 0),
+        updated_at = ${nowIso()}
+      WHERE a.id = ANY(${plano.contasAfetadas})
+        AND a.household_id = ${householdId}
+        AND a.is_manual = true
+    `;
+  }
+  // current_amount e' espelho da soma dos aportes - mas so ressincroniza
+  // meta que TEM aporte: meta antiga sem aporte nenhum guarda o total
+  // so no current_amount e zerar seria apagar dado.
+  if (plano.metasAfetadas.length > 0) {
+    await tx`
+      UPDATE goals g SET current_amount = coalesce((
+        SELECT sum(amount_cents) FROM goal_contributions WHERE goal_id = g.id
+      ), 0)
+      WHERE g.id = ANY(${plano.metasAfetadas})
+        AND g.household_id = ${householdId}
+        AND EXISTS (SELECT 1 FROM goal_contributions c WHERE c.goal_id = g.id)
+    `;
+  }
+}
+
+export async function restaurarBackup(
+  householdId: string,
+  userId: string,
+  backup: BackupValidado
+) {
+  try {
+    return await comCasa(householdId, userId, async (tx) => {
+      // O plano e' remontado DENTRO da transacao, com o estado do
+      // momento da confirmacao - previa velha nao grava numero errado
+      // nem duplica se alguem restaurou no meio do caminho.
+      const estado = await carregarEstado(tx, householdId, userId, backup);
+      const plano = planejarRestauracao(backup, estado, nowIso());
+      await executarPlano(tx, householdId, plano);
+      return resumirPlano(backup, plano);
+    });
+  } catch (err) {
+    const codigo = (err as { code?: string })?.code;
+    if (codigo === "23505" || codigo === "23503") {
+      // Conflito que a previa nao enxergou (corrida ou id ocupado em
+      // outra casa sob RLS): a transacao inteira caiu, nada gravou.
+      throw new ApiError(
+        "A restauração esbarrou num registro que já existe e nada foi gravado. Gere a prévia de novo e tente outra vez.",
+        409
+      );
+    }
+    throw err;
+  }
+}

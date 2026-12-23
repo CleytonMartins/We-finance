@@ -93,6 +93,10 @@ import {
 } from "./extrato";
 import { executarRegexSegura, validarPadraoRegex } from "./regexSegura";
 import {
+  normalizarNomePessoa,
+  normalizarTelefoneWhatsApp,
+} from "./pessoasContato";
+import {
   detectarParesNoArquivo,
   normalizarNome,
   resolverConta,
@@ -231,7 +235,7 @@ export async function exportarDadosDaCasa(
   // apagar casa nasce na mesma transacao que marca deleted_at).
   client: postgres.Sql | postgres.TransactionSql = sql
 ): Promise<Row> {
-  const [casa, membros, entidades, contas, transacoes, metas, aportes, contasAPagar, orcamentos, regras, lotes, divisoes, programadas, pagamentosFatura, reparos, reparosRecusados] =
+  const [casa, membros, entidades, contas, transacoes, metas, aportes, contasAPagar, orcamentos, regras, lotes, divisoes, programadas, pagamentosFatura, reparos, reparosRecusados, contatosPessoas, categorias, cofrinhoConfig, cofrinhoLotes, cofrinhoCreditos] =
     await Promise.all([
       client`SELECT id, name, created_at, pix_key FROM households WHERE id = ${householdId}`,
       client`SELECT u.id, u.name, u.email, u.created_at, hm.role, hm.joined_at
@@ -253,6 +257,13 @@ export async function exportarDadosDaCasa(
       client`SELECT * FROM card_payments WHERE household_id = ${householdId} ORDER BY date`,
       client`SELECT * FROM reparo_conversoes WHERE household_id = ${householdId} ORDER BY created_at`,
       client`SELECT * FROM reparo_recusados WHERE household_id = ${householdId} ORDER BY created_at`,
+      client`SELECT * FROM pessoas_divisao_contatos WHERE household_id = ${householdId} ORDER BY nome`,
+      // So as categorias DA CASA: as padrao (household_id NULL) existem
+      // em toda casa e nao precisam viajar no backup.
+      client`SELECT * FROM categories WHERE household_id = ${householdId} ORDER BY name`,
+      client`SELECT * FROM cofrinho_config WHERE household_id = ${householdId}`,
+      client`SELECT * FROM cofrinho_lotes WHERE household_id = ${householdId} ORDER BY data_aporte`,
+      client`SELECT * FROM cofrinho_creditos WHERE household_id = ${householdId} ORDER BY data_credito`,
     ]);
 
   return {
@@ -275,6 +286,11 @@ export async function exportarDadosDaCasa(
     pagamentosDeFatura: pagamentosFatura,
     reparosDeImportacao: reparos,
     reparosRecusados,
+    contatosPessoas,
+    categorias,
+    cofrinhoConfig,
+    cofrinhoLotes,
+    cofrinhoCreditos,
   };
 }
 
@@ -4384,23 +4400,78 @@ export async function spendingByCategory(householdId: string, month: number, yea
 
 // ---------- Acerto do mes (1.1.0) ----------
 
+// Contatos das pessoas da divisao (telefone/Pix por pessoa, 0035),
+// indexados pelo nome normalizado.
+export async function contatosPessoasDivisao(
+  householdId: string
+): Promise<Map<string, Row>> {
+  const rows = await sql`
+    SELECT nome, nome_normalizado, telefone, pix_key
+    FROM pessoas_divisao_contatos WHERE household_id = ${householdId}
+  `;
+  return new Map(
+    rows.map((r) => [
+      r.nome_normalizado as string,
+      { nome: r.nome, telefone: r.telefone ?? null, pixKey: r.pix_key ?? null },
+    ])
+  );
+}
+
+// Cadastra/atualiza telefone e Pix de uma pessoa da divisao. Telefone
+// e' guardado ja normalizado (digitos com DDI) ou null; Pix vazio limpa.
+export async function salvarContatoPessoa(
+  householdId: string,
+  contato: { nome: string; telefone?: string | null; pixKey?: string | null }
+): Promise<Row> {
+  const nomeLimpo = contato.nome.trim().replace(/\s+/g, " ");
+  if (!nomeLimpo) throw new ApiError("Informe o nome da pessoa.", 400, "VALIDACAO");
+  const telefoneBruto = contato.telefone?.trim() ? contato.telefone.trim() : null;
+  const telefone = normalizarTelefoneWhatsApp(telefoneBruto);
+  if (telefoneBruto && !telefone) {
+    throw new ApiError(
+      "Telefone inválido: informe DDD + número (ex.: 11 99999-0000).",
+      400,
+      "VALIDACAO"
+    );
+  }
+  const pixKey = contato.pixKey?.trim() ? contato.pixKey.trim() : null;
+  const ts = nowIso();
+  await sql`
+    INSERT INTO pessoas_divisao_contatos
+      (id, household_id, nome, nome_normalizado, telefone, pix_key, created_at, updated_at)
+    VALUES (${newId()}, ${householdId}, ${nomeLimpo},
+            ${normalizarNomePessoa(nomeLimpo)}, ${telefone}, ${pixKey}, ${ts}, ${ts})
+    ON CONFLICT (household_id, nome_normalizado)
+    DO UPDATE SET nome = EXCLUDED.nome, telefone = EXCLUDED.telefone,
+                  pix_key = EXCLUDED.pix_key, updated_at = EXCLUDED.updated_at
+  `;
+  return { nome: nomeLimpo, telefone, pixKey };
+}
+
 // Pessoas ja usadas em divisoes + membros da casa, para o campo de nome
-// sugerir em vez de fazer digitar tudo de novo.
+// sugerir em vez de fazer digitar tudo de novo. Inclui o contato
+// (telefone/Pix) quando cadastrado.
 export async function listPessoasDivisao(householdId: string): Promise<Row[]> {
-  const [usadas, membros] = await Promise.all([
+  const [usadas, membros, contatos] = await Promise.all([
     sql`SELECT DISTINCT person_name, person_user_id FROM transaction_splits
         WHERE household_id = ${householdId} ORDER BY person_name ASC`,
     listHouseholdMembers(householdId),
+    contatosPessoasDivisao(householdId),
   ]);
   const porNome = new Map<string, Row>();
   for (const m of membros) {
-    porNome.set(m.name.toLowerCase(), { nome: m.name, userId: m.id, membro: true });
+    porNome.set(normalizarNomePessoa(m.name), { nome: m.name, userId: m.id, membro: true });
   }
   for (const u of usadas) {
-    const chave = u.person_name.toLowerCase();
+    const chave = normalizarNomePessoa(u.person_name);
     if (!porNome.has(chave)) {
       porNome.set(chave, { nome: u.person_name, userId: u.person_user_id, membro: Boolean(u.person_user_id) });
     }
+  }
+  for (const [chave, pessoa] of porNome) {
+    const contato = contatos.get(chave);
+    pessoa.telefone = contato?.telefone ?? null;
+    pessoa.pixKey = contato?.pixKey ?? null;
   }
   return [...porNome.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
@@ -4457,11 +4528,24 @@ export async function acertoDoMes(householdId: string, month: string): Promise<R
     atual.saldo = atual.aReceber - atual.aPagar;
     porPessoa.set(chave, atual);
   }
-  const casa = await getHousehold(householdId);
+  const [casa, contatos] = await Promise.all([
+    getHousehold(householdId),
+    contatosPessoasDivisao(householdId),
+  ]);
+  const pessoas = [...porPessoa.values()].sort((a, b) =>
+    a.pessoa.localeCompare(b.pessoa, "pt-BR")
+  );
+  for (const p of pessoas) {
+    const contato = contatos.get(normalizarNomePessoa(p.pessoa));
+    // Telefone abre o WhatsApp direto na pessoa; Pix dela entra na
+    // mensagem quando eu devo (o da casa, quando ela me deve).
+    p.telefone = contato?.telefone ?? null;
+    p.pixKey = contato?.pixKey ?? null;
+  }
   return {
     month,
     pixKey: casa?.pixKey ?? null,
-    pessoas: [...porPessoa.values()].sort((a, b) => a.pessoa.localeCompare(b.pessoa, "pt-BR")),
+    pessoas,
   };
 }
 

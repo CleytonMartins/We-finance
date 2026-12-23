@@ -6,7 +6,8 @@ import { useSearchParams } from "next/navigation";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
 import { getJson, postJson, deleteJson, mensagemDeErro } from "@/lib/http";
-import { formatDateBR, nomesMeses, rotuloMesCurto } from "@/lib/formato";
+import { formatDateBR } from "@/lib/formato";
+import { t as tr, tituloDoMes, rotuloMesCurtoI18n } from "@/lib/i18n";
 import {
   addMonthKey,
   dataDeHojeSP,
@@ -55,8 +56,7 @@ const formInicial = () => ({
 });
 
 function tituloMes(chave: string) {
-  const [ano, mes] = chave.split("-");
-  return `${nomesMeses[Number(mes) - 1]} de ${ano}`;
+  return tituloDoMes(chave);
 }
 
 const PAGINA = 50;
@@ -88,7 +88,7 @@ function TransacoesLista() {
     if (!estornando || salvandoEstorno) return;
     const valor = lerValorBR(estornoForm.valor);
     if (valor == null || valor <= 0) {
-      setErro("Informe o valor que o banco devolveu.");
+      setErro(tr("extrato.erroValorDevolvido"));
       return;
     }
     setSalvandoEstorno(true);
@@ -183,7 +183,7 @@ function TransacoesLista() {
       } else {
         let escopo = "so_esta";
         if (t.installmentTotal && t.installmentTotal > 1) {
-          const resp = window.prompt("Excluir parcelado: digite 1 = somente esta, 2 = esta e próximas, 3 = todas", "1");
+          const resp = window.prompt(tr("extrato.promptExcluirParcelado"), "1");
           if (resp === null) { setApagandoId(null); return undefined; }
           escopo = resp === "3" ? "todas" : resp === "2" ? "esta_e_futuras" : "so_esta";
         }
@@ -231,7 +231,7 @@ function TransacoesLista() {
     const parcelas = Math.max(1, parseInt(form.installments || "1", 10));
     const valor = lerValorBR(form.amount);
     if (valor == null || valor === 0) {
-      setErro("Informe um valor válido (negativo = gasto).");
+      setErro(tr("extrato.erroValorValido"));
       setEnviando(false);
       return;
     }
@@ -310,14 +310,14 @@ function TransacoesLista() {
       <NavBar />
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-serif text-3xl text-ink">Extrato</h1>
+          <h1 className="font-serif text-3xl text-ink">{tr("nav.extrato")}</h1>
           <div className="flex items-center gap-2">
-            <Link href="/categorias" className="btn-ghost">Categorias</Link>
-            <Link href="/gerar-extrato" className="btn-ghost">Gerar PDF</Link>
-            <Link href="/importar-extrato" className="btn-ghost">Importar extrato</Link>
-            <Link href="/novo?modo=transferir" className="btn-ghost">Transferir</Link>
+            <Link href="/categorias" className="btn-ghost">{tr("nav.categorias")}</Link>
+            <Link href="/gerar-extrato" className="btn-ghost">{tr("extrato.gerarPdf")}</Link>
+            <Link href="/importar-extrato" className="btn-ghost">{tr("nav.importarExtrato")}</Link>
+            <Link href="/novo?modo=transferir" className="btn-ghost">{tr("comum.transferir")}</Link>
             <button onClick={() => (showForm ? resetForm() : setShowForm(true))} className="btn-primary">
-              {showForm ? "Cancelar" : "Novo lançamento"}
+              {showForm ? tr("comum.cancelar") : tr("extrato.novoLancamento")}
             </button>
           </div>
         </div>
@@ -332,7 +332,7 @@ function TransacoesLista() {
               dividiu é recalculado e o estorno não conta como receita.
             </p>
             <label className="text-sm">
-              <span className="mb-1 block text-sage">Valor devolvido</span>
+              <span className="mb-1 block text-sage">{tr("extrato.valorDevolvido")}</span>
               <input
                 value={estornoForm.valor}
                 onChange={(e) => setEstornoForm({ ...estornoForm, valor: e.target.value })}
@@ -341,7 +341,7 @@ function TransacoesLista() {
               />
             </label>
             <label className="text-sm">
-              <span className="mb-1 block text-sage">Data do estorno</span>
+              <span className="mb-1 block text-sage">{tr("extrato.dataEstorno")}</span>
               <input
                 type="date"
                 value={estornoForm.data}
@@ -351,10 +351,10 @@ function TransacoesLista() {
             </label>
             <div className="flex items-end gap-2">
               <button type="submit" disabled={salvandoEstorno} className="btn-primary disabled:opacity-60">
-                {salvandoEstorno ? "Registrando…" : "Confirmar estorno"}
+                {salvandoEstorno ? tr("extrato.registrando") : tr("extrato.confirmarEstorno")}
               </button>
               <button type="button" onClick={() => setEstornando(null)} className="btn-ghost">
-                Cancelar
+                {tr("comum.cancelar")}
               </button>
             </div>
           </form>
@@ -366,18 +366,18 @@ function TransacoesLista() {
           <button
             onClick={() => { setVerTudo(false); setMes((m) => addMonthKey(m, -1)); }}
             className="btn-ghost"
-            aria-label="Mês anterior"
+            aria-label={tr("comum.mesAnterior")}
             disabled={verTudo}
           >
             ‹
           </button>
           <span className="min-w-[150px] text-center font-medium text-ink">
-            {verTudo ? "Todos os meses" : tituloMes(mes)}
+            {verTudo ? tr("extrato.todosMeses") : tituloMes(mes)}
           </span>
           <button
             onClick={() => { setVerTudo(false); setMes((m) => addMonthKey(m, 1)); }}
             className="btn-ghost"
-            aria-label="Próximo mês"
+            aria-label={tr("comum.proximoMes")}
             disabled={verTudo}
           >
             ›
@@ -385,14 +385,14 @@ function TransacoesLista() {
 
           {!verTudo && mes !== mesDeHojeSP() && (
             <button onClick={() => setMes(mesDeHojeSP())} className="link-honey text-sm">
-              voltar para o mês atual
+              {tr("comum.voltarMesAtual")}
             </button>
           )}
           <button
             onClick={() => setVerTudo((v) => !v)}
             className="btn-ghost text-sm"
           >
-            {verTudo ? "Ver por mês" : "Ver o histórico todo"}
+            {verTudo ? tr("extrato.verPorMes") : tr("extrato.verHistoricoTodo")}
           </button>
         </section>
 
@@ -403,7 +403,7 @@ function TransacoesLista() {
             <span className="text-honey-deep">
               Mostrando só {nomeCategoriaFiltrada ?? "a categoria escolhida"}.
             </span>
-            <Link href="/extrato" className="link-honey">Ver todas as categorias</Link>
+            <Link href="/extrato" className="link-honey">{tr("extrato.verTodasCategorias")}</Link>
           </div>
         )}
 
@@ -416,7 +416,7 @@ function TransacoesLista() {
               className="input"
             >
               <option value="" disabled>
-                Conta
+                {tr("comum.conta")}
               </option>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -430,7 +430,7 @@ function TransacoesLista() {
               onChange={(e) => trocarCategoria(e.target.value)}
               className="input"
             >
-              <option value="">Sem categoria</option>
+              <option value="">{tr("extrato.semCategoria")}</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.icon} {c.name}
@@ -446,7 +446,7 @@ function TransacoesLista() {
             />
             <input
               required
-              placeholder="Descrição"
+              placeholder={tr("comum.descricao")}
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               className="input sm:col-span-2"
@@ -456,10 +456,10 @@ function TransacoesLista() {
               inputMode="decimal"
               placeholder={
                 editingId || parcelas <= 1
-                  ? "Valor (negativo = gasto)"
+                  ? tr("extrato.valorNegativoGasto")
                   : form.installmentMode === "split"
-                  ? "Valor total da compra"
-                  : "Valor de cada parcela"
+                  ? tr("extrato.valorTotalCompra")
+                  : tr("lancar.valorCadaParcela")
               }
               value={form.amount}
               onChange={(e) => setForm({ ...form, amount: e.target.value })}
@@ -467,7 +467,7 @@ function TransacoesLista() {
             />
             {!editingId && (
               <label className="flex items-center gap-2 text-sm text-ink/75">
-                <span className="whitespace-nowrap">Parcelas</span>
+                <span className="whitespace-nowrap">{tr("inicio.parcelas")}</span>
                 <input
                   type="number"
                   min="1"
@@ -480,7 +480,7 @@ function TransacoesLista() {
             )}
             {!editingId && parcelas > 1 && (
               <fieldset className="sm:col-span-3">
-                <legend className="mb-1 text-sm text-ink/75">Como ler o valor</legend>
+                <legend className="mb-1 text-sm text-ink/75">{tr("extrato.comoLerValor")}</legend>
                 <div className="flex flex-wrap gap-4 text-sm text-ink/75">
                   <label className="flex items-center gap-2">
                     <input
@@ -490,7 +490,7 @@ function TransacoesLista() {
                       checked={form.installmentMode === "fixed"}
                       onChange={() => { setToqueiNoModo(true); setForm({ ...form, installmentMode: "fixed" }); }}
                     />
-                    Parcela fixa / empréstimo (valor × {parcelas})
+                    {tr("extrato.parcelaFixaRotulo", { n: parcelas })}
                   </label>
                   <label className="flex items-center gap-2">
                     <input
@@ -500,7 +500,7 @@ function TransacoesLista() {
                       checked={form.installmentMode === "split"}
                       onChange={() => { setToqueiNoModo(true); setForm({ ...form, installmentMode: "split" }); }}
                     />
-                    Compra em {parcelas}x (dividir o total)
+                    {tr("extrato.compraEmNxRotulo", { n: parcelas })}
                   </label>
                 </div>
               </fieldset>
@@ -523,7 +523,7 @@ function TransacoesLista() {
                     <Money valor={previa.totalCents / 100} fluxo="neutro" semCor />
                   </strong>
                   {" — termina em "}
-                  <strong>{rotuloMesCurto(previa.ultimoMes)}</strong>
+                  <strong>{rotuloMesCurtoI18n(previa.ultimoMes)}</strong>
                 </p>
                 <p className="mt-1 text-xs text-sage">
                   {form.installmentMode === "fixed"
@@ -533,10 +533,10 @@ function TransacoesLista() {
                 {previaFaturas && (
                   <p className="mt-1 text-xs text-sage">
                     No cartão: a 1ª parcela cai na fatura de{" "}
-                    <strong>{rotuloMesCurto(previaFaturas.mesPrimeiraFatura)}</strong> (vence{" "}
+                    <strong>{rotuloMesCurtoI18n(previaFaturas.mesPrimeiraFatura)}</strong> (vence{" "}
                     {formatDateBR(previaFaturas.vencimentoPrimeira)}) e a última na de{" "}
                     <strong>
-                      {rotuloMesCurto(previaFaturas.mesesFaturas[previaFaturas.mesesFaturas.length - 1])}
+                      {rotuloMesCurtoI18n(previaFaturas.mesesFaturas[previaFaturas.mesesFaturas.length - 1])}
                     </strong>.
                   </p>
                 )}
@@ -546,7 +546,7 @@ function TransacoesLista() {
               <div className="rounded-xl border border-pine/15 bg-pine/[0.03] px-4 py-3 text-sm sm:col-span-3">
                 <p className="text-ink">
                   Esta compra cai na fatura de{" "}
-                  <strong>{rotuloMesCurto(faturaDoForm.mesFatura)}</strong>, que vence em{" "}
+                  <strong>{rotuloMesCurtoI18n(faturaDoForm.mesFatura)}</strong>, que vence em{" "}
                   {formatDateBR(faturaDoForm.vencimento)}.
                 </p>
               </div>
@@ -565,12 +565,12 @@ function TransacoesLista() {
             )}
             <button type="submit" disabled={enviando} className="btn-primary sm:col-span-3 disabled:opacity-60">
               {enviando
-                ? "Salvando..."
+                ? tr("comum.salvando")
                 : editingId
-                ? "Salvar alteração"
+                ? tr("extrato.salvarAlteracao")
                 : parcelas > 1
-                ? `Salvar em ${parcelas}x`
-                : "Salvar transação"}
+                ? tr("extrato.salvarEmNx", { n: parcelas })
+                : tr("extrato.salvarTransacao")}
             </button>
           </form>
         )}
@@ -579,13 +579,13 @@ function TransacoesLista() {
           <table className="w-full min-w-[760px] text-sm">
             <thead className="bg-pine/[0.04] text-left text-sage">
               <tr>
-                <th className="px-4 py-2">Data</th>
-                <th className="px-4 py-2">Descrição</th>
-                <th className="px-4 py-2">Conta</th>
-                <th className="px-4 py-2">Entidade</th>
-                <th className="px-4 py-2">Categoria</th>
-                <th className="px-4 py-2 text-right">Valor</th>
-                <th className="px-4 py-2 text-right">Ações</th>
+                <th className="px-4 py-2">{tr("comum.data")}</th>
+                <th className="px-4 py-2">{tr("comum.descricao")}</th>
+                <th className="px-4 py-2">{tr("comum.conta")}</th>
+                <th className="px-4 py-2">{tr("extrato.entidade")}</th>
+                <th className="px-4 py-2">{tr("comum.categoria")}</th>
+                <th className="px-4 py-2 text-right">{tr("comum.valor")}</th>
+                <th className="px-4 py-2 text-right">{tr("comum.acoes")}</th>
               </tr>
             </thead>
             <tbody>
@@ -601,17 +601,17 @@ function TransacoesLista() {
                     )}
                     {t.type === "transfer" && (
                       <span className="ml-2 chip bg-honey/15 text-honey-deep">
-                        Transferência {t.transferDirection === "saida" ? "↑ saiu" : "↓ entrou"}
+                        {t.transferDirection === "saida" ? tr("extrato.transferenciaSaiu") : tr("extrato.transferenciaEntrou")}
                       </span>
                     )}
                     {t.type === "estorno" && (
                       <span className="ml-2 chip bg-pine/8 text-pine/80">
-                        Estorno — dinheiro de volta no cartão
+                        {tr("extrato.estornoChip")}
                       </span>
                     )}
                     {t.divisoes && t.divisoes.length > 0 && (
                       <Link href="/dividir" className="ml-2 chip bg-pine/8 text-pine/70">
-                        Dividido com {t.divisoes.map((d) => d.pessoa).join(", ")}
+                        {tr("extrato.divididoCom", { pessoas: t.divisoes.map((d) => d.pessoa).join(", ") })}
                       </Link>
                     )}
                   </td>
@@ -619,7 +619,7 @@ function TransacoesLista() {
                   <td className="px-4 py-2 text-sage">{t.account?.entity?.name || "-"}</td>
                   <td className="px-4 py-2 text-sage">
                     {t.type === "transfer"
-                      ? "Transferência"
+                      ? tr("lancar.transferencia")
                       : t.category
                       ? `${t.category.icon} ${t.category.name}`
                       : "-"}
@@ -646,7 +646,7 @@ function TransacoesLista() {
                           }}
                           className="btn-ghost text-xs"
                         >
-                          Estornar
+                          {tr("extrato.estornar")}
                         </button>
                       )}
                       <AcoesDaLinha
@@ -686,7 +686,7 @@ function TransacoesLista() {
               {!carregando && transactions.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-4 py-6 text-center text-sage">
-                    Nenhuma transação ainda.
+                    {tr("extrato.nenhumaTransacao")}
                   </td>
                 </tr>
               )}
@@ -696,10 +696,10 @@ function TransacoesLista() {
 
         {!carregando && transactions.length > 0 && (
           <div className="flex items-center justify-center gap-3 text-sm text-sage">
-            <span>{transactions.length} lancamento(s) carregado(s)</span>
+            <span>{tr("extrato.lancamentosCarregados", { n: transactions.length })}</span>
             {!fim && (
               <button onClick={carregarMais} disabled={carregandoMais} className="btn-ghost">
-                {carregandoMais ? "Carregando..." : "Carregar mais"}
+                {carregandoMais ? tr("comum.carregando") : tr("extrato.carregarMais")}
               </button>
             )}
           </div>
