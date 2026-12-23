@@ -65,8 +65,11 @@ describe("@regression billCreateSchema", () => {
     expect(billCreateSchema.safeParse({ ...base, dueDay: 32 }).success).toBe(false);
   });
 
-  it("rejeita amount negativo", () => {
-    expect(billCreateSchema.safeParse({ ...base, amount: -1 }).success).toBe(false);
+  it("amount negativo vira magnitude (tipo define o sinal; salario receita +)", () => {
+    const r = billCreateSchema.safeParse({ ...base, tipo: "receita", name: "Salário", amount: -4000 });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.amount).toBe(4000);
+    expect(billCreateSchema.safeParse({ ...base, amount: 0 }).success).toBe(false);
   });
 
   it("rejeita amount nao finito (NaN/Infinity)", () => {

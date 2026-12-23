@@ -220,6 +220,26 @@ export function billStatus(dueDay: number, lastPaidAt: string | null, hoje = new
   };
 }
 
+export type VigenciaFixa = {
+  ativa?: boolean | null;
+  inicio?: string | null; // 'YYYY-MM'
+  fim?: string | null;
+  gerarAPartirDe?: string | null;
+};
+
+/**
+ * A fixa vale neste mes? Fixa que ainda nao comecou (inicio/gerar a
+ * partir de no futuro, ex.: importada pre-D0/futura), ja encerrou ou
+ * esta pausada nunca aparece como vencida no sino/contas.
+ */
+export function fixaVigenteNoMes(fixa: VigenciaFixa, mes: string): boolean {
+  if (fixa.ativa === false) return false;
+  if (fixa.inicio && fixa.inicio > mes) return false;
+  if (fixa.gerarAPartirDe && fixa.gerarAPartirDe > mes) return false;
+  if (fixa.fim && fixa.fim < mes) return false;
+  return true;
+}
+
 // Vencidas primeiro, depois pendentes, pagas por ultimo; dentro de cada grupo, por dia.
 export function sortBills<T extends { vencido: boolean; pagoEsteMes: boolean; dueDay: number }>(
   bills: T[]

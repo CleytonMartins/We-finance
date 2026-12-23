@@ -1,0 +1,171 @@
+// Regra do sininho (somente leitura/agrupamento): SO o que ja venceu ou
+// vence nos proximos 7 dias, de verdade - conta nao paga e fatura com
+// valor restante. Nada de novidade/aviso generico aqui dentro.
+
+export type ContaAlerta = {
+  id: string;
+  name: string;
+  amount: number;
+  pagoEsteMes: boolean;
+  vencido: boolean;
+  diasAteVencer: number | null;
+  entity?: { name: string } | null;
+  // Vigencia (quando a API manda): fixa futura/pre-D0, pausada ou
+  // encerrada nunca alerta como vencida.
+  ativa?: boolean;
+  estado?: string;
+  inicio?: string | null;
+  fim?: string | null;
+  gerarAPartirDe?: string | null;
+};
+
+export type FaturaAlerta = {
+  accountId: string;
+  cartao: string;
+  mesFatura: string;
+  valor: number;
+  vencimento: string;
+  vencida: boolean;
+  diasAteVencer: number;
+};
+
+export type ItemSino =
+  | { tipo: "conta"; conta: ContaAlerta; dias: number; valor: number }
+  | { tipo: "fatura"; fatura: FaturaAlerta; dias: number; valor: number };
+
+export type GrupoSino = {
+  chave: "vencidos" | "hoje" | "proximos7";
+  titulo: string;
+  itens: ItemSino[];
+  total: number;
+};
+
+export const JANELA_SINO_DIAS = 7;
+
+/** Conta entra no sino: nao paga E (vencida OU vence em 0..7 dias). */
+export function contaEhAlerta(b: ContaAlerta, mesAtualArg?: unknown): boolean {
+  if (b.pagoEsteMes) return false;
+  if (b.ativa === false || b.estado === "pausada" || b.estado === "encerrada") return false;
+  const agora = new Date();
+  // unknown: a funcao tambem e' usada direto no .filter (indice numerico).
+  const mesAtual =
+    typeof mesAtualArg === "string"
+      ? mesAtualArg
+      : `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}`;
+  if (mesAtual) {
+    if (b.inicio && b.inicio > mesAtual) return false;
+    if (b.gerarAPartirDe && b.gerarAPartirDe > mesAtual) return false;
+    if (b.fim && b.fim < mesAtual) return false;
+  }
+  if (b.vencido) return true;
+  return (
+    b.diasAteVencer !== null &&
+    b.diasAteVencer >= 0 &&
+    b.diasAteVencer <= JANELA_SINO_DIAS
+  );
+}
+
+/**
+ * Faturas alertaveis a partir de /api/cartoes: configurado, restante > 0 e
+ * vencimento vencido ou em ate 7 dias. `hojeISO` (aaaa-mm-dd) injetavel
+ * para teste; comparacao em UTC ao meio-dia para nao virar o dia no fuso.
+ */
+export function faturasAlerta(
+  cartoes: Array<{
+    id: string;
+    name: string;
+    configurado?: boolean;
+    faturas?: Array<{
+      restante: number;
+      /** Restante sem legado importado futuro/pre-D0 (limpeza via restore). */
+      restanteReal?: number;
+      vencimento: string;
+      mesFatura: string;
+    }>;
+  }>,
+  hojeISO: string,
+): FaturaAlerta[] {
+  const hoje = new Date(`${hojeISO}T12:00:00Z`).getTime();
+  const lista: FaturaAlerta[] = [];
+  for (const c of cartoes ?? []) {
+    if (!c.configurado) continue;
+    for (const f of c.faturas ?? []) {
+      // Legado importado nao alerta como vencida: vale o restante real.
+      const restanteReal = f.restanteReal ?? f.restante;
+      if (!(restanteReal > 0)) continue;
+      const dias = Math.round(
+        (new Date(`${f.vencimento}T12:00:00Z`).getTime() - hoje) / 86_400_000,
+      );
+      if (dias <= JANELA_SINO_DIAS) {
+        lista.push({
+          accountId: c.id,
+          cartao: c.name,
+          mesFatura: f.mesFatura,
+          valor: restanteReal,
+          vencimento: f.vencimento,
+          vencida: dias < 0,
+          diasAteVencer: dias,
+        });
+      }
+    }
+  }
+  return lista.sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+}
+
+/** Agrupa em Vencidos / Vence hoje / Proximos 7 dias, mais urgente primeiro. */
+export function agruparSino(contas: ContaAlerta[], faturas: FaturaAlerta[]): GrupoSino[] {
+  const itens: ItemSino[] = [
+    ...contas.filter(contaEhAlerta).map(
+      (conta): ItemSino => ({
+        tipo: "conta",
+        conta,
+        // Vencida: diasAteVencer vem negativo; sem numero, trata como vencida.
+        dias: conta.diasAteVencer ?? -1,
+        valor: conta.amount,
+      }),
+    ),
+    ...faturas
+      .filter((f) => f.valor > 0 && f.diasAteVencer <= JANELA_SINO_DIAS)
+      .map(
+        (fatura): ItemSino => ({
+          tipo: "fatura",
+          fatura,
+          dias: fatura.diasAteVencer,
+          valor: fatura.valor,
+        }),
+      ),
+  ].sort((a, b) => a.dias - b.dias);
+
+  const definicoes: Array<Omit<GrupoSino, "itens" | "total"> & { entra: (i: ItemSino) => boolean }> = [
+    { chave: "vencidos", titulo: "Vencidos", entra: (i) => i.dias < 0 },
+    { chave: "hoje", titulo: "Vence hoje", entra: (i) => i.dias === 0 },
+    { chave: "proximos7", titulo: "Próximos 7 dias", entra: (i) => i.dias > 0 },
+  ];
+
+  return definicoes
+    .map(({ entra, ...grupo }) => {
+      const doGrupo = itens.filter(entra);
+      return {
+        ...grupo,
+        itens: doGrupo,
+        total: doGrupo.reduce((soma, i) => soma + i.valor, 0),
+      };
+    })
+    .filter((g) => g.itens.length > 0);
+}
+
+export function resumoSino(grupos: GrupoSino[]): {
+  totalItens: number;
+  vencidos: number;
+  proximos: number;
+  totalValor: number;
+} {
+  const vencidos = grupos.find((g) => g.chave === "vencidos")?.itens.length ?? 0;
+  const totalItens = grupos.reduce((s, g) => s + g.itens.length, 0);
+  return {
+    totalItens,
+    vencidos,
+    proximos: totalItens - vencidos,
+    totalValor: grupos.reduce((s, g) => s + g.total, 0),
+  };
+}

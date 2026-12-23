@@ -19,6 +19,8 @@ export type ItemFatura = {
   estornoDeId?: string | null;
   categoria?: string | null;
   categoriaIcone?: string | null;
+  /** Legado importado futuro/pré-D0: some ao restaurar o backup de novo. */
+  legado?: boolean;
 };
 
 export type Fatura = {
@@ -28,6 +30,10 @@ export type Fatura = {
   total: number;
   pago: number;
   restante: number;
+  /** Parte do total que é legado importado aguardando limpeza do restore. */
+  legado?: number;
+  /** Restante sem o legado: decide vencida/alerta do sino. */
+  restanteReal?: number;
   status: "aberta" | "fechada" | "vencida" | "parcial" | "paga" | "futura";
   itens: ItemFatura[];
 };
@@ -406,7 +412,7 @@ export default function CartaoVisual({
   );
 }
 
-function PagarFaturaForm({
+export function PagarFaturaForm({
   cartao,
   fatura,
   contas,
@@ -493,7 +499,7 @@ function PagarFaturaForm({
   );
 }
 
-function EstornoForm({
+export function EstornoForm({
   item,
   fatura,
   aoSalvar,

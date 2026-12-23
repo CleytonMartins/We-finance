@@ -376,10 +376,17 @@ const mesChave = z
 
 const dia = z.number().int().min(1, "dia de 1 a 31").max(31, "dia de 1 a 31");
 
+// Fixa: o tipo (despesa/receita) define o sinal, o valor e' magnitude.
+// Salario digitado/importado negativo entra positivo como receita;
+// recusar o sinal so fazia a pessoa lancar de novo do outro jeito.
+const valorMagnitude = valor
+  .refine((v) => v !== 0, "informe um valor diferente de zero")
+  .transform((v) => Math.abs(v));
+
 export const billCreateSchema = z.object({
   entityId: id,
   name: nome,
-  amount: valorPositivo,
+  amount: valorMagnitude,
   dueDay: dia,
   recurring: z.boolean().optional(),
   // Fatia 4: molde unico com tipo (D-F4a). A origem e obrigatoria no
@@ -396,7 +403,7 @@ export const billCreateSchema = z.object({
 export const billUpdateSchema = z.object({
   id,
   name: nome.optional(),
-  amount: valorPositivo.optional(),
+  amount: valorMagnitude.optional(),
   dueDay: dia.optional(),
   recurring: z.boolean().optional(),
   tipo: z.enum(["despesa", "receita"]).optional(),
