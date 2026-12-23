@@ -1,5 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Troca de aba instantanea: o cliente reusa o shell da rota por alguns
+  // segundos em vez de pedir de novo ao servidor. Os DADOS nao ficam
+  // velhos: cada tela busca na API ao montar, como sempre.
+  experimental: {
+    staleTimes: { dynamic: 30, static: 180 },
+  },
   // Rotas renomeadas na 1.1.0 (menus em linguagem do dia a dia). As
   // antigas redirecionam para as novas: link salvo e atalho do PWA
   // continuam funcionando.

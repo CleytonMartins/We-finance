@@ -1,97 +1,205 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Money from "@/components/Money";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import Money from "@/components/Money";
+import NavIcon from "@/components/NavIcons";
 import { getJson, postJson } from "@/lib/http";
-import { currency } from "@/lib/formato";
+import {
+  agruparSino,
+  contaEhAlerta,
+  faturasAlerta,
+  resumoSino,
+  type ContaAlerta,
+  type FaturaAlerta,
+  type ItemSino,
+} from "@/lib/sino";
 
-type Bill = {
-  id: string;
-  name: string;
-  amount: number;
-  pagoEsteMes: boolean;
-  vencido: boolean;
-  diasAteVencer: number | null;
-  entity?: { name: string } | null;
-};
+// Sininho: SO vencidos + proximos 7 dias reais (conta nao paga, fatura com
+// restante), agrupados com resumo. Pagar rapido de conta ja existia e fica.
+// Painel rolavel por dentro, com cabecalho/rodape fixos, sem cobrir a barra
+// de abas nem estourar a tela (safe-area dos dois lados).
+//
+// Performance: o NavBar remonta a cada troca de tela; sem cache o sino
+// refazia 2 chamadas (/api/contas-a-pagar + /api/cartoes) a cada navegacao,
+// disputando com os dados da tela. Cache de modulo (60s) + deduplicacao da
+// chamada em voo: trocar de aba nao refaz essas chamadas.
 
-type AlertaFatura = {
-  accountId: string;
-  cartao: string;
-  mesFatura: string;
-  valor: number;
-  vencimento: string;
-  vencida: boolean;
-  diasAteVencer: number;
-};
+type DadosSino = { contas: ContaAlerta[]; faturas: FaturaAlerta[]; em: number };
 
-// Conta "a avisar": nao paga este mes E (ja vencida OU vence em ate 7 dias).
-function ehAlerta(b: Bill): boolean {
-  if (b.pagoEsteMes) return false;
-  if (b.vencido) return true;
-  return b.diasAteVencer !== null && b.diasAteVencer <= 7 && b.diasAteVencer >= 0;
+const TTL_MS = 60_000;
+let cache: DadosSino | null = null;
+let emVoo: Promise<DadosSino> | null = null;
+
+function hojeISO(): string {
+  const agora = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${agora.getFullYear()}-${pad(agora.getMonth() + 1)}-${pad(agora.getDate())}`;
 }
 
-function textoStatus(b: Bill): string {
-  if (b.vencido) return "vencida";
-  if (b.diasAteVencer === 0) return "vence hoje";
-  return `vence em ${b.diasAteVencer} dia${b.diasAteVencer === 1 ? "" : "s"}`;
+function buscarDados(): Promise<DadosSino> {
+  if (cache && Date.now() - cache.em < TTL_MS) return Promise.resolve(cache);
+  if (emVoo) return emVoo;
+  emVoo = Promise.all([
+    getJson<ContaAlerta[]>("/api/contas-a-pagar"),
+    getJson<{ cartoes: Parameters<typeof faturasAlerta>[0] }>("/api/cartoes"),
+  ])
+    .then(([contas, cartoes]) => {
+      cache = {
+        contas: (contas ?? []).filter(contaEhAlerta),
+        faturas: faturasAlerta(cartoes?.cartoes ?? [], hojeISO()),
+        em: Date.now(),
+      };
+      return cache;
+    })
+    .finally(() => {
+      emVoo = null;
+    });
+  return emVoo;
+}
+
+function textoStatus(item: ItemSino): string {
+  if (item.dias < 0) {
+    const dias = Math.abs(item.dias);
+    return `vencida há ${dias} dia${dias === 1 ? "" : "s"}`;
+  }
+  if (item.dias === 0) return "vence hoje";
+  return `vence em ${item.dias} dia${item.dias === 1 ? "" : "s"}`;
 }
 
 export default function SinoNotificacoes() {
-  const [alertas, setAlertas] = useState<Bill[]>([]);
-  const [faturas, setFaturas] = useState<AlertaFatura[]>([]);
+  const [dados, setDados] = useState<DadosSino | null>(cache);
+  const [carregando, setCarregando] = useState(!cache);
+  const [erro, setErro] = useState(false);
   const [aberto, setAberto] = useState(false);
-  const [pagando, setPagando] = useState<string|null>(null);
-  const [novidadesLidas, setNovidadesLidas] = useState(()=>typeof window!=="undefined"&&localStorage.getItem("wf_news")==="paridade-1");
+  const [pagando, setPagando] = useState<string | null>(null);
 
-  useEffect(() => {
-    getJson<Bill[]>("/api/contas-a-pagar")
-      .then((bills) => setAlertas(bills.filter(ehAlerta).sort((a,b)=>(a.diasAteVencer??999)-(b.diasAteVencer??999))))
-      .catch(() => setAlertas([])); // sino nunca quebra a navegacao
-    // Fatura de cartao vencida ou vencendo em ate 7 dias tambem avisa.
-    getJson<{ cartoes: any[] }>("/api/cartoes")
-      .then((r) => {
-        const hoje = new Date();
-        hoje.setHours(12, 0, 0, 0);
-        const lista: AlertaFatura[] = [];
-        for (const c of r.cartoes ?? []) {
-          if (!c.configurado) continue;
-          for (const f of c.faturas ?? []) {
-            if (!(f.restante > 0)) continue;
-            const venc = new Date(`${f.vencimento}T12:00:00`);
-            const dias = Math.round((venc.getTime() - hoje.getTime()) / 86_400_000);
-            if (dias <= 7) {
-              lista.push({
-                accountId: c.id,
-                cartao: c.name,
-                mesFatura: f.mesFatura,
-                valor: f.restante,
-                vencimento: f.vencimento,
-                vencida: dias < 0,
-                diasAteVencer: dias,
-              });
-            }
-          }
-        }
-        setFaturas(lista.sort((a, b) => a.vencimento.localeCompare(b.vencimento)));
+  const carregar = useCallback(() => {
+    if (!cache) setCarregando(true);
+    buscarDados()
+      .then((d) => {
+        setDados(d);
+        setErro(false);
       })
-      .catch(() => setFaturas([]));
+      .catch(() => setErro(true)) // sino nunca quebra a navegacao
+      .finally(() => setCarregando(false));
   }, []);
 
-  const n = alertas.length + faturas.length;
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+
+  // Ao abrir, se o cache ja venceu, confere de novo (sem piscar a lista).
+  useEffect(() => {
+    if (aberto && (!cache || Date.now() - cache.em >= TTL_MS)) carregar();
+  }, [aberto, carregar]);
+
+  useEffect(() => {
+    if (!aberto) return;
+    function esc(e: KeyboardEvent) {
+      if (e.key === "Escape") setAberto(false);
+    }
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [aberto]);
+
+  const grupos = useMemo(
+    () => agruparSino(dados?.contas ?? [], dados?.faturas ?? []),
+    [dados],
+  );
+  const resumo = useMemo(() => resumoSino(grupos), [grupos]);
+  const n = resumo.totalItens;
+
+  async function pagarRapido(id: string) {
+    setPagando(id);
+    try {
+      await postJson("/api/contas-a-pagar", { id, pagar: true });
+      if (cache) {
+        cache = { ...cache, contas: cache.contas.filter((c) => c.id !== id) };
+        setDados(cache);
+      }
+    } catch {
+      setErro(true);
+    } finally {
+      setPagando(null);
+    }
+  }
+
+  function linha(item: ItemSino) {
+    if (item.tipo === "conta") {
+      const b = item.conta;
+      return (
+        <li key={`conta-${b.id}`} className="flex items-center gap-2 px-4 py-3">
+          <Link
+            href="/a-pagar"
+            prefetch={false}
+            onClick={() => setAberto(false)}
+            className="min-w-0 flex-1"
+          >
+            <p className="truncate text-sm font-medium text-ink">{b.name}</p>
+            <p className={`text-xs ${item.dias < 0 ? "font-semibold text-clay" : "text-sage"}`}>
+              {textoStatus(item)}
+              {b.entity?.name ? ` · ${b.entity.name}` : ""}
+            </p>
+            <p className="mt-0.5 text-sm font-semibold tnum text-ink">
+              <Money valor={b.amount} fluxo="saida" />
+            </p>
+          </Link>
+          <button
+            disabled={pagando === b.id}
+            onClick={() => pagarRapido(b.id)}
+            className="shrink-0 rounded-lg bg-pine px-3 py-1.5 text-xs font-semibold text-cream transition-opacity disabled:opacity-60"
+          >
+            {pagando === b.id ? "Pagando..." : "Pagar agora"}
+          </button>
+        </li>
+      );
+    }
+    const f = item.fatura;
+    return (
+      <li key={`fatura-${f.accountId}-${f.mesFatura}`}>
+        <Link
+          href="/contas#cartoes"
+          prefetch={false}
+          onClick={() => setAberto(false)}
+          className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-pine/[0.03]"
+        >
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-ink">Fatura {f.cartao}</p>
+            <p className={`text-xs ${item.dias < 0 ? "font-semibold text-clay" : "text-sage"}`}>
+              {textoStatus(item)}
+            </p>
+          </div>
+          <span className="shrink-0 text-sm font-semibold tnum text-ink">
+            <Money valor={f.valor} fluxo="saida" />
+          </span>
+        </Link>
+      </li>
+    );
+  }
 
   return (
     <div className="relative">
       <button
         onClick={() => setAberto((v) => !v)}
         aria-label={`Contas a vencer${n ? `: ${n}` : ""}`}
+        aria-expanded={aberto}
+        aria-haspopup="dialog"
         className="relative rounded-lg p-1.5 text-cream/70 transition-colors hover:bg-cream/10 hover:text-cream"
       >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M13.7 21a2 2 0 0 1-3.4 0" strokeLinecap="round" strokeLinejoin="round" />
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.7 21a2 2 0 0 1-3.4 0" />
         </svg>
         {n > 0 && (
           <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-honey px-1 text-[0.65rem] font-bold text-pine-deep">
@@ -102,79 +210,90 @@ export default function SinoNotificacoes() {
 
       {aberto && (
         <>
-          {/* backdrop para fechar ao clicar fora */}
           <button
-            aria-hidden
-            tabIndex={-1}
+            aria-label="Fechar"
             onClick={() => setAberto(false)}
-            className="fixed inset-0 z-40 cursor-default"
+            className="fixed inset-0 z-40 cursor-default bg-ink/25"
           />
-          <div className="absolute right-0 z-50 mt-2 w-72 overflow-hidden rounded-xl border border-pine/10 bg-cream text-ink shadow-hero">
-            <div className="border-b border-pine/8 px-4 py-2.5">
-              <p className="eyebrow">Contas a vencer</p>
-            </div>
-            {n === 0 ? (
-              <p className="px-4 py-6 text-center text-sm text-sage">Nada vencendo por agora. 🎉</p>
-            ) : (
-              <ul className="max-h-80 divide-y divide-pine/8 overflow-y-auto">
-                {alertas.map((b) => (
-                  <li key={b.id}>
-                    <Link
-                      href="/a-pagar"
-                      onClick={() => setAberto(false)}
-                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-pine/[0.03]"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-ink">{b.name}</p>
-                        <p className={`text-xs ${b.vencido ? "text-clay" : "text-sage"}`}>
-                          {textoStatus(b)}
-                          {b.entity?.name ? ` · ${b.entity.name}` : ""}
-                        </p>
-                      </div>
-                      <span className="shrink-0 text-sm font-semibold tnum text-ink">
-                        <Money valor={b.amount} fluxo="saida" />
+          <div
+            role="dialog"
+            aria-label="Contas a vencer"
+            className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+4.25rem)] z-50 flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-9.5rem)] flex-col overflow-hidden rounded-2xl border border-pine/10 bg-cream text-ink shadow-hero sm:inset-x-auto sm:right-4 sm:w-96"
+          >
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-pine/10 px-4 py-3">
+              <div>
+                <p className="eyebrow">Contas a vencer</p>
+                {n > 0 && (
+                  <p className="mt-1 text-xs leading-snug text-sage">
+                    {resumo.vencidos > 0 && (
+                      <span className="font-semibold text-clay">
+                        {resumo.vencidos} vencida{resumo.vencidos === 1 ? "" : "s"}
                       </span>
-                    </Link>
-                    <button disabled={pagando===b.id} onClick={async()=>{setPagando(b.id);try{await postJson("/api/contas-a-pagar",{id:b.id,pagar:true});setAlertas(x=>x.filter(y=>y.id!==b.id));}finally{setPagando(null);}}} className="mx-4 mb-3 rounded-lg bg-pine px-3 py-1.5 text-xs font-semibold text-cream disabled:opacity-60">{pagando===b.id?"Pagando...":"Pagar agora"}</button>
-                  </li>
-                ))}
-                {faturas.map((f) => (
-                  <li key={`${f.accountId}-${f.mesFatura}`}>
-                    <Link
-                      href="/contas#cartoes"
-                      onClick={() => setAberto(false)}
-                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-pine/[0.03]"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-ink">Fatura {f.cartao}</p>
-                        <p className={`text-xs ${f.vencida ? "text-clay" : "text-sage"}`}>
-                          {f.vencida
-                            ? "fatura vencida"
-                            : f.diasAteVencer === 0
-                            ? "fatura vence hoje"
-                            : `fatura vence em ${f.diasAteVencer} dia${f.diasAteVencer === 1 ? "" : "s"}`}
-                        </p>
-                      </div>
-                      <span className="shrink-0 text-sm font-semibold tnum text-ink">
-                        <Money valor={f.valor} fluxo="saida" />
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="border-t border-pine/8 px-4 py-3">
-              <p className="eyebrow">✨ Novas atualizações {!novidadesLidas && <span className="ml-1 inline-block h-2 w-2 rounded-full bg-honey"/>}</p>
-              <button className="mt-1 text-left text-sm text-ink/80" onClick={()=>{localStorage.setItem("wf_news","paridade-1");setNovidadesLidas(true);}}>
-                Lançamento rápido no + das contas e cartões, 4 tipos no Lançar e vencimentos de 7 dias aqui no sininho.
+                    )}
+                    {resumo.vencidos > 0 && resumo.proximos > 0 && " · "}
+                    {resumo.proximos > 0 &&
+                      `${resumo.proximos} nos próximos 7 dias`}
+                    {" · total "}
+                    <span className="font-semibold tnum text-ink">
+                      <Money valor={resumo.totalValor} fluxo="saida" />
+                    </span>
+                  </p>
+                )}
+              </div>
+              <button
+                onClick={() => setAberto(false)}
+                aria-label="Fechar"
+                className="rounded-full p-1.5 text-sage transition-colors hover:bg-pine/5 hover:text-ink"
+              >
+                <NavIcon nome="fechar" tamanho={17} />
               </button>
             </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              {carregando && n === 0 ? (
+                <div className="space-y-3 px-4 py-4" aria-busy="true">
+                  <div className="h-9 animate-pulse rounded-md bg-pine/10" />
+                  <div className="h-9 animate-pulse rounded-md bg-pine/10" />
+                </div>
+              ) : n === 0 ? (
+                <p className="px-4 py-6 text-center text-sm text-sage">
+                  {erro
+                    ? "Não consegui conferir agora. Tente de novo em instantes."
+                    : "Nada vencido nem vencendo nos próximos 7 dias."}
+                </p>
+              ) : (
+                grupos.map((grupo) => (
+                  <div key={grupo.chave}>
+                    <div className="flex items-baseline justify-between px-4 pb-1 pt-3">
+                      <p
+                        className={`text-[0.68rem] font-semibold uppercase tracking-[0.14em] ${
+                          grupo.chave === "vencidos" ? "text-clay" : "text-sage"
+                        }`}
+                      >
+                        {grupo.titulo}
+                      </p>
+                      <p className="text-xs font-semibold tnum text-ink/70">
+                        <Money valor={grupo.total} fluxo="saida" />
+                      </p>
+                    </div>
+                    <ul className="divide-y divide-pine/[0.07]">{grupo.itens.map(linha)}</ul>
+                  </div>
+                ))
+              )}
+              {erro && n > 0 && (
+                <p className="px-4 py-2 text-center text-xs text-clay">
+                  Não consegui atualizar agora; mostrando a última conferência.
+                </p>
+              )}
+            </div>
+
             <Link
               href="/a-pagar"
+              prefetch={false}
               onClick={() => setAberto(false)}
-              className="block border-t border-pine/8 px-4 py-2.5 text-center text-sm font-semibold text-honey-deep hover:bg-pine/[0.03]"
+              className="block shrink-0 border-t border-pine/10 px-4 py-3 text-center text-sm font-semibold text-honey-deep hover:bg-pine/[0.03]"
             >
-              Ver todas
+              Ver todas em A pagar
             </Link>
           </div>
         </>

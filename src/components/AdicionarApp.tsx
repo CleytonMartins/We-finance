@@ -10,7 +10,7 @@ export default function AdicionarApp(){
  const plataforma=/iPhone|iPad|iPod/i.test(ua)?"iPhone":/Android/i.test(ua)?"Android":"Computador";
  async function instalar(){if(prompt){prompt.prompt();await prompt.userChoice;setPrompt(null);}else setAberto(v=>!v);}
  return <div><button onClick={instalar} className="w-full rounded-lg px-3 py-2.5 text-left hover:bg-cream/5">
-  <span className="block text-sm font-medium text-cream/90">📲 Adicionar app</span>
+  <span className="block text-sm font-medium text-cream/90">Adicionar app</span>
   <span className="mt-0.5 block text-xs text-cream/55">{instalado?"App instalado ✓":`Instalar no ${plataforma}, sem loja de aplicativos.`}</span></button>
   {aberto&&!instalado&&<div className="mx-3 mb-2 rounded-xl bg-cream/10 px-3 py-2 text-xs leading-relaxed text-cream/80">
    {plataforma==="iPhone"&&<>No Safari: toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</>}
