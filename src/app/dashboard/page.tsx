@@ -11,7 +11,7 @@ import { getJson, mensagemDeErro } from "@/lib/http";
 import { formatarDinheiro } from "@/lib/dinheiro";
 import { tituloDoMes, rotuloMesCurtoI18n } from "@/lib/i18n";
 import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
-import { variacaoPct } from "@/lib/dashboardVisoes";
+import { variacaoPct } from "@/lib/dashboardVisoesCalc";
 
 type Serie = { month: string; receitas: number; despesas: number; liquido: number };
 type Item = { id: string; date: string; month: string; type: string; valor: number;

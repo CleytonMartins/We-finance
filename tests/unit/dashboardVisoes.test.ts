@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { janelaPeriodo, variacaoPct } from "@/lib/dashboardVisoes";
+import { janelaPeriodo, variacaoPct } from "@/lib/dashboardVisoesCalc";
 describe("dashboard visoes", () => {
   it("janela atual e anterior de mesmo tamanho", () => {
     expect(janelaPeriodo("2026-12", 6)).toEqual({ meses: 6, inicio: "2026-07", fim: "2026-12", inicioAnterior: "2026-01", fimAnterior: "2026-06" });
