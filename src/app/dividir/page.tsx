@@ -10,6 +10,7 @@ import { getJson, postJson, deleteJson, mensagemDeErro } from "@/lib/http";
 import Modal from "@/components/Modal";
 import { avisarApagado } from "@/components/AvisoDesfazer";
 import { avisarSemAcao } from "@/components/AvisoSemAcao";
+import { FolhaItem } from "@/components/DetalheLancamento";
 import { formatDateBR, nomesMeses } from "@/lib/formato";
 import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
 import { idiomaAtual, moedaAtual } from "@/lib/dinheiro";
@@ -147,6 +148,7 @@ function DividirConteudo() {
   }
 
   const [tirandoItem, setTirandoItem] = useState<Item | null>(null);
+  const [detalheItem, setDetalheItem] = useState<Item | null>(null);
 
   async function confirmarRemoverDivisao() {
     const item = tirandoItem;
@@ -389,7 +391,11 @@ function DividirConteudo() {
                   </thead>
                   <tbody>
                     {p.itens.map((item) => (
-                      <tr key={item.id} className="border-t border-pine/8">
+                      <tr
+                        key={item.id}
+                        onClick={() => setDetalheItem(item)}
+                        className="cursor-pointer border-t border-pine/8 transition-colors hover:bg-pine/[0.03]"
+                      >
                         <td className="px-4 py-2 text-sage">{formatDateBR(item.data)}</td>
                         <td className="px-4 py-2">
                           {item.descricao}
@@ -411,7 +417,7 @@ function DividirConteudo() {
                             <span className="chip bg-honey/15 text-honey-deep">pendente</span>
                           )}
                         </td>
-                        <td className="px-4 py-2 text-right">
+                        <td className="px-4 py-2 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex justify-end gap-2">
                             <button
                               onClick={() => abrirMensagemItem(item)}
@@ -545,6 +551,67 @@ function DividirConteudo() {
             </div>
           </div>
         </Modal>
+
+        {detalheItem && (
+          <FolhaItem
+            eyebrow="Gasto dividido"
+            titulo={detalheItem.descricao}
+            explicacao={
+              detalheItem.status === "acertado"
+                ? `Já foi acertado com ${detalheItem.pessoa}: não entra mais no que falta acertar. Marcou errado? Reabra aqui.`
+                : detalheItem.direcao === "a_receber"
+                ? `Você pagou e a parte de ${detalheItem.pessoa} ainda está pendente: entra no acerto do mês até marcar acertado.`
+                : `A parte sua neste gasto ainda está pendente com ${detalheItem.pessoa}: entra no acerto do mês até marcar acertado.`
+            }
+            campos={[
+              { rotulo: "Total do gasto", valor: <Money valor={detalheItem.total} fluxo="neutro" semCor /> },
+              { rotulo: `Parte de ${detalheItem.pessoa}`, valor: <Money valor={detalheItem.parte} fluxo="neutro" semCor /> },
+              { rotulo: "Data", valor: formatDateBR(detalheItem.data) },
+              { rotulo: "Direção", valor: detalheItem.direcao === "a_receber" ? "A receber" : "A pagar" },
+              { rotulo: "Status", valor: detalheItem.status === "acertado" ? "Acertado" : "Pendente" },
+              ...(detalheItem.parcelaTotal && detalheItem.parcelaTotal > 1
+                ? [{ rotulo: "Parcela", valor: `${detalheItem.parcela}/${detalheItem.parcelaTotal}` }]
+                : []),
+            ]}
+            aoFechar={() => setDetalheItem(null)}
+            acoes={
+              <>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => {
+                    abrirMensagemItem(detalheItem);
+                    setDetalheItem(null);
+                  }}
+                >
+                  Avisar no WhatsApp
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary disabled:opacity-60"
+                  disabled={ocupado === detalheItem.id}
+                  onClick={async () => {
+                    await marcar({ ids: [detalheItem.id] }, detalheItem.status !== "acertado");
+                    setDetalheItem(null);
+                  }}
+                >
+                  {detalheItem.status === "acertado" ? "Reabrir acerto" : "Marcar acertado"}
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost text-clay disabled:opacity-60"
+                  disabled={ocupado === detalheItem.id}
+                  onClick={() => {
+                    setTirandoItem(detalheItem);
+                    setDetalheItem(null);
+                  }}
+                >
+                  Tirar da divisão
+                </button>
+              </>
+            }
+          />
+        )}
 
         <Modal
           aberto={tirandoItem !== null}

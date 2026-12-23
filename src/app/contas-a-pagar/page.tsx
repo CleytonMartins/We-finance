@@ -22,6 +22,8 @@ import { avisarApagado } from "@/components/AvisoDesfazer";
 import { formatDateBR, nomesMeses, rotuloMesCurto } from "@/lib/formato";
 import { addMonthKey, dataDeHojeSP, lerValorBR, mesDeHojeSP } from "@/lib/rules";
 import { divisaoPadraoFixa } from "@/lib/divisoes";
+import { FolhaItem } from "@/components/DetalheLancamento";
+import { avisarSemAcao } from "@/components/AvisoSemAcao";
 
 type Status = "pago" | "atrasado" | "em_aberto";
 type Origem = "recorrente" | "emprestimo" | "parcela" | "avulsa" | "fatura";
@@ -109,6 +111,8 @@ function ContasAPagar() {
   const [dividirCom, setDividirCom] = useState("");
   const [editandoItem, setEditandoItem] = useState<Item | null>(null);
   const [edicao, setEdicao] = useState({ description: "", amount: "", escopo: "so_esta" as "so_esta" | "esta_e_futuras" | "todas" });
+  const [detalheItem, setDetalheItem] = useState<Item | null>(null);
+  const [detalheReceita, setDetalheReceita] = useState<Receita | null>(null);
 
   const carregar = useCallback(async (chave: string) => {
     setCarregando(true);
@@ -340,7 +344,11 @@ function ContasAPagar() {
                 ))}
 
               {!carregando && itens.map((i) => (
-                <tr key={i.id} className={`border-t border-pine/8 ${i.status === "pago" ? "opacity-60" : ""}`}>
+                <tr
+                  key={i.id}
+                  onClick={() => setDetalheItem(i)}
+                  className={`cursor-pointer border-t border-pine/8 transition-colors hover:bg-pine/[0.03] ${i.status === "pago" ? "opacity-60" : ""}`}
+                >
                   <td className="px-4 py-2 whitespace-nowrap">
                     {formatDateBR(i.vencimento)}
                     {i.status === "atrasado" && (
@@ -373,7 +381,10 @@ function ContasAPagar() {
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-2 text-right whitespace-nowrap">
+                  <td
+                    className="px-4 py-2 text-right whitespace-nowrap"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     {i.origem === "fatura" ? (
                       <a href="/contas#cartoes" className="link-honey">
                         {i.status === "pago" ? "Ver fatura" : "Pagar fatura"}
@@ -445,7 +456,11 @@ function ContasAPagar() {
                 </thead>
                 <tbody>
                   {(dados?.receitas ?? []).map((r) => (
-                    <tr key={r.id} className={`border-t border-pine/8 ${r.status === "recebida" ? "opacity-60" : ""}`}>
+                    <tr
+                      key={r.id}
+                      onClick={() => setDetalheReceita(r)}
+                      className={`cursor-pointer border-t border-pine/8 transition-colors hover:bg-pine/[0.03] ${r.status === "recebida" ? "opacity-60" : ""}`}
+                    >
                       <td className="px-4 py-2 whitespace-nowrap">{formatDateBR(r.vencimento)}</td>
                       <td className="px-4 py-2">
                         {r.descricao}
@@ -459,7 +474,10 @@ function ContasAPagar() {
                         {r.recebidoEm && <span className="block text-xs text-sage">em {formatDateBR(r.recebidoEm)}</span>}
                       </td>
                       <td className="px-4 py-2 text-right"><Money valor={r.valor} fluxo="entrada" /></td>
-                      <td className="px-4 py-2 text-right whitespace-nowrap">
+                      <td
+                        className="px-4 py-2 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         {r.status === "recebida" ? (
                           <button onClick={() => alternarRecebida(r)} disabled={ocupado === r.id} className="link-honey disabled:opacity-50">
                             Desmarcar
@@ -476,6 +494,129 @@ function ContasAPagar() {
               </table>
             </div>
           </section>
+        )}
+
+        {detalheItem && (
+          <FolhaItem
+            eyebrow={ROTULO_ORIGEM[detalheItem.origem]}
+            titulo={detalheItem.descricao}
+            explicacao={
+              detalheItem.origem === "fatura"
+                ? "É a fatura do cartão vencendo neste mês. As compras já entraram quando foram lançadas; pagar aqui quita a fatura, sem virar gasto novo. Fixa lançada no cartão entra na fatura, não vira conta separada."
+                : detalheItem.status === "pago"
+                ? "Já está pago: o dinheiro já saiu e conta no mês. Marcou errado? Desmarque aqui que volta a ficar em aberto."
+                : detalheItem.status === "atrasado"
+                ? "Venceu e ainda não foi pago: continua contando como pendente até marcar pago."
+                : "Ainda em aberto: entra no pendente do mês e só sai da conta quando marcar pago."
+            }
+            campos={[
+              { rotulo: "Valor", valor: <Money valor={detalheItem.valor} fluxo="saida" /> },
+              { rotulo: "Vencimento", valor: formatDateBR(detalheItem.vencimento) },
+              { rotulo: "Status", valor: ROTULO_STATUS[detalheItem.status] },
+              ...(detalheItem.pagoEm ? [{ rotulo: "Pago em", valor: formatDateBR(detalheItem.pagoEm) }] : []),
+              ...(detalheItem.conta ? [{ rotulo: "Conta/cartão", valor: detalheItem.conta }] : []),
+              ...(detalheItem.categoria ? [{ rotulo: "Categoria", valor: `${detalheItem.categoriaIcone ?? ""} ${detalheItem.categoria}` }] : []),
+              { rotulo: "De quem", valor: detalheItem.dono ?? "Do casal" },
+              ...(detalheItem.parcelaTotal && detalheItem.parcelaTotal > 1
+                ? [{ rotulo: "Parcela", valor: `${detalheItem.parcela}/${detalheItem.parcelaTotal}` }]
+                : []),
+            ]}
+            aoFechar={() => setDetalheItem(null)}
+            acoes={
+              detalheItem.origem === "fatura" ? (
+                <a href="/contas#cartoes" className="btn-primary">
+                  {detalheItem.status === "pago" ? "Ver fatura" : "Pagar fatura"}
+                </a>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn-primary disabled:opacity-60"
+                    disabled={ocupado === detalheItem.id}
+                    onClick={async () => {
+                      await alternarPago(detalheItem);
+                      setDetalheItem(null);
+                    }}
+                  >
+                    {detalheItem.status === "pago" ? "Desmarcar pago" : "Marcar pago"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost disabled:opacity-60"
+                    disabled={ocupado === detalheItem.id}
+                    onClick={() => {
+                      if (detalheItem.billId || detalheItem.groupId) {
+                        abrirEdicaoItem(detalheItem);
+                        setDetalheItem(null);
+                      } else {
+                        avisarSemAcao("Este lançamento avulso se edita no Extrato, tocando na linha dele.");
+                      }
+                    }}
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost text-clay disabled:opacity-60"
+                    disabled={ocupado === detalheItem.id}
+                    onClick={() => {
+                      excluir(detalheItem);
+                      setDetalheItem(null);
+                    }}
+                  >
+                    Apagar
+                  </button>
+                </>
+              )
+            }
+          />
+        )}
+        {detalheReceita && (
+          <FolhaItem
+            eyebrow="Receita fixa"
+            titulo={detalheReceita.descricao}
+            explicacao={
+              detalheReceita.status === "recebida"
+                ? "Já foi recebida: o valor já entrou na conta. Marcou errado? Desmarque aqui que volta a ficar a receber."
+                : "Receita fixa nasce pendente e só credita a conta ao marcar recebida — acerto de divisão não nasce de dinheiro que ainda não entrou."
+            }
+            campos={[
+              { rotulo: "Valor", valor: <Money valor={detalheReceita.valor} fluxo="entrada" /> },
+              { rotulo: "Data", valor: formatDateBR(detalheReceita.vencimento) },
+              { rotulo: "Status", valor: detalheReceita.status === "recebida" ? "Recebida" : detalheReceita.status === "atrasada" ? "Atrasada" : "A receber" },
+              ...(detalheReceita.recebidoEm ? [{ rotulo: "Recebido em", valor: formatDateBR(detalheReceita.recebidoEm) }] : []),
+              ...(detalheReceita.conta ? [{ rotulo: "Conta", valor: detalheReceita.conta }] : []),
+              ...(detalheReceita.categoria ? [{ rotulo: "Categoria", valor: detalheReceita.categoria }] : []),
+            ]}
+            aoFechar={() => setDetalheReceita(null)}
+            acoes={
+              detalheReceita.status === "recebida" ? (
+                <button
+                  type="button"
+                  className="btn-primary disabled:opacity-60"
+                  disabled={ocupado === detalheReceita.id}
+                  onClick={async () => {
+                    await alternarRecebida(detalheReceita);
+                    setDetalheReceita(null);
+                  }}
+                >
+                  Desmarcar recebida
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary disabled:opacity-60"
+                  disabled={ocupado === detalheReceita.id}
+                  onClick={() => {
+                    setRecebendo(detalheReceita);
+                    setDetalheReceita(null);
+                  }}
+                >
+                  Marcar recebida
+                </button>
+              )
+            }
+          />
         )}
 
         <Recorrencias aoMudar={() => carregar(mes)} />

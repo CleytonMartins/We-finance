@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
-import { getJson, postJson, deleteJson, mensagemDeErro } from "@/lib/http";
+import { getJson, postJson, mensagemDeErro } from "@/lib/http";
 import { formatDateBR } from "@/lib/formato";
 import { t as tr, tituloDoMes, rotuloMesCurtoI18n } from "@/lib/i18n";
 import {
@@ -27,6 +27,11 @@ import Money from "@/components/Money";
 import DivisaoForm, { payloadDivisao, type ParticipanteForm } from "@/components/DivisaoForm";
 import { agruparLancamentosPorDia } from "@/lib/inicio";
 import { idiomaAtual } from "@/lib/dinheiro";
+import { FolhaLancamento, type LancamentoDetalheDados } from "@/components/DetalheLancamento";
+import { apagarLancamento } from "@/lib/apagarLancamento";
+import { motivoNaoEditar } from "@/lib/detalheLancamento";
+import FolhaDetalhe from "@/components/FolhaDetalhe";
+import EditarLancamentoFolha from "@/components/EditarLancamento";
 
 type Category = { id: string; name: string; icon: string };
 type Account = { id: string; name: string; type?: string; closingDay?: number | null; dueDay?: number | null; entity?: { id: string; name: string } | null };
@@ -86,6 +91,9 @@ function TransacoesLista() {
   const [estornando, setEstornando] = useState<Transaction | null>(null);
   const [estornoForm, setEstornoForm] = useState({ valor: "", data: dataDeHojeSP() });
   const [salvandoEstorno, setSalvandoEstorno] = useState(false);
+  // Linha tocada: folha de detalhe sobreposta (o que e, acoes, motivos).
+  const [detalhe, setDetalhe] = useState<Transaction | null>(null);
+  const [editandoTransferencia, setEditandoTransferencia] = useState<Transaction | null>(null);
 
   async function confirmarEstorno(e: React.FormEvent) {
     e.preventDefault();
@@ -120,6 +128,8 @@ function TransacoesLista() {
   // tela, as setas mudam o mes.
   const params = useSearchParams();
   const filtroCategoria = params.get("categoria") ?? "";
+  const editarId = params.get("editar") ?? "";
+  const [editarAberto, setEditarAberto] = useState(false);
   const [mes, setMes] = useState(() => params.get("mes") || mesDeHojeSP());
   const [verTudo, setVerTudo] = useState(false);
 
@@ -171,36 +181,45 @@ function TransacoesLista() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mes, verTudo, filtroCategoria]);
 
-  // Reaproveita a rota do Bloco 3: escopo "so_esta" apaga apenas esta linha.
-  // Apagar a parcela E as futuras se faz em Contas a pagar, onde a pergunta
-  // sobre escopo cabe no fluxo.
+  // Apagar pelo caminho de cada tipo (transferencia os dois lados,
+  // estorno o acerto, parcelado pergunta o escopo) - helper unico,
+  // o mesmo da folha de detalhe nas outras telas.
   async function apagar(t: Transaction) {
     setApagandoId(t.id);
     try {
-      // Transferencia apaga os dois lados juntos (a API cuida dos saldos).
-      // Estorno apaga pelo caminho proprio (devolve o acerto ao original).
-      let exclusaoId: string | undefined;
-      if (t.type === "transfer" && t.transferGroupId) {
-        exclusaoId = (await deleteJson<{ exclusaoId?: string }>(`/api/transferencias?groupId=${t.transferGroupId}`)).exclusaoId;
-      } else if (t.type === "estorno") {
-        await deleteJson(`/api/estornos?id=${t.id}`);
-      } else {
-        let escopo = "so_esta";
-        if (t.installmentTotal && t.installmentTotal > 1) {
-          const resp = window.prompt(tr("extrato.promptExcluirParcelado"), "1");
-          if (resp === null) { setApagandoId(null); return undefined; }
-          escopo = resp === "3" ? "todas" : resp === "2" ? "esta_e_futuras" : "so_esta";
-        }
-        exclusaoId = (await deleteJson<{ exclusaoId?: string | null }>(`/api/contas-a-pagar/lancamento?id=${t.id}&escopo=${escopo}`)).exclusaoId ?? undefined;
+      const exclusaoId = await apagarLancamento(paraDetalhe(t));
+      if (exclusaoId !== null) {
+        await load();
+        setErro("");
       }
-      await load();
-      setErro("");
       return exclusaoId;
     } catch (e) {
       setErro(mensagemDeErro(e));
+      return null;
     } finally {
       setApagandoId(null);
     }
+  }
+
+  function paraDetalhe(t: Transaction): LancamentoDetalheDados {
+    return {
+      id: t.id,
+      description: t.description,
+      amount: t.amount,
+      date: t.date,
+      type: t.type,
+      transferGroupId: t.transferGroupId,
+      transferDirection: t.transferDirection,
+      estornoOfId: t.estornoOfId,
+      installmentNumber: t.installmentNumber,
+      installmentTotal: t.installmentTotal,
+      accountName: t.account?.name,
+      accountType: t.account?.type,
+      entityName: t.account?.entity?.name,
+      categoryName: t.category?.name,
+      categoryIcon: t.category?.icon,
+      divisoes: t.divisoes,
+    };
   }
 
   function resetForm() {
@@ -309,111 +328,20 @@ function TransacoesLista() {
     }));
   }
 
-  const transacoesPorDia = agruparLancamentosPorDia(transactions, dataDeHojeSP(), idiomaAtual());
+  // Chegou com ?editar=id: abre a folha de edicao ja preenchida
+  // assim que a linha carrega.
+  useEffect(() => {
+    if (!editarId || editarAberto || carregando) return;
+    const alvo = transactions.find((t) => t.id === editarId);
+    if (alvo && !motivoNaoEditar(paraDetalhe(alvo))) {
+      setEditarAberto(true);
+      startEdit(alvo);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editarId, editarAberto, carregando, transactions]);
 
-  return (
-    <div>
-      <NavBar />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-serif text-3xl text-ink">{tr("nav.extrato")}</h1>
-          <div className="flex items-center gap-2">
-            <Link href="/categorias" className="btn-ghost">{tr("nav.categorias")}</Link>
-            <Link href="/gerar-extrato" className="btn-ghost">{tr("extrato.gerarPdf")}</Link>
-            <Link href="/importar-extrato" className="btn-ghost">{tr("nav.importarExtrato")}</Link>
-            <Link href="/novo?modo=transferir" className="btn-ghost">{tr("comum.transferir")}</Link>
-            <button onClick={() => (showForm ? resetForm() : setShowForm(true))} className="btn-primary">
-              {showForm ? tr("comum.cancelar") : tr("extrato.novoLancamento")}
-            </button>
-          </div>
-        </div>
-
-        <ErroBanner mensagem={erro} />
-
-        {estornando && (
-          <form onSubmit={confirmarEstorno} className="card grid gap-3 p-5 sm:grid-cols-3">
-            <p className="text-sm text-ink sm:col-span-3">
-              Estornar <strong>{estornando.description}</strong> — o banco devolveu o dinheiro
-              (compra cancelada, por exemplo). O valor sai da fatura do cartão, o acerto de quem
-              dividiu é recalculado e o estorno não conta como receita.
-            </p>
-            <label className="text-sm">
-              <span className="mb-1 block text-sage">{tr("extrato.valorDevolvido")}</span>
-              <CampoMoeda
-                valor={estornoForm.valor}
-                aoMudar={(v) => setEstornoForm({ ...estornoForm, valor: v })}
-                className="input w-full"
-              />
-            </label>
-            <label className="text-sm">
-              <span className="mb-1 block text-sage">{tr("extrato.dataEstorno")}</span>
-              <input
-                type="date"
-                value={estornoForm.data}
-                onChange={(e) => setEstornoForm({ ...estornoForm, data: e.target.value })}
-                className="input w-full"
-              />
-            </label>
-            <div className="flex items-end gap-2">
-              <button type="submit" disabled={salvandoEstorno} className="btn-primary disabled:opacity-60">
-                {salvandoEstorno ? tr("extrato.registrando") : tr("extrato.confirmarEstorno")}
-              </button>
-              <button type="button" onClick={() => setEstornando(null)} className="btn-ghost">
-                {tr("comum.cancelar")}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Mesma navegacao do painel e de contas a pagar: quem aprendeu num
-            lugar nao precisa reaprender aqui. */}
-        <section className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => { setVerTudo(false); setMes((m) => addMonthKey(m, -1)); }}
-            className="btn-ghost"
-            aria-label={tr("comum.mesAnterior")}
-            disabled={verTudo}
-          >
-            ‹
-          </button>
-          <span className="min-w-[150px] text-center font-medium text-ink">
-            {verTudo ? tr("extrato.todosMeses") : tituloMes(mes)}
-          </span>
-          <button
-            onClick={() => { setVerTudo(false); setMes((m) => addMonthKey(m, 1)); }}
-            className="btn-ghost"
-            aria-label={tr("comum.proximoMes")}
-            disabled={verTudo}
-          >
-            ›
-          </button>
-
-          {!verTudo && mes !== mesDeHojeSP() && (
-            <button onClick={() => setMes(mesDeHojeSP())} className="link-honey text-sm">
-              {tr("comum.voltarMesAtual")}
-            </button>
-          )}
-          <button
-            onClick={() => setVerTudo((v) => !v)}
-            className="btn-ghost text-sm"
-          >
-            {verTudo ? tr("extrato.verPorMes") : tr("extrato.verHistoricoTodo")}
-          </button>
-        </section>
-
-        {/* Recorte de categoria veio do painel: precisa ficar visivel, senao a
-            lista parece incompleta e a pessoa acha que perdeu lancamento. */}
-        {filtroCategoria && (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-honey/30 bg-honey/10 px-4 py-2.5 text-sm">
-            <span className="text-honey-deep">
-              Mostrando só {nomeCategoriaFiltrada ?? "a categoria escolhida"}.
-            </span>
-            <Link href="/extrato" className="link-honey">{tr("extrato.verTodasCategorias")}</Link>
-          </div>
-        )}
-
-        {showForm && (
-          <form onSubmit={handleSubmit} className="grid gap-3 card p-5 sm:grid-cols-3">
+  const formularioLancamento = (
+          <form onSubmit={handleSubmit} className={editingId ? "grid gap-3 sm:grid-cols-2" : "grid gap-3 card p-5 sm:grid-cols-3"}>
             <select
               required
               value={form.accountId}
@@ -484,7 +412,7 @@ function TransacoesLista() {
               </label>
             )}
             {!editingId && parcelas > 1 && (
-              <fieldset className="sm:col-span-3">
+              <fieldset className={`${editingId ? "sm:col-span-2" : "sm:col-span-3"}`}>
                 <legend className="mb-1 text-sm text-ink/75">{tr("extrato.comoLerValor")}</legend>
                 <div className="flex flex-wrap gap-4 text-sm text-ink/75">
                   <label className="flex items-center gap-2">
@@ -511,7 +439,7 @@ function TransacoesLista() {
               </fieldset>
             )}
             {previa && (
-              <div className="rounded-xl border border-pine/15 bg-pine/[0.03] px-4 py-3 text-sm sm:col-span-3">
+              <div className={`rounded-xl border border-pine/15 bg-pine/[0.03] px-4 py-3 text-sm ${editingId ? "sm:col-span-2" : "sm:col-span-3"}`}>
                 <p className="text-ink">
                   <strong>
                     {previa.parcelas} parcelas de{" "}
@@ -548,7 +476,7 @@ function TransacoesLista() {
               </div>
             )}
             {!previa && faturaDoForm && (
-              <div className="rounded-xl border border-pine/15 bg-pine/[0.03] px-4 py-3 text-sm sm:col-span-3">
+              <div className={`rounded-xl border border-pine/15 bg-pine/[0.03] px-4 py-3 text-sm ${editingId ? "sm:col-span-2" : "sm:col-span-3"}`}>
                 <p className="text-ink">
                   Esta compra cai na fatura de{" "}
                   <strong>{rotuloMesCurtoI18n(faturaDoForm.mesFatura)}</strong>, que vence em{" "}
@@ -557,7 +485,7 @@ function TransacoesLista() {
               </div>
             )}
             {!editingId && (
-              <div className="sm:col-span-3">
+              <div className={`${editingId ? "sm:col-span-2" : "sm:col-span-3"}`}>
                 <DivisaoForm
                   totalCents={totalDivisaoCents}
                   parcelasCents={parcelasCents}
@@ -568,7 +496,7 @@ function TransacoesLista() {
                 />
               </div>
             )}
-            <button type="submit" disabled={enviando} className="btn-primary sm:col-span-3 disabled:opacity-60">
+            <button type="submit" disabled={enviando} className={`btn-primary ${editingId ? "sm:col-span-2" : "sm:col-span-3"} disabled:opacity-60`}>
               {enviando
                 ? tr("comum.salvando")
                 : editingId
@@ -578,7 +506,126 @@ function TransacoesLista() {
                 : tr("extrato.salvarTransacao")}
             </button>
           </form>
+  );
+
+  const transacoesPorDia = agruparLancamentosPorDia(transactions, dataDeHojeSP(), idiomaAtual());
+
+  return (
+    <div>
+      <NavBar />
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-serif text-3xl text-ink">{tr("nav.extrato")}</h1>
+          <div className="flex items-center gap-2">
+            <Link href="/categorias" className="btn-ghost">{tr("nav.categorias")}</Link>
+            <Link href="/gerar-extrato" className="btn-ghost">{tr("extrato.gerarPdf")}</Link>
+            <Link href="/importar-extrato" className="btn-ghost">{tr("nav.importarExtrato")}</Link>
+            <Link href="/novo?modo=transferir" className="btn-ghost">{tr("comum.transferir")}</Link>
+            <button onClick={() => (showForm ? resetForm() : setShowForm(true))} className="btn-primary">
+              {showForm ? tr("comum.cancelar") : tr("extrato.novoLancamento")}
+            </button>
+          </div>
+        </div>
+
+        <ErroBanner mensagem={erro} />
+
+        {estornando && (
+          <FolhaDetalhe eyebrow="Estorno" titulo="Estornar compra" aoFechar={() => setEstornando(null)}>
+          <form onSubmit={confirmarEstorno} className="grid gap-3">
+            <p className="text-sm text-ink">
+              Estornar <strong>{estornando.description}</strong> — o banco devolveu o dinheiro
+              (compra cancelada, por exemplo). O valor sai da fatura do cartão, o acerto de quem
+              dividiu é recalculado e o estorno não conta como receita.
+            </p>
+            <label className="text-sm">
+              <span className="mb-1 block text-sage">{tr("extrato.valorDevolvido")}</span>
+              <CampoMoeda
+                valor={estornoForm.valor}
+                aoMudar={(v) => setEstornoForm({ ...estornoForm, valor: v })}
+                className="input w-full"
+              />
+            </label>
+            <label className="text-sm">
+              <span className="mb-1 block text-sage">{tr("extrato.dataEstorno")}</span>
+              <input
+                type="date"
+                value={estornoForm.data}
+                onChange={(e) => setEstornoForm({ ...estornoForm, data: e.target.value })}
+                className="input w-full"
+              />
+            </label>
+            <div className="flex items-end gap-2">
+              <button type="submit" disabled={salvandoEstorno} className="btn-primary disabled:opacity-60">
+                {salvandoEstorno ? tr("extrato.registrando") : tr("extrato.confirmarEstorno")}
+              </button>
+              <button type="button" onClick={() => setEstornando(null)} className="btn-ghost">
+                {tr("comum.cancelar")}
+              </button>
+            </div>
+          </form>
+          </FolhaDetalhe>
         )}
+
+        {/* Mesma navegacao do painel e de contas a pagar: quem aprendeu num
+            lugar nao precisa reaprender aqui. */}
+        <section className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => { setVerTudo(false); setMes((m) => addMonthKey(m, -1)); }}
+            className="btn-ghost"
+            aria-label={tr("comum.mesAnterior")}
+            disabled={verTudo}
+          >
+            ‹
+          </button>
+          <span className="min-w-[150px] text-center font-medium text-ink">
+            {verTudo ? tr("extrato.todosMeses") : tituloMes(mes)}
+          </span>
+          <button
+            onClick={() => { setVerTudo(false); setMes((m) => addMonthKey(m, 1)); }}
+            className="btn-ghost"
+            aria-label={tr("comum.proximoMes")}
+            disabled={verTudo}
+          >
+            ›
+          </button>
+
+          {!verTudo && mes !== mesDeHojeSP() && (
+            <button onClick={() => setMes(mesDeHojeSP())} className="link-honey text-sm">
+              {tr("comum.voltarMesAtual")}
+            </button>
+          )}
+          <button
+            onClick={() => setVerTudo((v) => !v)}
+            className="btn-ghost text-sm"
+          >
+            {verTudo ? tr("extrato.verPorMes") : tr("extrato.verHistoricoTodo")}
+          </button>
+        </section>
+
+        {/* Recorte de categoria veio do painel: precisa ficar visivel, senao a
+            lista parece incompleta e a pessoa acha que perdeu lancamento. */}
+        {filtroCategoria && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-honey/30 bg-honey/10 px-4 py-2.5 text-sm">
+            <span className="text-honey-deep">
+              Mostrando só {nomeCategoriaFiltrada ?? "a categoria escolhida"}.
+            </span>
+            <Link href="/extrato" className="link-honey">{tr("extrato.verTodasCategorias")}</Link>
+          </div>
+        )}
+
+        {showForm &&
+          (editingId ? (
+            <FolhaDetalhe
+              eyebrow="Lançamento"
+              titulo="Editar lançamento"
+              subtitulo={form.description}
+              aoFechar={resetForm}
+            >
+              {formularioLancamento}
+            </FolhaDetalhe>
+          ) : (
+            formularioLancamento
+          ))}
 
         {/* Grade fixa espelho Meu Controle: descricao/meta no centro
             (minmax 0, quebra so entre palavras), valor e acoes sempre
@@ -593,7 +640,17 @@ function TransacoesLista() {
                 {grupo.itens.map((t) => (
                   <article
                     key={t.id}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Ver detalhe de ${t.description}`}
+                    onClick={() => setDetalhe(t)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setDetalhe(t);
+                      }
+                    }}
+                    className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
                   >
                     <div className="min-w-0">
                       <p className="break-normal font-medium leading-snug text-ink [hyphens:none]">
@@ -626,7 +683,7 @@ function TransacoesLista() {
                             <span className="chip bg-pine/8 text-pine/80">{tr("extrato.estornoChip")}</span>
                           )}
                           {t.divisoes && t.divisoes.length > 0 && (
-                            <Link href="/dividir" className="chip bg-pine/8 text-pine/70">
+                            <Link href="/dividir" onClick={(e) => e.stopPropagation()} className="chip bg-pine/8 text-pine/70">
                               {tr("extrato.divididoCom", { pessoas: t.divisoes.map((d) => d.pessoa).join(", ") })}
                             </Link>
                           )}
@@ -645,7 +702,11 @@ function TransacoesLista() {
                       >
                         <Money valor={t.amount} fluxo="auto" />
                       </span>
-                      <div className="flex items-center justify-end">
+                      <div
+                        className="flex items-center justify-end"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
                         {t.type === "estorno" && (
                           <button
                             onClick={() =>
@@ -666,7 +727,7 @@ function TransacoesLista() {
                               setEstornando(t);
                               setEstornoForm({ valor: String(Math.abs(t.amount)), data: dataDeHojeSP() });
                               setErro("");
-                            }}
+                                                      }}
                             aria-label={`${tr("extrato.estornar")} ${t.description}`}
                             title={tr("extrato.estornar")}
                             className="flex h-9 w-9 items-center justify-center rounded-full text-sage transition-colors hover:bg-pine/6 hover:text-pine"
@@ -690,10 +751,7 @@ function TransacoesLista() {
                           ocupado={apagandoId === t.id}
                           aoEditar={() =>
                             t.type === "transfer"
-                              ? avisarSemAcao(
-                                  "Isso é uma transferência (pagamento de fatura entra aqui): ela se edita em Contas e cartões, na lista de transferências, para os dois lados continuarem batendo.",
-                                  { href: "/contas#transferencias", rotulo: "Ir para transferências" }
-                                )
+                              ? setEditandoTransferencia(t)
                               : t.type === "estorno"
                               ? avisarSemAcao(
                                   "Estorno não se edita: apague e registre de novo se o valor estiver errado."
@@ -731,6 +789,38 @@ function TransacoesLista() {
           </div>
         )}
       </main>
+      {detalhe && (
+        <FolhaLancamento
+          lancamento={paraDetalhe(detalhe)}
+          aoFechar={() => setDetalhe(null)}
+          ocupado={apagandoId === detalhe.id}
+          aoEditar={() =>
+            detalhe.type === "transfer" ? setEditandoTransferencia(detalhe) : startEdit(detalhe)
+          }
+          aoEstornar={
+            detalhe.type === "expense" && detalhe.account?.type === "CARTAO"
+              ? () => {
+                  setEstornando(detalhe);
+                  setEstornoForm({ valor: String(Math.abs(detalhe.amount)), data: dataDeHojeSP() });
+                  setErro("");
+                              }
+              : undefined
+          }
+          motivoEstornar={
+            detalhe.type === "estorno"
+              ? "Isso já é o estorno — o dinheiro já voltou para a fatura. Para desfazer, apague esta linha."
+              : undefined
+          }
+          aoApagar={() => apagar(detalhe)}
+        />
+      )}
+      {editandoTransferencia && (
+        <EditarLancamentoFolha
+          lancamento={paraDetalhe(editandoTransferencia)}
+          aoFechar={() => setEditandoTransferencia(null)}
+          aoSalvar={load}
+        />
+      )}
     </div>
   );
 }

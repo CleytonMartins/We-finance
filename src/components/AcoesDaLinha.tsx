@@ -22,6 +22,7 @@ import { avisarApagado } from "./AvisoDesfazer";
 export default function AcoesDaLinha({
   aoEditar,
   aoApagar,
+  aoApagou,
   tipo,
   nome,
   consequencia,
@@ -30,8 +31,12 @@ export default function AcoesDaLinha({
   icones = false,
 }: {
   aoEditar?: () => void;
-  /** Apaga e, se a API devolveu, retorna o exclusaoId do Desfazer. */
-  aoApagar?: () => string | void | Promise<string | void>;
+  /** Apaga e, se a API devolveu, retorna o exclusaoId do Desfazer.
+      null = desistiu no meio (ex.: pergunta de escopo): nada apagou. */
+  aoApagar?: () => string | void | null | Promise<string | void | null>;
+  /** Depois de apagar de verdade (ex.: fechar a folha de detalhe para
+      o aviso Desfazer aparecer por cima da lista, não atrás dela). */
+  aoApagou?: () => void;
   /** "a meta", "a conta" - entra na frase "Apagar a meta \"X\"?" */
   tipo: string;
   nome: string;
@@ -51,7 +56,10 @@ export default function AcoesDaLinha({
     try {
       const exclusaoId = await aoApagar();
       setConfirmando(false);
-      if (typeof exclusaoId === "string") avisarApagado(exclusaoId);
+      if (exclusaoId !== null) {
+        aoApagou?.();
+        if (typeof exclusaoId === "string") avisarApagado(exclusaoId);
+      }
     } finally {
       setApagando(false);
     }

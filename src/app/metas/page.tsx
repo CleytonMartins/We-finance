@@ -8,6 +8,7 @@ import { getJson, postJson, deleteJson, mensagemDeErro } from "@/lib/http";
 import { formatDateBR } from "@/lib/formato";
 import { SkeletonLinha } from "@/components/Skeleton";
 import AcoesDaLinha from "@/components/AcoesDaLinha";
+import FolhaDetalhe from "@/components/FolhaDetalhe";
 import { dataDeHojeSP, lerValorBR } from "@/lib/rules";
 import Money from "@/components/Money";
 import Modal from "@/components/Modal";
@@ -101,7 +102,6 @@ export default function MetasPage() {
       targetDate: g.targetDate?.slice(0, 10) ?? "",
     });
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function cancelarEdicao() {
@@ -182,31 +182,10 @@ export default function MetasPage() {
     }
   }
 
-  return (
-    <div>
-      <NavBar />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-        <div className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-ink">Metas</h1>
-          <button
-            onClick={() => (showForm ? cancelarEdicao() : setShowForm(true))}
-            className="btn-primary"
-          >
-            {showForm ? "Cancelar" : "Nova meta"}
-          </button>
-        </div>
-
-        <p className="text-sm text-sage">
-          Junte dinheiro com um objetivo (viagem, reserva de emergencia, um bem). Use
-          "Guardar" para registrar quanto ja separou.
-        </p>
-
-        <ErroBanner mensagem={erro} />
-
-        {showForm && (
-          <form
+  const formularioMeta = (
+    <form
             onSubmit={handleCreate}
-            className="grid gap-3 card p-5 sm:grid-cols-6"
+            className={editandoId ? "grid gap-3 sm:grid-cols-2" : "grid gap-3 card p-5 sm:grid-cols-6"}
           >
             <input
               required
@@ -260,12 +239,42 @@ export default function MetasPage() {
             </label>
             <button
               type="submit"
-              className="btn-primary sm:col-span-4"
+              className={`btn-primary ${editandoId ? "sm:col-span-2" : "sm:col-span-4"}}`}
             >
               {editandoId ? "Salvar alterações" : "Criar meta"}
             </button>
           </form>
-        )}
+  );
+
+  return (
+    <div>
+      <NavBar />
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+        <div className="flex items-center justify-between">
+          <h1 className="font-serif text-3xl text-ink">Metas</h1>
+          <button
+            onClick={() => (showForm ? cancelarEdicao() : setShowForm(true))}
+            className="btn-primary"
+          >
+            {showForm ? "Cancelar" : "Nova meta"}
+          </button>
+        </div>
+
+        <p className="text-sm text-sage">
+          Junte dinheiro com um objetivo (viagem, reserva de emergencia, um bem). Use
+          "Guardar" para registrar quanto ja separou.
+        </p>
+
+        <ErroBanner mensagem={erro} />
+
+        {showForm && (
+          (editandoId) ? (
+          <FolhaDetalhe eyebrow="Meta" titulo="Editar meta" aoFechar={cancelarEdicao}>
+            {formularioMeta}
+          </FolhaDetalhe>
+        ) : (
+          formularioMeta
+        ))}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {carregando && Array.from({ length: 3 }, (_, i) => <SkeletonMeta key={i} />)}
