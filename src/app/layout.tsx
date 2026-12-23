@@ -49,6 +49,8 @@ export const viewport: Viewport = {
   themeColor: "#1C3A31",
   width: "device-width",
   initialScale: 1,
+  // Sem maximumScale/userScalable: pinca de zoom livre (acessibilidade).
+  // O zoom acidental de toque duplo some via touch-action no CSS.
   viewportFit: "cover",
   // Teclado aberto encolhe a area visivel (dvh) em vez de cobrir o
   // formulario/folha; no iOS a folha acompanha o visualViewport.
