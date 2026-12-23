@@ -256,7 +256,7 @@ function ContasAPagar() {
   return (
     <div>
       <NavBar />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+      <main className="mx-auto max-w-6xl space-y-5 px-3 py-5 sm:space-y-6 sm:px-4 sm:py-8">
         <div>
           <h1 className="font-serif text-3xl text-ink">A pagar / Fixos e Recorrentes</h1>
           <p className="mt-1 text-sm text-sage">
@@ -301,7 +301,7 @@ function ContasAPagar() {
           )}
         </section>
 
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
+        <section className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
           <Resumo rotulo="Total do mês" valor={dados?.resumo.total ?? 0} fluxo="saida" />
           <Resumo rotulo="Já pago" valor={dados?.resumo.pago ?? 0} fluxo="saida" semCor />
           <Resumo rotulo="Em aberto" valor={dados?.resumo.emAberto ?? 0} fluxo="saida" />
@@ -309,17 +309,17 @@ function ContasAPagar() {
         </section>
 
         <section className="flex flex-wrap items-center gap-2">
-          <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value as "" | Status)} className="input w-auto text-sm" aria-label="Filtrar por status">
+          <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value as "" | Status)} className="input min-w-0 flex-1 text-sm sm:flex-none" aria-label="Filtrar por status">
             <option value="">Todos os status</option>
             <option value="em_aberto">Em aberto</option>
             <option value="atrasado">Atrasado</option>
             <option value="pago">Pago</option>
           </select>
-          <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)} className="input w-auto text-sm" aria-label="Filtrar por categoria">
+          <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)} className="input min-w-0 flex-1 text-sm sm:flex-none" aria-label="Filtrar por categoria">
             <option value="">Todas as categorias</option>
             {categorias.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
           </select>
-          <select value={filtroDono} onChange={(e) => setFiltroDono(e.target.value)} className="input w-auto text-sm" aria-label="Filtrar por responsável">
+          <select value={filtroDono} onChange={(e) => setFiltroDono(e.target.value)} className="input min-w-0 flex-1 text-sm sm:flex-none" aria-label="Filtrar por responsável">
             <option value="">Todos</option>
             {donos.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
             <option value="compartilhado">Do casal</option>
@@ -334,7 +334,7 @@ function ContasAPagar() {
           </span>
         </section>
 
-        <div className="card overflow-x-auto">
+        <div className="card hidden overflow-x-auto md:block">
           <table className="w-full min-w-[820px] text-sm">
             <thead className="bg-pine/[0.04] text-left text-sage">
               <tr>
@@ -445,6 +445,67 @@ function ContasAPagar() {
           </table>
         </div>
 
+        {/* Celular: cards empilhados em grade fixa — tabela larga cortava e
+            cada celula empilhada virava uma linha alta e baguncada. */}
+        <div className="space-y-2 md:hidden">
+          {carregando && Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="card p-3"><SkeletonLinha className="h-16 w-full" /></div>
+          ))}
+          {!carregando && itens.map((i) => (
+            <article
+              key={i.id}
+              onClick={() => setDetalheItem(i)}
+              className={`card cursor-pointer p-3 ${i.status === "pago" ? "opacity-70" : ""}`}
+            >
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+                <div className="min-w-0">
+                  <p className="break-words font-medium leading-snug text-ink">{i.descricao}</p>
+                  <p className="mt-1 text-xs text-sage">
+                    {formatDateBR(i.vencimento)}
+                    {i.status === "atrasado" ? ` · ${diasDeAtraso(i.vencimento, hoje)}d de atraso` : ""}
+                    {" · "}
+                    {i.origem === "parcela" || i.origem === "emprestimo"
+                      ? `${ROTULO_ORIGEM[i.origem]} ${i.parcela}/${i.parcelaTotal}`
+                      : ROTULO_ORIGEM[i.origem]}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <Money valor={i.valor} fluxo="saida" />
+                  {i.fatura && i.fatura.pago > 0 && i.fatura.restante > 0 && (
+                    <span className="block text-xs text-sage">falta <Money valor={i.fatura.restante} fluxo="neutro" semCor /></span>
+                  )}
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-sage">
+                <span className={`chip ${CHIP_STATUS[i.status]}`}>{ROTULO_STATUS[i.status]}{i.pagoEm ? ` em ${formatDateBR(i.pagoEm)}` : ""}</span>
+                {i.categoria && <span className="break-words">{i.categoriaIcone ?? ""} {i.categoria}</span>}
+                {i.conta && <span className="break-words">· {i.conta}</span>}
+                <span>· {i.dono ?? "Do casal"}</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-pine/8 pt-2 text-sm" onClick={(e) => e.stopPropagation()}>
+                {i.origem === "fatura" ? (
+                  <a href="/contas#cartoes" className="link-honey">{i.status === "pago" ? "Ver fatura" : "Pagar fatura"}</a>
+                ) : (
+                  <>
+                    <button onClick={() => alternarPago(i)} disabled={ocupado === i.id} className="link-honey disabled:opacity-50">
+                      {i.status === "pago" ? "Desmarcar" : "Marcar pago"}
+                    </button>
+                    {(i.billId || i.groupId) && (
+                      <button onClick={() => abrirEdicaoItem(i)} disabled={ocupado === i.id} className="link-honey disabled:opacity-50">editar</button>
+                    )}
+                    <button onClick={() => excluir(i)} disabled={ocupado === i.id} className="text-sage disabled:opacity-50">apagar</button>
+                  </>
+                )}
+              </div>
+            </article>
+          ))}
+          {!carregando && itens.length === 0 && (
+            <div className="card px-4 py-8 text-center text-sage">
+              {dados?.resumo.quantidade ? "Nenhuma conta com esses filtros." : "Nada a pagar neste mês."}
+            </div>
+          )}
+        </div>
+
         {(dados?.receitas ?? []).length > 0 && (
           <section className="space-y-3">
             <div>
@@ -455,7 +516,7 @@ function ContasAPagar() {
                 ainda não entrou.
               </p>
             </div>
-            <div className="card overflow-x-auto">
+            <div className="card hidden overflow-x-auto md:block">
               <table className="w-full min-w-[640px] text-sm">
                 <thead className="bg-pine/[0.04] text-left text-sage">
                   <tr>
@@ -504,6 +565,37 @@ function ContasAPagar() {
                   ))}
                 </tbody>
               </table>
+            </div>
+
+            <div className="space-y-2 md:hidden">
+              {(dados?.receitas ?? []).map((r) => (
+                <article
+                  key={r.id}
+                  onClick={() => setDetalheReceita(r)}
+                  className={`card cursor-pointer p-3 ${r.status === "recebida" ? "opacity-70" : ""}`}
+                >
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+                    <div className="min-w-0">
+                      <p className="break-words font-medium leading-snug text-ink">{r.descricao}</p>
+                      <p className="mt-1 text-xs text-sage">{formatDateBR(r.vencimento)} · Receita fixa{r.conta ? ` · ${r.conta}` : ""}</p>
+                    </div>
+                    <div className="shrink-0 text-right"><Money valor={r.valor} fluxo="entrada" /></div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-pine/8 pt-2">
+                    <span className={`chip text-xs ${r.status === "recebida" ? "bg-pine/10 text-pine" : r.status === "atrasada" ? "bg-clay/15 text-clay" : "bg-honey/15 text-honey-deep"}`}>
+                      {r.status === "recebida" ? "Recebida" : r.status === "atrasada" ? "Atrasada" : "A receber"}
+                      {r.recebidoEm ? ` em ${formatDateBR(r.recebidoEm)}` : ""}
+                    </span>
+                    <span onClick={(e) => e.stopPropagation()}>
+                      {r.status === "recebida" ? (
+                        <button onClick={() => alternarRecebida(r)} disabled={ocupado === r.id} className="link-honey text-sm disabled:opacity-50">Desmarcar</button>
+                      ) : (
+                        <button onClick={() => setRecebendo(r)} disabled={ocupado === r.id} className="link-honey text-sm disabled:opacity-50">Marcar recebida</button>
+                      )}
+                    </span>
+                  </div>
+                </article>
+              ))}
             </div>
           </section>
         )}
@@ -775,8 +867,8 @@ function ContasAPagar() {
               em linha própria: a projeção soma o molde conhecido, sem chutar receita nova.
             </p>
           </div>
-          <div className="card overflow-x-auto">
-            <table className="w-full min-w-[420px] text-sm">
+          <div className="card hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[640px] text-sm">
               <thead className="bg-pine/[0.04] text-left text-sage">
                 <tr>
                   <th className="px-4 py-2 font-medium">Mês</th>
@@ -803,6 +895,26 @@ function ContasAPagar() {
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className="space-y-2 md:hidden">
+            {(dados?.projecao ?? []).map((p) => (
+              <article key={p.month} className="card p-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="font-medium text-ink">{rotuloMesCurto(p.month)}</h3>
+                  <p className="text-right text-xs text-sage">Líquido<br /><span className="text-sm"><Money valor={p.liquido ?? 0} fluxo="neutro" /></span></p>
+                </div>
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-pine/8 pt-2 text-sm">
+                  <div className="min-w-0"><dt className="text-xs text-sage">Receita fixa</dt><dd className="break-words"><Money valor={p.receitasFixas ?? 0} fluxo="entrada" semCor /></dd></div>
+                  <div className="min-w-0 text-right"><dt className="text-xs text-sage">Total a pagar</dt><dd className="break-words font-medium"><Money valor={p.total} fluxo="saida" /></dd></div>
+                  <div className="min-w-0"><dt className="text-xs text-sage">Contas fixas</dt><dd className="break-words"><Money valor={p.fixas} fluxo="saida" semCor /></dd></div>
+                  <div className="min-w-0 text-right"><dt className="text-xs text-sage">Parcelas</dt><dd className="break-words"><Money valor={p.parcelas} fluxo="saida" semCor /></dd></div>
+                </dl>
+              </article>
+            ))}
+            {(dados?.projecao ?? []).length === 0 && !carregando && (
+              <div className="card px-4 py-8 text-center text-sage">Nada previsto.</div>
+            )}
           </div>
         </section>
       </main>
@@ -1088,7 +1200,7 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
 
           <ul className="divide-y divide-pine/8">
             {bills.map((b) => (
-              <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+              <li key={b.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 py-3 text-sm sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:py-2">
                 <span className="min-w-0 flex-1">
                   {b.name}
                   <span className={`ml-2 chip text-xs ${b.tipo === "receita" ? "bg-pine/10 text-pine" : "bg-pine/8 text-pine/70"}`}>
@@ -1114,7 +1226,7 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
                   </span>
                 </span>
                 <Money valor={b.amount} fluxo={b.tipo === "receita" ? "entrada" : "saida"} />
-                <span className="flex flex-wrap gap-2 text-xs">
+                <span className="col-span-2 flex flex-wrap gap-x-4 gap-y-1 text-xs sm:col-auto sm:gap-2">
                   <button onClick={() => abrirEdicao(b)} className="link-honey">editar</button>
                   {b.estado === "ativa" && (
                     <button onClick={() => acaoMolde(b, { ativa: false })} className="link-honey">pausar</button>
@@ -1222,9 +1334,9 @@ function Resumo({
   semCor?: boolean;
 }) {
   return (
-    <div className="card p-4">
+    <div className="card min-w-0 p-3 sm:p-4">
       <p className="eyebrow">{rotulo}</p>
-      <p className="mt-1.5 font-serif text-2xl">
+      <p className="mt-1 break-words font-serif text-xl leading-tight sm:mt-1.5 sm:text-2xl">
         <Money valor={valor} fluxo={fluxo} semCor={semCor} />
       </p>
     </div>
