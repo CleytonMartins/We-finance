@@ -526,7 +526,7 @@ function TransacoesLista() {
         <ErroBanner mensagem={erro} />
 
         {estornando && (
-          <FolhaDetalhe eyebrow="Estorno" titulo="Estornar compra" aoFechar={() => setEstornando(null)}>
+          <FolhaDetalhe tamanho="media" eyebrow="Estorno" titulo="Estornar compra" aoFechar={() => setEstornando(null)}>
           <form onSubmit={confirmarEstorno} className="grid gap-3">
             <p className="text-sm text-ink">
               Estornar <strong>{estornando.description}</strong> — o banco devolveu o dinheiro

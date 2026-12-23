@@ -92,11 +92,17 @@ export function FolhaLancamento({
       titulo={l.description}
       aoFechar={aoFechar}
     >
-      <p className="rounded-xl bg-pine/[0.05] px-4 py-3 text-sm leading-relaxed text-ink/85">
+      {/* Desktop: explicação+ações à esquerda, campos à direita.
+          Celular: mesma ordem de antes (contents + order). */}
+      <div className="flex flex-col lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+      <div className="contents lg:block">
+      <p className="order-1 rounded-xl bg-pine/[0.05] px-4 py-3 text-sm leading-relaxed text-ink/85">
         {explicacaoLancamento(l)}
       </p>
+      </div>
 
-      <dl className="mt-4 divide-y divide-pine/8 rounded-xl border border-pine/10">
+      <div className="contents lg:block">
+      <dl className="order-2 mt-4 divide-y divide-pine/8 rounded-xl border border-pine/10 lg:mt-0">
         {campos.map((c) => (
           <div key={c.rotulo} className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-sm">
             <dt className="shrink-0 text-sage">{c.rotulo}</dt>
@@ -104,8 +110,10 @@ export function FolhaLancamento({
           </div>
         ))}
       </dl>
+      </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-2">
+      <div className="contents lg:col-start-1 lg:-mt-2 lg:block">
+      <div className="order-3 mt-5 flex flex-wrap items-center gap-2">
         {motivoEditar ? (
           <button
             type="button"
@@ -170,11 +178,13 @@ export function FolhaLancamento({
         )}
       </div>
       {aoApagar && (
-        <p className="mt-3 text-xs text-sage">
+        <p className="order-4 mt-3 text-xs text-sage">
           Apagou sem querer? Logo depois de apagar aparece o aviso com
           &ldquo;Desfazer&rdquo;.
         </p>
       )}
+      </div>
+      </div>
     </FolhaDetalhe>
   );
 }
@@ -200,10 +210,14 @@ export function FolhaItem({
 }) {
   return (
     <FolhaDetalhe eyebrow={eyebrow} titulo={titulo} aoFechar={aoFechar}>
-      <p className="rounded-xl bg-pine/[0.05] px-4 py-3 text-sm leading-relaxed text-ink/85">
+      <div className="flex flex-col lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+      <div className="contents lg:block">
+      <p className="order-1 rounded-xl bg-pine/[0.05] px-4 py-3 text-sm leading-relaxed text-ink/85">
         {explicacao}
       </p>
-      <dl className="mt-4 divide-y divide-pine/8 rounded-xl border border-pine/10">
+      </div>
+      <div className="contents lg:block">
+      <dl className="order-2 mt-4 divide-y divide-pine/8 rounded-xl border border-pine/10 lg:mt-0">
         {campos.map((c) => (
           <div key={c.rotulo} className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-sm">
             <dt className="shrink-0 text-sage">{c.rotulo}</dt>
@@ -211,7 +225,11 @@ export function FolhaItem({
           </div>
         ))}
       </dl>
-      {acoes && <div className="mt-5 flex flex-wrap items-center gap-2">{acoes}</div>}
+      </div>
+      {acoes && (
+        <div className="order-3 mt-5 flex flex-wrap items-center gap-2 lg:col-start-1 lg:mt-0">{acoes}</div>
+      )}
+      </div>
     </FolhaDetalhe>
   );
 }

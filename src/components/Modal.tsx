@@ -88,7 +88,7 @@ export default function Modal({
 
   return (
     <div
-      className="fixed inset-x-0 top-0 z-50 flex h-dvh items-end justify-center bg-ink/40 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:items-center"
+      className="fixed inset-x-0 top-0 z-[80] flex h-dvh items-end justify-center bg-ink/40 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:items-center"
       style={
         visivel
           ? { height: `${visivel.altura}px`, transform: `translateY(${visivel.topo}px)` }

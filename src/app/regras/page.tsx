@@ -262,7 +262,7 @@ export default function RegrasPage() {
         <ErroBanner mensagem={erro} />
 
         {(editandoId) ? (
-          <FolhaDetalhe eyebrow="Categoria automática" titulo="Editar regra" aoFechar={cancelarEdicao}>
+          <FolhaDetalhe tamanho="media" eyebrow="Categoria automática" titulo="Editar regra" aoFechar={cancelarEdicao}>
             {formularioRegra}
           </FolhaDetalhe>
         ) : (
@@ -315,6 +315,7 @@ export default function RegrasPage() {
 
           {editandoCatId ? (
             <FolhaDetalhe
+              tamanho="media"
               eyebrow="Categoria"
               titulo="Editar categoria"
               aoFechar={() => {

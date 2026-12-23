@@ -765,7 +765,7 @@ export default function ContasPage() {
           titulo={lancandoEm.name}
           aoFechar={() => setLancandoEm(null)}
         >
-          <LancamentoForm contaInicialId={lancandoEm.id} aoSalvar={async(m)=>{setLancandoEm(null);setAviso(m);await load();setTimeout(()=>setAviso(""),3000);}}/>
+          <LancamentoForm duasColunas contaInicialId={lancandoEm.id} aoSalvar={async(m)=>{setLancandoEm(null);setAviso(m);await load();setTimeout(()=>setAviso(""),3000);}}/>
         </FolhaDetalhe>
       )}
       {contaDoDetalhe && (

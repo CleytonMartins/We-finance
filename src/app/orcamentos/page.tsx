@@ -221,7 +221,7 @@ export default function OrcamentosPage() {
 
         {showForm && (
           (editandoId) ? (
-          <FolhaDetalhe eyebrow="Limite" titulo="Editar limite" aoFechar={cancelarEdicao}>
+          <FolhaDetalhe tamanho="media" eyebrow="Limite" titulo="Editar limite" aoFechar={cancelarEdicao}>
             {formularioLimite}
           </FolhaDetalhe>
         ) : (

@@ -179,14 +179,19 @@ function DetalheCofrinho({
   }
 
   return (
-    <div>
+    // Desktop: resumo+configuração à esquerda, créditos/aportes à
+    // direita. Celular: ordem de sempre (contents + order).
+    <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-8">
+      <div className={`contents lg:block ${conta.configurado ? "" : "lg:col-span-2"}`}>
+      <div className="order-1">
       <p className="font-serif text-3xl text-ink">
         <Money valor={conta.saldo} fluxo="auto" />
       </p>
       <p className="text-xs text-sage">{subtituloCofrinho(conta)}</p>
+      </div>
 
       {conta.configurado && (
-        <>
+        <div className="order-2">
           <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
             <div>
               <dt className="text-xs text-sage">Rendimento já creditado</dt>
@@ -235,9 +240,16 @@ function DetalheCofrinho({
             </p>
           )}
 
+        </div>
+      )}
+      </div>
+
+      <div className="contents lg:block">
+      {conta.configurado && (
+        <>
           {(conta.ultimosCreditos?.length ?? 0) > 0 && (
             <>
-              <h3 className="mt-5 font-medium text-ink">Últimos créditos de rendimento</h3>
+              <h3 className="order-3 mt-5 font-medium text-ink lg:mt-0">Últimos créditos de rendimento</h3>
               {ultimoAjuste && (
                 <p className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-pine/[0.06] px-3 py-2 text-sm">
                   <span>{ultimoAjuste.texto}</span>
@@ -303,6 +315,7 @@ function DetalheCofrinho({
               </ul>
               {ajustando && (
                 <FolhaDetalhe
+                  tamanho="media"
                   eyebrow="Cofrinho"
                   titulo="Ajustar rendimento"
                   subtitulo={formatDateBR(ajustando.data)}
@@ -368,7 +381,7 @@ function DetalheCofrinho({
 
           {(conta.lotes?.length ?? 0) > 0 && (
             <>
-              <h3 className="mt-5 font-medium text-ink">Aportes guardados</h3>
+              <h3 className="order-4 mt-5 font-medium text-ink">Aportes guardados</h3>
               <ul className="card mt-2 divide-y divide-pine/8 overflow-hidden">
                 {conta.lotes!.map((l, i) => (
                   <li key={`${l.dataAporte}-${i}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
@@ -381,10 +394,12 @@ function DetalheCofrinho({
           )}
         </>
       )}
+      </div>
 
+      <div className="contents lg:col-start-1 lg:-mt-2 lg:block">
       {conta.isManual ? (
         <form
-          className="mt-5 flex flex-wrap items-end gap-3"
+          className="order-5 mt-5 flex flex-wrap items-end gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             salvar(true);
@@ -444,12 +459,12 @@ function DetalheCofrinho({
           )}
         </form>
       ) : (
-        <p className="mt-4 text-sm text-sage">
+        <p className="order-5 mt-4 text-sm text-sage">
           Conta conectada ao banco: saldo e rendimento vêm do banco.
         </p>
       )}
-      {erro && <p className="mt-2 text-sm text-clay">{erro}</p>}
-      <p className="mt-4 text-xs text-sage">
+      {erro && <p className="order-6 mt-2 text-sm text-clay">{erro}</p>}
+      <p className="order-7 mt-4 text-xs text-sage">
         Rendimento de dia útil pela fórmula anual/252 do % do CDI, já líquido de IR pela idade
         de cada aporte. Com teto, só o valor até ele rende o % informado — o excedente rende o
         % acima do teto. Projeção estimada
@@ -457,6 +472,7 @@ function DetalheCofrinho({
         aporte — não abate o rendimento diário. O cofrinho fica fora do saldo disponível do dia
         a dia e dentro do patrimônio.
       </p>
+      </div>
     </div>
   );
 }
