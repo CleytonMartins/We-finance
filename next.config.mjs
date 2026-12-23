@@ -18,6 +18,16 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // PWA: sw.js e manifest nunca vem de cache HTTP, senao o app
+        // instalado fica preso na versao antiga.
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-store, no-cache, must-revalidate" }],
+      },
+      {
+        source: "/manifest.webmanifest",
+        headers: [{ key: "Cache-Control", value: "no-cache" }],
+      },
+      {
         source: "/:path*",
         headers: [
           // Forca HTTPS por 2 anos (inclui subdominios) apos a primeira visita.

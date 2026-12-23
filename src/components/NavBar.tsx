@@ -87,7 +87,7 @@ export default function NavBar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-pine text-cream shadow-hero">
+      <header className="sticky top-0 z-40 bg-pine pt-[env(safe-area-inset-top)] text-cream shadow-hero">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
           <Link href="/inicio" className="flex items-baseline gap-1 leading-none">
             <span className="font-serif text-2xl italic text-honey-soft">We</span>
@@ -184,7 +184,7 @@ export default function NavBar() {
       {maisAberto && (
         <div className="fixed inset-0 z-50 bg-ink/40 lg:hidden" onClick={() => setMaisAberto(false)}>
           <div
-            className="absolute inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto rounded-t-2xl bg-pine px-4 pb-24 pt-4 text-cream"
+            className="absolute inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto rounded-t-2xl bg-pine px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 text-cream"
             onClick={(e) => e.stopPropagation()}
           >
             <p className="px-3 text-xs font-semibold uppercase tracking-wider text-cream/40">{t("nav.mais")}</p>
@@ -219,7 +219,7 @@ export default function NavBar() {
         </div>
       )}
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-pine-700 bg-pine text-cream shadow-hero lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-pine-700 bg-pine pb-[env(safe-area-inset-bottom)] text-cream shadow-hero lg:hidden">
         <div className="grid grid-cols-5">
           {principais.map((link) => {
             const ativo = pathname === link.href;
