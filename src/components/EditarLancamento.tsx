@@ -12,11 +12,12 @@ import FolhaDetalhe from "@/components/FolhaDetalhe";
 import CampoMoeda from "@/components/CampoMoeda";
 import ErroBanner from "@/components/ErroBanner";
 import TransferirForm, { type TransferenciaEditavel } from "@/components/TransferirForm";
+import OpcoesContasAgrupadas from "@/components/OpcoesContas";
 import { getJson, postJson, mensagemDeErro } from "@/lib/http";
 import { lerValorBR } from "@/lib/rules";
 import { ehPagamentoDeFatura, type LancamentoDetalheDados } from "@/lib/detalheLancamento";
 
-type Conta = { id: string; name: string; type?: string; entity?: { id: string; name: string } | null };
+type Conta = { id: string; name: string; type?: string; balance?: number; entity?: { id: string; name: string } | null };
 type Categoria = { id: string; name: string; icon: string; isIncome?: boolean };
 
 export type LancamentoEditavel = LancamentoDetalheDados & {
@@ -201,12 +202,7 @@ export default function EditarLancamentoFolha({
               <option value="" disabled>
                 Escolher
               </option>
-              {contas.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                  {a.entity ? ` (${a.entity.name})` : ""}
-                </option>
-              ))}
+              <OpcoesContasAgrupadas contas={contas} />
             </select>
           </label>
           <label className="text-sm">

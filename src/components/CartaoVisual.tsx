@@ -8,6 +8,7 @@ import { dataDeHojeSP, lerValorBR } from "@/lib/rules";
 import { formatDateBR } from "@/lib/formato";
 import Money from "./Money";
 import ErroBanner from "./ErroBanner";
+import OpcoesContasAgrupadas from "./OpcoesContas";
 import { avisarSemAcao } from "./AvisoSemAcao";
 
 export type ItemFatura = {
@@ -514,11 +515,7 @@ export function PagarFaturaForm({
         <span className="mb-1 block text-sage">Pagar com</span>
         <select value={deContaId} onChange={(e) => setDeContaId(e.target.value)} className="input w-full">
           <option value="">Escolha a conta</option>
-          {origens.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
+          <OpcoesContasAgrupadas contas={origens} />
         </select>
       </label>
       <label className="text-sm">

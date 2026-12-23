@@ -10,8 +10,9 @@ import { formatDateBR } from "@/lib/formato";
 import { t, mesPorExtenso, type ChaveI18n } from "@/lib/i18n";
 import { formatarDinheiro } from "@/lib/dinheiro";
 import CampoMoeda from "./CampoMoeda";
+import OpcoesContasAgrupadas from "./OpcoesContas";
 
-export type ContaLancamento = { id:string; name:string; type?:string; closingDay?:number|null; dueDay?:number|null; entity?:{id:string;name:string}|null };
+export type ContaLancamento = { id:string; name:string; type?:string; closingDay?:number|null; dueDay?:number|null; balance?:number; entity?:{id:string;name:string}|null };
 type Categoria = { id:string; name:string; icon:string; isIncome?:boolean };
 type Tipo = "despesa"|"receita"|"transferencia"|"estorno";
 const brl=(v:number)=>formatarDinheiro(v,"neutro");
@@ -76,7 +77,7 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
    <div className="grid gap-3 sm:grid-cols-2">
     <div><label className="eyebrow" htmlFor="lf-data">{t("comum.data")}</label><input id="lf-data" type="date" required value={form.date} onChange={e=>setForm({...form,date:e.target.value})} className="input"/></div>
     <div><label className="eyebrow" htmlFor="lf-conta">{t("lancar.contaOuCartao")}</label>
-     <select id="lf-conta" required value={form.accountId} onChange={e=>setForm({...form,accountId:e.target.value})} className="input"><option value="" disabled>{t("comum.escolher")}</option>{contas.map(a=><option key={a.id} value={a.id}>{a.name}{a.entity?` (${a.entity.name})`:""}</option>)}</select></div>
+     <select id="lf-conta" required value={form.accountId} onChange={e=>setForm({...form,accountId:e.target.value})} className="input"><option value="" disabled>{t("comum.escolher")}</option><OpcoesContasAgrupadas contas={contas}/></select></div>
    </div>
    {conta?.type!=="CARTAO"&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.pago} onChange={e=>setForm({...form,pago:e.target.checked})}/> {t("lancar.jaPago")}</label>}
    {tipo==="despesa"&&<fieldset><legend className="eyebrow">{t("lancar.aVistaOuParcelado")}</legend>

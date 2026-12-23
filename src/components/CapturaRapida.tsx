@@ -16,11 +16,14 @@ import {
 import { formatDateBR } from "@/lib/formato";
 import { divisaoPadraoFixa, type DivisaoResumo } from "@/lib/divisoes";
 import Money from "./Money";
+import { PreviaSaldosTransferencia } from "./TransferirForm";
+import OpcoesContasAgrupadas from "./OpcoesContas";
 
 type Account = {
   id: string;
   name: string;
   type?: string;
+  balance?: number;
   entity?: { id: string; name: string } | null;
 };
 type Category = { id: string; name: string; icon: string; isIncome?: boolean };
@@ -416,9 +419,7 @@ export default function CapturaRapida({
                   className="input"
                 >
                   <option value="" disabled>Escolher conta</option>
-                  {contas.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}{c.entity ? ` (${c.entity.name})` : ""}</option>
-                  ))}
+                  <OpcoesContasAgrupadas contas={contas} />
                 </select>
               </div>
             )}
@@ -432,10 +433,17 @@ export default function CapturaRapida({
                   className="input"
                 >
                   <option value="" disabled>Conta de destino</option>
-                  {contas.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}{c.entity ? ` (${c.entity.name})` : ""}</option>
-                  ))}
+                  <OpcoesContasAgrupadas contas={contas} />
                 </select>
+              </div>
+            )}
+            {form.tipo === "transferencia" && (
+              <div className="sm:col-span-2">
+                <PreviaSaldosTransferencia
+                  origem={contas.find((c) => c.id === form.accountId)}
+                  destino={contas.find((c) => c.id === form.toAccountId)}
+                  valor={lerValorBR(form.valor) ?? 0}
+                />
               </div>
             )}
             {form.tipo === "conta_fixa" && entidades.length === 0 && (

@@ -15,6 +15,7 @@ import CampoMoeda from "@/components/CampoMoeda";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
 import Money from "@/components/Money";
+import OpcoesContasAgrupadas from "@/components/OpcoesContas";
 import { SkeletonLinha } from "@/components/Skeleton";
 import { deleteJson, getJson, postJson, mensagemDeErro } from "@/lib/http";
 import Modal from "@/components/Modal";
@@ -1014,9 +1015,7 @@ function Recorrencias({ aoMudar }: { aoMudar: () => void }) {
       </select>
       <select required value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })} className="input" aria-label="Cai em">
         <option value="" disabled>{form.tipo === "receita" ? "Cai em (conta)" : "Cai em (conta ou cartão)"}</option>
-        {contasElegiveis.map((c) => (
-          <option key={c.id} value={c.id}>{c.type === "CARTAO" ? `Cartão ${c.name}` : c.name}</option>
-        ))}
+        <OpcoesContasAgrupadas contas={contasElegiveis} />
       </select>
       <select value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} className="input" aria-label="Categoria">
         <option value="">Sem categoria</option>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import CampoMoeda from "./CampoMoeda";
 import ErroBanner from "./ErroBanner";
+import OpcoesContasAgrupadas from "./OpcoesContas";
 import { postJson, mensagemDeErro } from "@/lib/http";
 import { dataDeHojeSP, lerValorBR } from "@/lib/rules";
 import { lerBoleto, lerCarne, type BoletoLido, type ParcelaCarne } from "@/lib/boleto";
@@ -510,9 +511,7 @@ export default function LeitorCamera({
                 className="input"
               >
                 <option value="" disabled>Escolher conta</option>
-                {contas.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}{c.entity ? ` (${c.entity.name})` : ""}</option>
-                ))}
+                <OpcoesContasAgrupadas contas={contas} />
               </select>
             </div>
             <div className="space-y-1.5">
