@@ -540,6 +540,36 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
       DELETE FROM transactions
       WHERE id = ANY(${removerIds}) AND account_id = ANY(${contaIds})`;
   }
+  // Pagamento de fatura obsoleto da primeira importacao: conversoes
+  // antigas criavam card_payments tambem para pagamento TOTAL, mas os
+  // itens pagos ja quitam a fatura - somados, viravam credito que
+  // abatia as faturas seguintes e zerava a aberta (simulacao da
+  // conversao batia, banco real nao). A conversao atual so emite
+  // parcial; apaga card_payment importado (grupo mc-pagfat-*) que nao
+  // esta no backup atual. Manual/parcial legitimo fica.
+  const gruposPagFat = [
+    ...new Set(
+      [
+        ...txs.map((t) => String(t.transfer_group_id ?? "")),
+        ...(backup.removerTransacoesMc ?? [])
+          .filter((id) => id.startsWith("mc-pagfat-"))
+          .map((id) => id.replace(/-(saida|entrada)$/, "")),
+      ]
+        .filter((g) => g.startsWith("mc-pagfat-"))
+        .map((g) => idRemapeado(householdId, "grupo", g))
+    ),
+  ];
+  const pagamentosAtuais = backup.secoes.pagamentosDeFatura
+    .filter((p) => String(p.id).startsWith("mc-"))
+    .map((p) => idFinal("pagamentosDeFatura", String(p.id)));
+  if (gruposPagFat.length > 0 && contaIds.length > 0) {
+    await tx`
+      DELETE FROM card_payments
+      WHERE household_id = ${householdId}
+        AND account_id = ANY(${contaIds})
+        AND transfer_group_id = ANY(${gruposPagFat})
+        AND id <> ALL(${pagamentosAtuais})`;
+  }
   if (d0 && contaIds.length > 0) {
     await tx`
       DELETE FROM transactions
