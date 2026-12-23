@@ -108,7 +108,9 @@ export async function GET(req: NextRequest) {
         escopoRotulo: dados.escopoRotulo,
         periodoRotulo,
         fatura,
-        itens: dados.itens,
+        // Previa leve da tela de exportar: so contagem/totais, sem
+        // trafegar a lista inteira a cada troca de modo/filtro.
+        itens: p.get("leve") === "1" ? [] : dados.itens,
         totais: dados.totais,
       });
     }
@@ -127,11 +129,14 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    // Fatura completa nao tem filtro: nenhum rotulo de recorte nela.
     const partesFiltro: string[] = [];
+    if (escopo !== "fatura") {
     if (filtros.tipo) partesFiltro.push(`Tipo: ${ROTULO_TIPO[filtros.tipo]}`);
     if (filtros.natureza) partesFiltro.push(`Natureza: ${ROTULO_NATUREZA[filtros.natureza]}`);
     if (filtros.status) partesFiltro.push(`Status: ${filtros.status === "pago" ? "Pago" : "Pendente"}`);
     if (filtros.busca) partesFiltro.push(`Busca: "${filtros.busca}"`);
+    }
 
     const moedaParam = p.get("moeda") ?? "BRL";
     const moeda = (MOEDAS as readonly string[]).includes(moedaParam) ? moedaParam : "BRL";

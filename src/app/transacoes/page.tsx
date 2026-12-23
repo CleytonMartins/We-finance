@@ -99,6 +99,23 @@ function TransacoesLista() {
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [mes, setMes] = useState(() => params.get("mes") || mesDeHojeSP());
   const [verTudo, setVerTudo] = useState(false);
+  // Exportar claro (2026-12-23): 4 modos explicados, com previa de
+  // contagem/total antes de gerar. Fatura completa nunca e' cortada
+  // por periodo/filtro - era o PDF de cartao saindo incompleto.
+  type ModoExportar = "geral" | "fatura" | "conta" | "cartao";
+  const [modoExportar, setModoExportar] = useState<ModoExportar>("geral");
+  const [contaExportarId, setContaExportarId] = useState("");
+  const [cartaoExportarId, setCartaoExportarId] = useState("");
+  const [mesFaturaExportar, setMesFaturaExportar] = useState(() => addMonthKey(mesDeHojeSP(), 1));
+  const [previaExportar, setPreviaExportar] = useState<{
+    escopoRotulo: string;
+    periodoRotulo: string;
+    fatura: { total: number; pago: number; restante: number; vencimento: string } | null;
+    totais: { receitas: number; gastosLiquidos: number; saldoPeriodo: number; quantidade: number };
+  } | null>(null);
+  const [previaCarregando, setPreviaCarregando] = useState(false);
+  const [previaErro, setPreviaErro] = useState("");
+  const exportarInicializado = useRef(false);
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [resumo, setResumo] = useState<TotaisRecorte | null>(null);
@@ -129,24 +146,90 @@ function TransacoesLista() {
   // imprimir saem dos filtros atuais, sem tela separada.
   const qsExportar = (() => {
     const p = new URLSearchParams();
-    const contaSel = accounts.find((a) => a.id === filtros.accountId);
-    p.set("escopo", contaSel ? (contaSel.type === "CARTAO" ? "cartao" : "conta") : "geral");
-    if (contaSel) p.set("contaId", contaSel.id);
-    if (!verTudo) {
-      const [ano, m] = mes.split("-").map(Number);
-      p.set("de", `${mes}-01`);
-      p.set("ate", `${mes}-${String(new Date(ano, m, 0).getDate()).padStart(2, "0")}`);
-    } else p.set("atalho", "tudo");
-    if (filtros.busca) p.set("busca", filtros.busca);
-    if (filtros.categoryId) p.set("categoriaId", filtros.categoryId);
-    if (filtros.tipo) p.set("tipo", filtros.tipo === "despesa" ? "gasto" : filtros.tipo === "receita" ? "receita" : filtros.tipo);
-    if (filtros.status) p.set("status", filtros.status);
-    if (filtros.valorMinCents != null) p.set("valorMin", String(filtros.valorMinCents));
-    if (filtros.valorMaxCents != null) p.set("valorMax", String(filtros.valorMaxCents));
+    p.set("escopo", modoExportar);
+    if (modoExportar === "fatura") {
+      // So cartao + mes da fatura: periodo e filtros nao entram, para
+      // a fatura sair COMPLETA com todos os itens e o total oficial.
+      if (cartaoExportarId) p.set("contaId", cartaoExportarId);
+      p.set("mesFatura", mesFaturaExportar);
+    } else {
+      if (modoExportar === "conta" && contaExportarId) p.set("contaId", contaExportarId);
+      if (modoExportar === "cartao" && cartaoExportarId) p.set("contaId", cartaoExportarId);
+      if (!verTudo) {
+        const [ano, m] = mes.split("-").map(Number);
+        p.set("de", `${mes}-01`);
+        p.set("ate", `${mes}-${String(new Date(ano, m, 0).getDate()).padStart(2, "0")}`);
+      } else p.set("atalho", "tudo");
+      // Filtros da tela valem nestes modos (e a previa mostra o efeito).
+      if (filtros.busca) p.set("busca", filtros.busca);
+      if (filtros.categoryId) p.set("categoriaId", filtros.categoryId);
+      if (filtros.tipo) p.set("tipo", filtros.tipo === "despesa" ? "gasto" : filtros.tipo);
+      if (filtros.status) p.set("status", filtros.status);
+      if (filtros.valorMinCents != null) p.set("valorMin", String(filtros.valorMinCents));
+      if (filtros.valorMaxCents != null) p.set("valorMax", String(filtros.valorMaxCents));
+    }
     p.set("moeda", moedaAtual());
     p.set("idioma", idiomaAtual());
     return p.toString();
   })();
+  const exportarPronto =
+    modoExportar === "geral" ||
+    (modoExportar === "conta" && !!contaExportarId) ||
+    ((modoExportar === "cartao" || modoExportar === "fatura") && !!cartaoExportarId);
+
+  // Padroes do exportar quando as contas chegam: se a tela abriu
+  // filtrada num cartao, o modo ja nasce Fatura completa nele.
+  useEffect(() => {
+    if (exportarInicializado.current || accounts.length === 0) return;
+    exportarInicializado.current = true;
+    const primeiraConta = accounts.find((a) => a.type !== "CARTAO");
+    const primeiroCartao = accounts.find((a) => a.type === "CARTAO");
+    if (primeiraConta) setContaExportarId(primeiraConta.id);
+    if (primeiroCartao) setCartaoExportarId(primeiroCartao.id);
+    const filtrada = accounts.find((a) => a.id === filtros.accountId);
+    if (filtrada?.type === "CARTAO") {
+      setCartaoExportarId(filtrada.id);
+      setModoExportar("fatura");
+    } else if (filtrada) {
+      setContaExportarId(filtrada.id);
+      setModoExportar("conta");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts]);
+
+  // Previa antes de gerar: contagem e total do arquivo, do mesmo
+  // calculo do servidor (formato=json leve). Erro vira explicacao,
+  // nunca zero enganoso; previa velha nao libera download.
+  useEffect(() => {
+    if (!exportarPronto) {
+      setPreviaExportar(null);
+      setPreviaErro("");
+      return;
+    }
+    let vivo = true;
+    setPreviaCarregando(true);
+    const id = setTimeout(() => {
+      getJson<typeof previaExportar>(`/api/extrato/exportar?formato=json&leve=1&${qsExportar}`)
+        .then((d) => {
+          if (!vivo) return;
+          setPreviaExportar(d);
+          setPreviaErro("");
+        })
+        .catch((e) => {
+          if (!vivo) return;
+          setPreviaExportar(null);
+          setPreviaErro(mensagemDeErro(e));
+        })
+        .finally(() => {
+          if (vivo) setPreviaCarregando(false);
+        });
+    }, 300);
+    return () => {
+      vivo = false;
+      clearTimeout(id);
+    };
+  }, [qsExportar, exportarPronto]);
+
   const filtrosAtivos = contarFiltrosAtivos(filtros);
   const fim = resumo != null && transactions.length >= resumo.quantidade;
 
@@ -364,9 +447,7 @@ function TransacoesLista() {
           <h1 className="font-serif text-3xl text-ink">{tr("nav.extrato")}</h1>
           <div className="flex flex-wrap items-center gap-2">
             <Link href="/categorias" className="btn-ghost">{tr("nav.categorias")}</Link>
-            <BotaoPreviaPdf href={`/api/extrato/exportar?formato=pdf&${qsExportar}`} titulo="Extrato WeFinance" className="btn-ghost">PDF</BotaoPreviaPdf>
-            <a href={`/api/extrato/exportar?formato=csv&${qsExportar}`} className="btn-ghost">CSV</a>
-            <BotaoPreviaPdf href={`/api/extrato/exportar?formato=pdf&${qsExportar}`} titulo="Extrato WeFinance" className="btn-ghost">Imprimir</BotaoPreviaPdf>
+            <a href="#exportar-extrato" className="btn-ghost">Exportar ↓</a>
             <Link href="/importar-extrato" className="btn-ghost">{tr("nav.importarExtrato")}</Link>
             <Link href="/novo?modo=transferir" className="btn-ghost">{tr("comum.transferir")}</Link>
             <button onClick={() => setLancando(true)} className="btn-primary">
@@ -587,16 +668,203 @@ function TransacoesLista() {
               </label>
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-sage">
-                Pendente é o que ainda não moveu dinheiro (boleto a pagar, receita a receber).
-                Compra no cartão já está na fatura — pendente é a fatura, em A pagar.
-              </p>
+              <div className="text-xs leading-relaxed text-sage">
+                <p>
+                  <strong className="text-ink">Como os filtros funcionam:</strong> todos valem
+                  juntos (E) e recortam a lista e a exportação nos modos Geral, Conta e Cartão.
+                  Busca acha por descrição/categoria, sem acento. Conta ou cartão limita a uma
+                  origem. Tipo separa despesa, receita, transferência e estorno. Valor de/até é
+                  faixa pelo valor absoluto, sem sinal.
+                </p>
+                <p className="mt-1">
+                  Pago ou pendente: pendente é o que ainda não moveu dinheiro (boleto a pagar,
+                  receita a receber). Compra no cartão já está na fatura — pendente é a fatura,
+                  em A pagar. <strong className="text-ink">Nenhum filtro corta a Fatura completa.</strong>
+                </p>
+              </div>
               {filtrosAtivos > 0 && (
                 <button type="button" onClick={limparFiltros} className="btn-ghost shrink-0 text-sm">
                   Limpar filtros
                 </button>
               )}
             </div>
+          </div>
+        </section>
+
+
+        {/* Exportar claro: 4 modos, cada um explicado, com previa de
+            contagem/total antes de gerar. Fatura completa ignora
+            periodo e filtros - todos os itens, total oficial. */}
+        <section id="exportar-extrato" className="card scroll-mt-24 px-4 py-4" aria-label="Exportar extrato">
+          <h2 className="font-serif text-xl text-ink">Exportar extrato</h2>
+          <p className="mt-1 text-sm text-sage">
+            Escolha o que vai no arquivo. A prévia abaixo mostra quantos itens e qual total
+            saem, antes de gerar.
+          </p>
+
+          {contaFiltrada?.type === "CARTAO" && modoExportar !== "fatura" && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-honey/40 bg-honey/10 px-3 py-2 text-sm text-ink">
+              <span>
+                Você filtrou o cartão <strong>{contaFiltrada.name}</strong>. Exportando pelo
+                período, compras de outros meses ficam fora. Para o PDF da fatura inteira:
+              </span>
+              <button
+                type="button"
+                className="btn-primary shrink-0"
+                onClick={() => {
+                  setCartaoExportarId(contaFiltrada.id);
+                  setModoExportar("fatura");
+                }}
+              >
+                Fatura completa
+              </button>
+            </div>
+          )}
+
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4" role="radiogroup" aria-label="Modo de exportação">
+            {(
+              [
+                ["geral", "Geral do período", "Tudo o que aparece na lista: todas as contas e cartões no período escolhido, com os filtros da tela."],
+                ["fatura", "Fatura completa", "Um cartão, um mês de fatura: TODOS os itens e o total oficial. Período e filtros não cortam nada."],
+                ["conta", "Conta", "Só uma conta (corrente, carteira ou cofrinho) no período escolhido, com os filtros da tela."],
+                ["cartao", "Cartão no período", "Compras de um cartão pela data da compra no período. Não é a fatura — para a fatura, use o modo ao lado."],
+              ] as const
+            ).map(([modo, titulo, ajuda]) => (
+              <button
+                key={modo}
+                type="button"
+                role="radio"
+                aria-checked={modoExportar === modo}
+                onClick={() => setModoExportar(modo)}
+                className={`rounded-xl border px-3 py-3 text-left transition-colors ${
+                  modoExportar === modo
+                    ? "border-pine bg-pine/[0.06] ring-1 ring-pine"
+                    : "border-pine/15 hover:bg-pine/[0.03]"
+                }`}
+              >
+                <span className="block font-medium text-ink">
+                  {modoExportar === modo ? "● " : "○ "}{titulo}
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed text-sage">{ajuda}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {modoExportar === "conta" && (
+              <label className="text-sm">
+                <span className={rotuloFiltro}>Conta</span>
+                <select value={contaExportarId} onChange={(e) => setContaExportarId(e.target.value)} className={campoFiltro}>
+                  <option value="">Escolha a conta…</option>
+                  {accounts.filter((a) => a.type !== "CARTAO").map((a) => (
+                    <option key={a.id} value={a.id}>{a.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {(modoExportar === "cartao" || modoExportar === "fatura") && (
+              <label className="text-sm">
+                <span className={rotuloFiltro}>Cartão</span>
+                <select value={cartaoExportarId} onChange={(e) => setCartaoExportarId(e.target.value)} className={campoFiltro}>
+                  <option value="">Escolha o cartão…</option>
+                  {accounts.filter((a) => a.type === "CARTAO").map((a) => (
+                    <option key={a.id} value={a.id}>{a.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {modoExportar === "fatura" && (
+              <label className="text-sm">
+                <span className={rotuloFiltro}>Mês da fatura (vencimento)</span>
+                <select value={mesFaturaExportar} onChange={(e) => setMesFaturaExportar(e.target.value)} className={campoFiltro}>
+                  {Array.from({ length: 19 }, (_, i) => addMonthKey(mesDeHojeSP(), i - 12)).map((m) => (
+                    <option key={m} value={m}>{tituloDoMes(m)}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {modoExportar !== "fatura" && (
+              <p className="self-end text-xs leading-relaxed text-sage">
+                Período: <strong className="text-ink">{verTudo ? "histórico todo" : tituloDoMes(mes)}</strong>
+                {filtrosAtivos > 0 ? ` · ${filtrosAtivos} filtro(s) da tela valendo` : " · sem filtros"}.
+                Troque o mês nas setas acima.
+              </p>
+            )}
+          </div>
+
+          <div className="mt-3 rounded-xl bg-pine/[0.04] px-3 py-3 text-sm" aria-live="polite">
+            {!exportarPronto ? (
+              <span className="text-sage">Escolha {modoExportar === "conta" ? "a conta" : "o cartão"} para ver a prévia.</span>
+            ) : previaCarregando ? (
+              <span className="text-sage">Calculando a prévia…</span>
+            ) : previaErro ? (
+              <span className="text-clay">
+                ⚠ {previaErro}
+                {modoExportar === "fatura" ? " Confira o cartão e o mês da fatura (vencimento)." : ""}
+              </span>
+            ) : previaExportar ? (
+              <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                <span className="font-medium text-ink">
+                  Prévia: {previaExportar.totais.quantidade} item(ns) · {previaExportar.escopoRotulo}
+                  {modoExportar !== "fatura" ? ` · ${previaExportar.periodoRotulo}` : ""}
+                </span>
+                {previaExportar.fatura ? (
+                  <>
+                    <span className="text-sage">
+                      Total da fatura{" "}
+                      <strong className="text-clay"><Money valor={previaExportar.fatura.total} fluxo="neutro" semCor /></strong>
+                    </span>
+                    <span className="text-sage">
+                      Falta pagar{" "}
+                      <strong className="text-ink"><Money valor={previaExportar.fatura.restante} fluxo="neutro" semCor /></strong>
+                    </span>
+                    <span className="text-xs text-sage">Todos os itens, sem corte de período ou filtro.</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-sage">
+                      Entrou <strong className="text-pine-600"><Money valor={previaExportar.totais.receitas} fluxo="neutro" semCor /></strong>
+                    </span>
+                    <span className="text-sage">
+                      Saiu <strong className="text-clay"><Money valor={previaExportar.totais.gastosLiquidos} fluxo="neutro" semCor /></strong>
+                    </span>
+                    <span className="text-sage">
+                      Resultado <strong className="text-ink"><Money valor={previaExportar.totais.saldoPeriodo} fluxo="auto" /></strong>
+                    </span>
+                  </>
+                )}
+              </div>
+            ) : (
+              <span className="text-sage">Prévia indisponível.</span>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            {previaExportar && !previaCarregando && !previaErro ? (
+              <>
+                <BotaoPreviaPdf href={`/api/extrato/exportar?formato=pdf&${qsExportar}`} titulo={modoExportar === "fatura" ? "Fatura completa WeFinance" : "Extrato WeFinance"} className="btn-primary">
+                  Gerar PDF
+                </BotaoPreviaPdf>
+                <a href={`/api/extrato/exportar?formato=csv&${qsExportar}`} className="btn-ghost">Baixar CSV</a>
+                <BotaoPreviaPdf href={`/api/extrato/exportar?formato=pdf&${qsExportar}`} titulo="Extrato WeFinance" className="btn-ghost">
+                  Imprimir
+                </BotaoPreviaPdf>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn-primary opacity-60"
+                onClick={() =>
+                  avisarSemAcao(
+                    previaErro
+                      ? `Ainda não dá para gerar: ${previaErro}`
+                      : "Espere a prévia terminar de calcular para gerar o arquivo certo."
+                  )
+                }
+              >
+                Gerar PDF
+              </button>
+            )}
           </div>
         </section>
 
