@@ -28,6 +28,9 @@ import CartoesInicio, { type CartaoLeveInicio } from "@/components/CartoesInicio
 import type { Fluxo } from "@/lib/dinheiro";
 import { addMonthKey, dataDeHojeSP, mesDeHojeSP } from "@/lib/rules";
 import { idiomaAtual } from "@/lib/dinheiro";
+import { FolhaLancamento, type LancamentoDetalheDados } from "@/components/DetalheLancamento";
+import { apagarLancamento } from "@/lib/apagarLancamento";
+import EditarLancamentoFolha from "@/components/EditarLancamento";
 import {
   cacheFresco,
   gravarCacheInicio,
@@ -92,13 +95,19 @@ type SaldoDados = {
 
 type Lancamento = {
   id: string;
+  accountId?: string | null;
+  categoryId?: string | null;
   description: string;
   amount: number;
   date: string;
+  type?: string | null;
+  transferGroupId?: string | null;
+  transferDirection?: string | null;
+  estornoOfId?: string | null;
   installmentNumber?: number | null;
   installmentTotal?: number | null;
   category?: { icon?: string | null; name?: string | null } | null;
-  account?: { name?: string | null; entity?: { name?: string | null } | null } | null;
+  account?: { name?: string | null; type?: string | null; entity?: { name?: string | null } | null } | null;
 };
 
 type Dados = {
@@ -699,6 +708,9 @@ export default function DashboardPage() {
   const [erro, setErro] = useState("");
   const cache = useRef(new Map<string, { dados: Dados; em: number }>());
   const [revalidacao, setRevalidacao] = useState(0);
+  // Ultimo lancamento tocado: folha de detalhe sobreposta.
+  const [detalhe, setDetalhe] = useState<Lancamento | null>(null);
+  const [editando, setEditando] = useState<Lancamento | null>(null);
   const pedidoAtual = useRef(mes);
 
   // Voltar para a aba revalida so o que venceu - nao pisca nem busca
@@ -812,6 +824,26 @@ export default function DashboardPage() {
   const meses = dados?.mesesDisponiveis?.length ? dados.mesesDisponiveis : [mes];
   const ultimos = dados?.ultimosLancamentos ?? [];
   const ultimosPorDia = agruparLancamentosPorDia(ultimos, dataDeHojeSP(), idiomaAtual());
+
+  function paraDetalhe(l: Lancamento): LancamentoDetalheDados {
+    return {
+      id: l.id,
+      description: l.description,
+      amount: l.amount,
+      date: l.date,
+      type: l.type,
+      transferGroupId: l.transferGroupId,
+      transferDirection: l.transferDirection,
+      estornoOfId: l.estornoOfId,
+      installmentNumber: l.installmentNumber,
+      installmentTotal: l.installmentTotal,
+      accountName: l.account?.name,
+      accountType: l.account?.type,
+      entityName: l.account?.entity?.name,
+      categoryName: l.category?.name,
+      categoryIcon: l.category?.icon,
+    };
+  }
 
   return (
     <div>
@@ -998,7 +1030,13 @@ export default function DashboardPage() {
                       <h3 className="eyebrow px-4 pb-1 pt-3">{grupo.rotulo}</h3>
                       <div className="divide-y divide-pine/8">
                         {grupo.itens.map((l) => (
-                    <div key={l.id} className="flex items-center gap-3 px-4 py-3">
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => setDetalhe(l)}
+                      aria-label={`Ver detalhe de ${l.description}`}
+                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+                    >
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pine/6 text-base">
                         {l.category?.icon ?? "*"}
                       </div>
@@ -1023,7 +1061,7 @@ export default function DashboardPage() {
                           <span className="shrink-0 text-sm font-semibold">
                             <Money valor={l.amount} fluxo="auto" />
                           </span>
-                        </div>
+                    </button>
                         ))}
                       </div>
                     </div>
@@ -1041,6 +1079,36 @@ export default function DashboardPage() {
           </Recarregando>
         )}
       </main>
+      {detalhe && (
+        <FolhaLancamento
+          lancamento={paraDetalhe(detalhe)}
+          aoFechar={() => setDetalhe(null)}
+          aoEditar={() => setEditando(detalhe)}
+          motivoEstornar={
+            detalhe.type === "estorno"
+              ? "Isso já é o estorno — o dinheiro já voltou para a fatura. Para desfazer, apague esta linha."
+              : undefined
+          }
+          aoApagar={async () => {
+            const exclusaoId = await apagarLancamento(paraDetalhe(detalhe));
+            if (exclusaoId !== null) {
+              cache.current.delete(mes);
+              setRevalidacao((n) => n + 1);
+            }
+            return exclusaoId;
+          }}
+        />
+      )}
+      {editando && (
+        <EditarLancamentoFolha
+          lancamento={{ ...paraDetalhe(editando), accountId: editando.accountId, categoryId: editando.categoryId }}
+          aoFechar={() => setEditando(null)}
+          aoSalvar={() => {
+            cache.current.delete(mes);
+            setRevalidacao((n) => n + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

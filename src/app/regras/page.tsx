@@ -5,6 +5,7 @@ import Link from "next/link";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
 import AcoesDaLinha from "@/components/AcoesDaLinha";
+import FolhaDetalhe from "@/components/FolhaDetalhe";
 import { getJson, postJson, patchJson, deleteJson, mensagemDeErro } from "@/lib/http";
 
 type Category = {
@@ -56,7 +57,6 @@ export default function RegrasPage() {
       categoryId: r.categoryId,
       priority: String(r.priority),
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function cancelarEdicao() {
@@ -133,7 +133,6 @@ export default function RegrasPage() {
       isIncome: !!c.isIncome,
       painelFatia: c.painelFatia ?? "",
     });
-    window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
   }
 
   async function salvarCategoria(e: React.FormEvent) {
@@ -154,23 +153,8 @@ export default function RegrasPage() {
     }
   }
 
-  return (
-    <div>
-      <NavBar />
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-8">
-        <div>
-          <p className="eyebrow text-honey-deep">Automatizar</p>
-          <h1 className="mt-1 font-serif text-3xl text-ink">Categorias</h1>
-          <p className="mt-1 text-sm text-sage">
-            Quando a descrição de um lançamento casa com o texto, a categoria é preenchida
-            sozinha — na importação de planilha e nos lançamentos sem categoria. A regra de
-            maior prioridade vence.
-          </p>
-        </div>
-
-        <ErroBanner mensagem={erro} />
-
-        <form onSubmit={criar} className="grid gap-3 card p-5 sm:grid-cols-6">
+  const formularioRegra = (
+    <form onSubmit={criar} className={editandoId ? "grid gap-3 sm:grid-cols-2" : "grid gap-3 card p-5 sm:grid-cols-6"}>
           <select
             value={form.matchType}
             onChange={(e) => setForm({ ...form, matchType: e.target.value })}
@@ -202,11 +186,88 @@ export default function RegrasPage() {
             {editandoId ? "Salvar" : "Criar"}
           </button>
           {editandoId && (
-            <button type="button" onClick={cancelarEdicao} className="btn-ghost sm:col-span-6">
+            <button type="button" onClick={cancelarEdicao} className={`btn-ghost ${editandoId ? "sm:col-span-2" : "sm:col-span-6"}}`}>
               Cancelar edição
             </button>
           )}
         </form>
+  );
+
+  const formularioCategoria = (
+    <form onSubmit={salvarCategoria} className={editandoCatId ? "grid gap-3 sm:grid-cols-2" : "grid gap-3 card p-5 sm:grid-cols-6"}>
+            <input
+              required
+              placeholder='Nome (ex: "Feira")'
+              value={catForm.name}
+              onChange={(e) => setCatForm({ ...catForm, name: e.target.value })}
+              className="input sm:col-span-2"
+            />
+            <input
+              placeholder="Ícone"
+              value={catForm.icon}
+              onChange={(e) => setCatForm({ ...catForm, icon: e.target.value })}
+              className="input sm:col-span-1"
+            />
+            <select
+              value={catForm.painelFatia}
+              onChange={(e) => setCatForm({ ...catForm, painelFatia: e.target.value })}
+              className="input sm:col-span-2"
+            >
+              <option value="">Não conta numa fatia do painel</option>
+              <option value="SALARIO">Conta como Salário</option>
+              <option value="VA">Conta como VA</option>
+              <option value="VR">Conta como VR</option>
+              <option value="INVESTIMENTO">Conta como Investimento</option>
+            </select>
+            <button type="submit" className="btn-primary sm:col-span-1">
+              {editandoCatId ? "Salvar" : "Criar"}
+            </button>
+            <label className={`flex items-center gap-2 text-sm text-sage ${editandoCatId ? "sm:col-span-2" : "sm:col-span-6"}`}>
+              <input
+                type="checkbox"
+                checked={catForm.isIncome}
+                onChange={(e) => setCatForm({ ...catForm, isIncome: e.target.checked })}
+              />
+              É categoria de entrada (receita)
+            </label>
+            {editandoCatId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditandoCatId(null);
+                  setCatForm({ name: "", icon: "💸", isIncome: false, painelFatia: "" });
+                }}
+                className={`btn-ghost ${editandoCatId ? "sm:col-span-2" : "sm:col-span-6"}`}
+              >
+                Cancelar edição
+              </button>
+            )}
+          </form>
+  );
+
+  return (
+    <div>
+      <NavBar />
+      <main className="mx-auto max-w-4xl space-y-6 px-4 py-8">
+        <div>
+          <p className="eyebrow text-honey-deep">Automatizar</p>
+          <h1 className="mt-1 font-serif text-3xl text-ink">Categorias</h1>
+          <p className="mt-1 text-sm text-sage">
+            Quando a descrição de um lançamento casa com o texto, a categoria é preenchida
+            sozinha — na importação de planilha e nos lançamentos sem categoria. A regra de
+            maior prioridade vence.
+          </p>
+        </div>
+
+        <ErroBanner mensagem={erro} />
+
+        {(editandoId) ? (
+          <FolhaDetalhe eyebrow="Categoria automática" titulo="Editar regra" aoFechar={cancelarEdicao}>
+            {formularioRegra}
+          </FolhaDetalhe>
+        ) : (
+          formularioRegra
+        )}
 
         <div className="card divide-y divide-pine/8">
           {rules.map((r) => {
@@ -252,55 +313,20 @@ export default function RegrasPage() {
             </p>
           </div>
 
-          <form onSubmit={salvarCategoria} className="grid gap-3 card p-5 sm:grid-cols-6">
-            <input
-              required
-              placeholder='Nome (ex: "Feira")'
-              value={catForm.name}
-              onChange={(e) => setCatForm({ ...catForm, name: e.target.value })}
-              className="input sm:col-span-2"
-            />
-            <input
-              placeholder="Ícone"
-              value={catForm.icon}
-              onChange={(e) => setCatForm({ ...catForm, icon: e.target.value })}
-              className="input sm:col-span-1"
-            />
-            <select
-              value={catForm.painelFatia}
-              onChange={(e) => setCatForm({ ...catForm, painelFatia: e.target.value })}
-              className="input sm:col-span-2"
+          {editandoCatId ? (
+            <FolhaDetalhe
+              eyebrow="Categoria"
+              titulo="Editar categoria"
+              aoFechar={() => {
+                setEditandoCatId(null);
+                setCatForm({ name: "", icon: "💸", isIncome: false, painelFatia: "" });
+              }}
             >
-              <option value="">Não conta numa fatia do painel</option>
-              <option value="SALARIO">Conta como Salário</option>
-              <option value="VA">Conta como VA</option>
-              <option value="VR">Conta como VR</option>
-              <option value="INVESTIMENTO">Conta como Investimento</option>
-            </select>
-            <button type="submit" className="btn-primary sm:col-span-1">
-              {editandoCatId ? "Salvar" : "Criar"}
-            </button>
-            <label className="flex items-center gap-2 text-sm text-sage sm:col-span-6">
-              <input
-                type="checkbox"
-                checked={catForm.isIncome}
-                onChange={(e) => setCatForm({ ...catForm, isIncome: e.target.checked })}
-              />
-              É categoria de entrada (receita)
-            </label>
-            {editandoCatId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditandoCatId(null);
-                  setCatForm({ name: "", icon: "💸", isIncome: false, painelFatia: "" });
-                }}
-                className="btn-ghost sm:col-span-6"
-              >
-                Cancelar edição
-              </button>
-            )}
-          </form>
+              {formularioCategoria}
+            </FolhaDetalhe>
+          ) : (
+            formularioCategoria
+          )}
 
           <div className="card divide-y divide-pine/8">
             {categories.map((c) => (

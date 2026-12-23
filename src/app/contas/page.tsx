@@ -19,6 +19,7 @@ import { t, type ChaveI18n } from "@/lib/i18n";
 import CofrinhoCard from "@/components/CofrinhoCard";
 import FolhaDetalhe from "@/components/FolhaDetalhe";
 import { FolhaConta } from "@/components/DetalheConta";
+import { FolhaItem } from "@/components/DetalheLancamento";
 
 type Transferencia = {
   groupId: string;
@@ -157,6 +158,8 @@ export default function ContasPage() {
   const [faturaCartaoId, setFaturaCartaoId] = useState<string | null>(null);
   const [detalheContaId, setDetalheContaId] = useState<string | null>(null);
   const [aviso, setAviso] = useState("");
+  const [detalheTransf, setDetalheTransf] = useState<Transferencia | null>(null);
+  const [detalheProgramada, setDetalheProgramada] = useState<Programada | null>(null);
 
   function editar(a: Account) {
     setEditandoId(a.id);
@@ -170,7 +173,6 @@ export default function ContasPage() {
       dueDay: a.dueDay != null ? String(a.dueDay) : "",
     });
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function cancelarEdicao() {
@@ -325,62 +327,10 @@ export default function ContasPage() {
         faturas: [],
       })),
   ];
-  const cartaoDaFatura = cartoesParaMostrar.find((c) => c.id === faturaCartaoId) ?? null;
-  const contaDoDetalhe = accounts.find((a) => a.id === detalheContaId) ?? null;
-
-  // Ações que antes moravam na tabela, agora embaixo de cada card.
-  function acoesConta(a: Account) {
-    return (
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-pine/8 pt-2 text-sm">
-        {a.isManual && a.type !== "CARTAO" && (
-          <button type="button" onClick={() => ajustarSaldoConta(a)} className="text-sage hover:text-pine">
-            {t("contas.ajustarSaldo")}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            setTransferindoDe(a.id);
-            setEditandoTransf(null);
-            document.getElementById("transferencias")?.scrollIntoView({ behavior: "smooth" });
-          }}
-          className="text-sage hover:text-pine"
-        >
-          {t("comum.transferir")}
-        </button>
-        <span className="ml-auto">
-          <AcoesDaLinha
-            tipo="a conta"
-            nome={a.name}
-            ocupado={ocupado === a.id}
-            aoEditar={() => editar(a)}
-            aoApagar={() => apagar(a)}
-          />
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <NavBar />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-        <div className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-ink">{t("nav.contasECartoes")}</h1>
-          <button
-            onClick={() => (showForm ? cancelarEdicao() : setShowForm(true))}
-            className="btn-primary"
-          >
-            {showForm ? t("comum.cancelar") : t("contas.novaContaManual")}
-          </button>
-        </div>
-
-        <ErroBanner mensagem={erro} />
-
-        {showForm && (
+  const formularioConta = (
           <form
             onSubmit={handleSalvar}
-            className="grid gap-3 card p-5 sm:grid-cols-4"
+            className={editandoId ? "grid gap-3 sm:grid-cols-2" : "grid gap-3 card p-5 sm:grid-cols-4"}
           >
             <input
               required
@@ -421,7 +371,7 @@ export default function ContasPage() {
             />
             {form.type === "CARTAO" && (
               <>
-                <p className="text-sm text-sage sm:col-span-4">
+                <p className={`text-sm text-sage ${editandoId ? "sm:col-span-2" : "sm:col-span-4"}`}>
                   Para o cartão mostrar a fatura e o limite disponível, informe o limite e os
                   dias de fechamento e vencimento (estão no app do banco).
                 </p>
@@ -455,11 +405,71 @@ export default function ContasPage() {
                 </label>
               </>
             )}
-            <button type="submit" className="btn-primary sm:col-span-4">
+            <button type="submit" className={`btn-primary ${editandoId ? "sm:col-span-2" : "sm:col-span-4"}`}>
               {t("contas.salvarConta")}
             </button>
           </form>
+  );
+
+  const cartaoDaFatura = cartoesParaMostrar.find((c) => c.id === faturaCartaoId) ?? null;
+  const contaDoDetalhe = accounts.find((a) => a.id === detalheContaId) ?? null;
+
+  // Ações que antes moravam na tabela, agora embaixo de cada card.
+  function acoesConta(a: Account) {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-pine/8 pt-2 text-sm">
+        {a.isManual && a.type !== "CARTAO" && (
+          <button type="button" onClick={() => ajustarSaldoConta(a)} className="text-sage hover:text-pine">
+            {t("contas.ajustarSaldo")}
+          </button>
         )}
+        <button
+          type="button"
+          onClick={() => {
+            setTransferindoDe(a.id);
+            setEditandoTransf(null);
+          }}
+          className="text-sage hover:text-pine"
+        >
+          {t("comum.transferir")}
+        </button>
+        <span className="ml-auto">
+          <AcoesDaLinha
+            tipo="a conta"
+            nome={a.name}
+            ocupado={ocupado === a.id}
+            aoEditar={() => editar(a)}
+            aoApagar={() => apagar(a)}
+          />
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <NavBar />
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+        <div className="flex items-center justify-between">
+          <h1 className="font-serif text-3xl text-ink">{t("nav.contasECartoes")}</h1>
+          <button
+            onClick={() => (showForm ? cancelarEdicao() : setShowForm(true))}
+            className="btn-primary"
+          >
+            {showForm ? t("comum.cancelar") : t("contas.novaContaManual")}
+          </button>
+        </div>
+
+        <ErroBanner mensagem={erro} />
+
+        {showForm &&
+          (editandoId ? (
+            <FolhaDetalhe eyebrow="Conta" titulo="Editar conta" subtitulo={form.name} aoFechar={cancelarEdicao}>
+              {formularioConta}
+            </FolhaDetalhe>
+          ) : (
+            formularioConta
+          ))}
 
         {unassigned.length > 0 && (
           <section className="rounded-2xl border border-honey/25 bg-honey/8 p-5">
@@ -595,6 +605,14 @@ export default function ContasPage() {
           </div>
 
           {(transferindoDe !== null || editandoTransf) && (
+            <FolhaDetalhe
+              eyebrow="Transferência"
+              titulo={editandoTransf ? "Editar transferência" : "Nova transferência"}
+              aoFechar={() => {
+                setTransferindoDe(null);
+                setEditandoTransf(null);
+              }}
+            >
             <TransferirForm
               key={editandoTransf ? `editar-${editandoTransf.groupId}` : `nova-${transferindoDe}`}
               contas={accounts}
@@ -610,6 +628,7 @@ export default function ContasPage() {
                 setEditandoTransf(null);
               }}
             />
+            </FolhaDetalhe>
           )}
 
           {programadas.filter((p) => p.status === "pendente").length > 0 && (
@@ -620,6 +639,12 @@ export default function ContasPage() {
                   .filter((p) => p.status === "pendente")
                   .map((p) => (
                     <li key={p.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+                      <button
+                        type="button"
+                        onClick={() => setDetalheProgramada(p)}
+                        aria-label={`Ver detalhe da transferência programada de ${p.deConta ?? ""} para ${p.paraConta ?? ""}`}
+                        className="-mx-1 flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+                      >
                       <span className="text-sage">{formatDateBR(p.dataProgramada)}</span>
                       <span className="min-w-0 flex-1">
                         {p.deConta} → {p.paraConta}
@@ -628,6 +653,7 @@ export default function ContasPage() {
                       <span className="font-medium">
                         <Money valor={p.valor} fluxo="neutro" semCor />
                       </span>
+                      </button>
                       <button
                         onClick={() => cancelarProgramada(p)}
                         disabled={ocupado === p.id}
@@ -648,6 +674,12 @@ export default function ContasPage() {
               <ul className="divide-y divide-pine/8">
                 {transferencias.map((tr) => (
                   <li key={tr.groupId} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+                    <button
+                      type="button"
+                      onClick={() => setDetalheTransf(tr)}
+                      aria-label={`Ver detalhe da transferência de ${tr.deConta ?? ""} para ${tr.paraConta ?? ""}`}
+                      className="-mx-1 flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+                    >
                     <span className="text-sage">{formatDateBR(tr.data)}</span>
                     <span className="min-w-0 flex-1">
                       {tr.deConta} → {tr.paraConta}
@@ -658,6 +690,7 @@ export default function ContasPage() {
                     <span className="font-medium">
                       <Money valor={tr.valor} fluxo="neutro" semCor />
                     </span>
+                    </button>
                     <AcoesDaLinha
                       tipo="a transferência"
                       nome={`${tr.deConta} → ${tr.paraConta}`}
@@ -710,14 +743,6 @@ export default function ContasPage() {
             setDetalheContaId(null);
             setTransferindoDe(contaDoDetalhe.id);
             setEditandoTransf(null);
-            // Espera a folha fechar (destrava a rolagem do fundo).
-            window.setTimeout(
-              () =>
-                document
-                  .getElementById("transferencias")
-                  ?.scrollIntoView({ behavior: "smooth" }),
-              60
-            );
           }}
           aoAjustarSaldo={
             contaDoDetalhe.isManual && contaDoDetalhe.type !== "CARTAO"
@@ -727,10 +752,10 @@ export default function ContasPage() {
                 }
               : undefined
           }
+          aoMudar={load}
           aoEditar={() => {
             setDetalheContaId(null);
-            // editar() rola para o formulario: espera a folha fechar.
-            window.setTimeout(() => editar(contaDoDetalhe), 60);
+            editar(contaDoDetalhe);
           }}
         />
       )}
@@ -746,6 +771,75 @@ export default function ContasPage() {
             setFaturaCartaoId(null);
             if (conta) setLancandoEm(conta);
           }}
+        />
+      )}
+      {detalheTransf && (
+        <FolhaItem
+          eyebrow="Transferência"
+          titulo={`${detalheTransf.deConta ?? "Conta"} → ${detalheTransf.paraConta ?? "Conta"}`}
+          explicacao="Dinheiro que só mudou de lugar entre as suas contas: não é gasto nem receita e não entra no resultado do mês. Editar ou apagar mexe nos dois lados juntos, e apagar tem Desfazer logo em seguida."
+          campos={[
+            { rotulo: "Valor", valor: <Money valor={detalheTransf.valor} fluxo="neutro" semCor /> },
+            { rotulo: "Data", valor: formatDateBR(detalheTransf.data) },
+            { rotulo: "Saiu de", valor: detalheTransf.deConta ?? "—" },
+            { rotulo: "Entrou em", valor: detalheTransf.paraConta ?? "—" },
+            ...(detalheTransf.descricao !== "Transferência"
+              ? [{ rotulo: "Descrição", valor: detalheTransf.descricao }]
+              : []),
+          ]}
+          aoFechar={() => setDetalheTransf(null)}
+          acoes={
+            <AcoesDaLinha
+              tipo="a transferência"
+              nome={`${detalheTransf.deConta} → ${detalheTransf.paraConta}`}
+              consequencia="Os dois lados serão apagados e os saldos voltam ao que eram."
+              ocupado={ocupado === detalheTransf.groupId}
+              aoEditar={() => {
+                setTransferindoDe(null);
+                setEditandoTransf({
+                  groupId: detalheTransf.groupId,
+                  deContaId: detalheTransf.deContaId,
+                  paraContaId: detalheTransf.paraContaId,
+                  valor: detalheTransf.valor,
+                  data: detalheTransf.data,
+                  descricao: detalheTransf.descricao,
+                });
+                setDetalheTransf(null);
+              }}
+              aoApagar={() => apagarTransferencia(detalheTransf)}
+              aoApagou={() => setDetalheTransf(null)}
+            />
+          }
+        />
+      )}
+      {detalheProgramada && (
+        <FolhaItem
+          eyebrow="Transferência programada"
+          titulo={`${detalheProgramada.deConta ?? "Conta"} → ${detalheProgramada.paraConta ?? "Conta"}`}
+          explicacao="Ainda não aconteceu: nenhum saldo mudou. Na data programada ela executa sozinha; até lá, dá para cancelar aqui. Programada não se edita — cancele e programe de novo se algo estiver errado."
+          campos={[
+            { rotulo: "Valor", valor: <Money valor={detalheProgramada.valor} fluxo="neutro" semCor /> },
+            { rotulo: "Data programada", valor: formatDateBR(detalheProgramada.dataProgramada) },
+            { rotulo: "Sai de", valor: detalheProgramada.deConta ?? "—" },
+            { rotulo: "Entra em", valor: detalheProgramada.paraConta ?? "—" },
+            ...(detalheProgramada.descricao
+              ? [{ rotulo: "Descrição", valor: detalheProgramada.descricao }]
+              : []),
+          ]}
+          aoFechar={() => setDetalheProgramada(null)}
+          acoes={
+            <button
+              type="button"
+              className="btn-ghost text-clay disabled:opacity-60"
+              disabled={ocupado === detalheProgramada.id}
+              onClick={async () => {
+                await cancelarProgramada(detalheProgramada);
+                setDetalheProgramada(null);
+              }}
+            >
+              Cancelar programada
+            </button>
+          }
         />
       )}
       <Modal

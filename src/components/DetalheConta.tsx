@@ -14,6 +14,9 @@ import ErroBanner from "@/components/ErroBanner";
 import { getJson, mensagemDeErro } from "@/lib/http";
 import { formatDateBR } from "@/lib/formato";
 import { resumoMovimentos, rotuloMovimento } from "@/lib/contasCartoes";
+import { FolhaLancamento, type LancamentoDetalheDados } from "@/components/DetalheLancamento";
+import { apagarLancamento } from "@/lib/apagarLancamento";
+import EditarLancamentoFolha from "@/components/EditarLancamento";
 
 export type ContaDetalhe = {
   id: string;
@@ -28,10 +31,13 @@ export type ContaDetalhe = {
 
 type Movimento = {
   id: string;
+  accountId?: string | null;
+  categoryId?: string | null;
   description: string;
   amount: number;
   date: string;
   type?: string | null;
+  transferGroupId?: string | null;
   transferDirection?: string | null;
   estornoOfId?: string | null;
   installmentNumber?: number | null;
@@ -61,6 +67,7 @@ export function FolhaConta({
   aoTransferir,
   aoAjustarSaldo,
   aoEditar,
+  aoMudar,
 }: {
   conta: ContaDetalhe;
   rotuloTipo: string;
@@ -69,12 +76,16 @@ export function FolhaConta({
   aoTransferir: () => void;
   aoAjustarSaldo?: () => void;
   aoEditar: () => void;
+  /** Movimento apagado na folha de detalhe: a tela recarrega os saldos. */
+  aoMudar?: () => void;
 }) {
   const [movimentos, setMovimentos] = useState<Movimento[] | null>(null);
   const [fim, setFim] = useState(false);
   const [carregandoMais, setCarregandoMais] = useState(false);
   const [erro, setErro] = useState("");
   const [cofrinho, setCofrinho] = useState<CofrinhoResumo | null>(null);
+  const [detalhe, setDetalhe] = useState<Movimento | null>(null);
+  const [editando, setEditando] = useState<Movimento | null>(null);
 
   const carregar = useCallback(
     async (offset: number) => {
@@ -269,7 +280,13 @@ export function FolhaConta({
       {movimentos !== null && movimentos.length > 0 && (
         <ul className="card mt-3 divide-y divide-pine/8 overflow-hidden">
           {movimentos.map((m) => (
-            <li key={m.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm">
+            <li key={m.id}>
+              <button
+                type="button"
+                onClick={() => setDetalhe(m)}
+                aria-label={`Ver detalhe de ${m.description}`}
+                className="flex w-full flex-wrap items-center gap-2 px-4 py-2.5 text-left text-sm transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+              >
               <span className="text-sage">{formatDateBR(m.date)}</span>
               <span className="min-w-0 flex-1">
                 {m.description}
@@ -289,6 +306,7 @@ export function FolhaConta({
               <span className="font-medium">
                 <Money valor={m.amount} fluxo="auto" />
               </span>
+              </button>
             </li>
           ))}
         </ul>
@@ -314,6 +332,78 @@ export function FolhaConta({
         >
           Tentar de novo
         </button>
+      )}
+      {detalhe && (
+        <FolhaLancamento
+          lancamento={{
+            id: detalhe.id,
+            description: detalhe.description,
+            amount: detalhe.amount,
+            date: detalhe.date,
+            type: detalhe.type,
+            transferGroupId: detalhe.transferGroupId,
+            transferDirection: detalhe.transferDirection,
+            estornoOfId: detalhe.estornoOfId,
+            installmentNumber: detalhe.installmentNumber,
+            installmentTotal: detalhe.installmentTotal,
+            accountName: conta.name,
+            accountType: conta.type,
+            entityName: conta.entity?.name,
+            categoryName: detalhe.category?.name,
+            categoryIcon: detalhe.category?.icon,
+          } satisfies LancamentoDetalheDados}
+          aoFechar={() => setDetalhe(null)}
+          aoEditar={() => setEditando(detalhe)}
+          motivoEstornar={
+            detalhe.type === "estorno"
+              ? "Isso já é o estorno — o dinheiro já voltou para a fatura. Para desfazer, apague esta linha."
+              : undefined
+          }
+          aoApagar={async () => {
+            const exclusaoId = await apagarLancamento({
+              id: detalhe.id,
+              description: detalhe.description,
+              amount: detalhe.amount,
+              date: detalhe.date,
+              type: detalhe.type,
+              transferGroupId: detalhe.transferGroupId,
+              installmentNumber: detalhe.installmentNumber,
+              installmentTotal: detalhe.installmentTotal,
+            });
+            if (exclusaoId !== null) {
+              setMovimentos((atual) => (atual ?? []).filter((m) => m.id !== detalhe.id));
+              aoMudar?.();
+            }
+            return exclusaoId;
+          }}
+        />
+      )}
+      {editando && (
+        <EditarLancamentoFolha
+          lancamento={{
+            id: editando.id,
+            description: editando.description,
+            amount: editando.amount,
+            date: editando.date,
+            type: editando.type,
+            transferGroupId: editando.transferGroupId,
+            transferDirection: editando.transferDirection,
+            installmentNumber: editando.installmentNumber,
+            installmentTotal: editando.installmentTotal,
+            accountName: conta.name,
+            accountType: conta.type,
+            entityName: conta.entity?.name,
+            categoryName: editando.category?.name,
+            categoryIcon: editando.category?.icon,
+            accountId: editando.accountId ?? conta.id,
+            categoryId: editando.categoryId,
+          }}
+          aoFechar={() => setEditando(null)}
+          aoSalvar={async () => {
+            await carregar(0).catch(() => {});
+            aoMudar?.();
+          }}
+        />
       )}
     </FolhaDetalhe>
   );
