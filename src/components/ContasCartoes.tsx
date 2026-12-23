@@ -473,11 +473,12 @@ export function FolhaFatura({
             const itensVisiveis = categoriaSelecionada
               ? f.itens.filter((item) => categoriaEfetivaItemFatura(item, f.itens) === categoriaSelecionada)
               : f.itens;
-            // Linhas auto/auto/auto/1fr: a lista de itens atravessa as linhas 2–4 e
-            // o vão extra cai só na última linha — gráfico, resumo e botões ficam
-            // colados no topo da coluna direita, sem buraco entre gráfico e resumo.
+            // Linhas auto/auto/1fr: a lista de itens atravessa as linhas 2–3 e
+            // o vão extra cai só na última linha — gráfico e resumo ficam
+            // colados no topo da coluna direita, sem buraco entre eles.
+            // PDF/Pagar moram no cabeçalho da fatura, não no rodapé.
             return (
-              <section key={f.mesFatura} className="card overflow-hidden lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:grid-rows-[auto_auto_auto_1fr]" aria-label={`Fatura de ${nomeMes(f.mesFatura)}`}>
+              <section key={f.mesFatura} className="card overflow-hidden lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:grid-rows-[auto_auto_1fr]" aria-label={`Fatura de ${nomeMes(f.mesFatura)}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 lg:col-span-2">
                   <div>
                     <p className="font-medium text-ink">Fatura de {nomeMes(f.mesFatura).toLowerCase()}</p>
@@ -488,7 +489,46 @@ export function FolhaFatura({
                       Toque num item para editar · toque na categoria para trocar
                     </p>
                   </div>
-                  {chipStatus(f)}
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {chipStatus(f)}
+  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <a
+                      href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${f.mesFatura}`}
+                      className="btn-ghost text-sm"
+                    >
+                      PDF da fatura
+                    </a>
+                    {faltaReal > 0 ? (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => {
+                          setPagandoFatura(pagandoFatura === f.mesFatura ? null : f.mesFatura);
+                          setEstornando(null);
+                          setErro("");
+                        }}
+                      >
+                        {pagandoFatura === f.mesFatura ? "Cancelar" : "Pagar fatura"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-ghost text-sm"
+                        onClick={() =>
+                          avisarSemAcao(
+                            soLegado
+                              ? "Nada a pagar: o que resta nesta fatura é só importado antigo, de antes do início do controle."
+                              : f.total > 0
+                              ? "Esta fatura já está paga — não há nada para pagar aqui."
+                              : "Esta fatura não tem compras — não há nada para pagar aqui."
+                          )
+                        }
+                      >
+                        Fatura já paga
+                      </button>
+                    )}
+                  </div>
+                  </div>
                 </div>
 
                 <div className="lg:col-start-2 lg:row-start-2">
@@ -501,7 +541,7 @@ export function FolhaFatura({
                   />
                 </div>
 
-                <ul className="divide-y divide-pine/8 border-t border-pine/8 lg:col-start-1 lg:row-span-3 lg:row-start-2 lg:border-r lg:border-pine/8">
+                <ul className="divide-y divide-pine/8 border-t border-pine/8 lg:col-start-1 lg:row-span-2 lg:row-start-2 lg:border-r lg:border-pine/8">
                   {categoriaSelecionada && (
                     <li className="flex flex-wrap items-center justify-between gap-2 bg-honey/10 px-4 py-2 text-xs text-ink/80">
                       <span>Mostrando só <strong>{categoriaSelecionada}</strong> · {itensVisiveis.length} item(ns)</span>
@@ -675,43 +715,6 @@ export function FolhaFatura({
                   )}
                 </dl>
 
-                <div className="flex flex-wrap justify-end gap-2 border-t border-pine/8 px-4 py-3 lg:col-start-2 lg:row-start-4 lg:self-start">
-                  <a
-                    href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${f.mesFatura}`}
-                    className="btn-ghost text-sm"
-                  >
-                    PDF da fatura
-                  </a>
-                  {faltaReal > 0 ? (
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => {
-                        setPagandoFatura(pagandoFatura === f.mesFatura ? null : f.mesFatura);
-                        setEstornando(null);
-                        setErro("");
-                      }}
-                    >
-                      {pagandoFatura === f.mesFatura ? "Cancelar" : "Pagar fatura"}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn-ghost text-sm"
-                      onClick={() =>
-                        avisarSemAcao(
-                          soLegado
-                            ? "Nada a pagar: o que resta nesta fatura é só importado antigo, de antes do início do controle."
-                            : f.total > 0
-                            ? "Esta fatura já está paga — não há nada para pagar aqui."
-                            : "Esta fatura não tem compras — não há nada para pagar aqui."
-                        )
-                      }
-                    >
-                      Fatura já paga
-                    </button>
-                  )}
-                </div>
 
                 {pagandoFatura === f.mesFatura && (
                   <FolhaDetalhe
