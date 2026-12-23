@@ -317,6 +317,7 @@ const COLUNAS: Record<SecaoBackup, Record<string, Coluna>> = {
     import_batch_id: { tipo: "texto" },
     fingerprint: { tipo: "texto" },
     bill_id: { tipo: "texto" },
+    occurrence_month: { tipo: "mes" },
     transfer_group_id: { tipo: "texto" },
     transfer_direction: { tipo: "texto", enum: ["saida", "entrada"] },
     estorno_of_id: { tipo: "texto" },
@@ -1119,7 +1120,7 @@ export function planejarRestauracao(
           }
           const fixaId = resolverFkOpcional("contasAPagar", linha.bill_id);
           if (linha.bill_id && fixaId) {
-            const chaveFixa = `${fixaId}|${(linha.date as string).slice(0, 7)}`;
+            const chaveFixa = `${fixaId}|${(linha.occurrence_month as string) || (linha.date as string).slice(0, 7)}`;
             if (estado.fixasMesesExistentes.has(chaveFixa) || fixasMesesPlanejados.has(chaveFixa)) {
               ignorar("fixa-ja-gerada-no-mes");
               break;
@@ -1154,6 +1155,7 @@ export function planejarRestauracao(
             import_batch_id: resolverFkOpcional("lotesDeImportacao", linha.import_batch_id),
             fingerprint,
             bill_id: fixaId,
+            occurrence_month: texto(linha, "occurrence_month"),
             transfer_group_id: resolverGrupo(linha.transfer_group_id),
             transfer_direction: texto(linha, "transfer_direction"),
             estorno_of_id: estornoDe,
