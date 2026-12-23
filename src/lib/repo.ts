@@ -3131,9 +3131,9 @@ export async function gerarContasFixasDoMes(
       const r = await tx`
         INSERT INTO transactions
           (id, account_id, category_id, description, type, amount_cents, date, due_date,
-           source, bill_id, is_manual, created_at)
+           source, bill_id, is_manual, created_at, consumir_limite)
         VALUES (${newId()}, ${b.conta_destino}, ${b.category_id ?? null}, ${b.name}, ${tipoLancamento},
-                ${Number(b.amount)}, ${data}, ${data}, 'recurring', ${b.id}, true, ${nowIso()})
+                ${Number(b.amount)}, ${data}, ${data}, 'recurring', ${b.id}, true, ${nowIso()}, ${b.consumir_limite !== false})
         ON CONFLICT DO NOTHING
         RETURNING id
       `;
@@ -3787,35 +3787,26 @@ export async function compromissosDoMes(householdId: string, month: string): Pro
 // Busca os tres lados do patrimonio e delega a CONTA para calculatePatrimony,
 // que e' pura e testada. Aqui so tem I/O.
 export async function patrimonioDaCasa(householdId: string): Promise<PatrimonyBreakdown> {
-  const [contas, parcelamentos, bills] = await Promise.all([
-    sql`SELECT id, name, type, balance FROM accounts
-        WHERE household_id = ${householdId} AND archived = false`,
-    sql`SELECT group_id, descricao, installment_cents, parcelas_restantes, saldo_devedor_cents
-        FROM v_installment_debt WHERE household_id = ${householdId}`,
-    // So conta fixa AINDA NAO paga neste mes e' compromisso.
-    sql`SELECT id, name, amount, last_paid_at FROM bills WHERE household_id = ${householdId}`,
-  ]);
-
-  const mesCorrente = mesDeHojeSP();
-
-  return calculatePatrimony({
-    contas: contas.map((c) => ({
-      id: c.id,
-      nome: c.name,
-      tipo: c.type,
-      saldoCents: Number(c.balance),
-    })),
-    parcelamentos: parcelamentos.map((p) => ({
-      groupId: p.group_id,
-      descricao: p.descricao,
-      parcelaCents: Number(p.installment_cents),
-      parcelasRestantes: Number(p.parcelas_restantes),
-      saldoDevedorCents: Number(p.saldo_devedor_cents),
-    })),
-    contasFixas: bills
-      .filter((b) => String(b.last_paid_at ?? "").slice(0, 7) !== mesCorrente)
-      .map((b) => ({ id: b.id, nome: b.name, valorCents: Number(b.amount) })),
-  });
+  // Regua Meu Controle: patrimonio liquido = contas (sem cartao) +
+  // cofrinho - pendentes do mes - faturas fechada+aberta. Parcela futura
+  // de financiamento/cartao nao entra de novo (ja esta na fatura/pendente
+  // quando vence) - somar saldo devedor total duplicava a divida.
+  const saldo = await saldoComprometidoDaCasa(householdId);
+  const contasCents = toCents(Number(saldo.saldoContas));
+  const cofrinhoCents = toCents(Number(saldo.cofrinho));
+  const pendentesCents = toCents(Number(saldo.pendentes));
+  const faturasCents = toCents(Number(saldo.faturasFechadas) + Number(saldo.faturaAberta));
+  const ativos = [
+    ...(contasCents !== 0 ? [{ rotulo: "Contas", valorCents: contasCents, detalhe: "Conta" }] : []),
+    ...(cofrinhoCents !== 0 ? [{ rotulo: "Cofrinho", valorCents: cofrinhoCents, detalhe: "Investimento" }] : []),
+  ];
+  const passivos = [
+    ...(pendentesCents > 0 ? [{ rotulo: "Pendentes do mês", valorCents: pendentesCents, detalhe: "A pagar" }] : []),
+    ...(faturasCents > 0 ? [{ rotulo: "Faturas fechada + aberta", valorCents: faturasCents, detalhe: "Cartão" }] : []),
+  ];
+  const ativosCents = ativos.reduce((s2, i) => s2 + i.valorCents, 0);
+  const passivosCents = passivos.reduce((s2, i) => s2 + i.valorCents, 0);
+  return { ativosCents, passivosCents, liquidoCents: ativosCents - passivosCents, ativos, passivos };
 }
 
 // ---------- Dashboard mes a mes ----------
@@ -3872,6 +3863,9 @@ export async function monthlyEvolution(householdId: string, month: string, meses
 
 // Payload unico do dashboard de um mes. Uma chamada, tudo ja agregado no banco.
 export async function dashboardMonth(householdId: string, month: string, userId?: string): Promise<Row> {
+  // Ocorrencias fixas do mes corrente nascem do modelo (idempotente):
+  // salario do dia 30 entra na receita do mes sem importar futuro.
+  if (month === mesDeHojeSP()) for (let i = 0; i <= 6; i++) await gerarContasFixasDoMes(householdId, addMonthKey(month, i));
   const [overviewRows, categorias, metasRows, billRows, aporteRows, contas, evolucao, projecao, meses, ultimos, patrimonio, compromissos, fixasRows] =
     await Promise.all([
       sql`
@@ -4631,7 +4625,7 @@ function configDoCartao(conta: Row): ConfigCartao | null {
 
 async function lancamentosDoCartao(accountId: string, executor: typeof sql | postgres.TransactionSql = sql): Promise<LancamentoCartao[]> {
   const rows = await executor`
-    SELECT t.id, t.description, t.date, t.type, t.amount_cents,
+    SELECT t.id, t.description, t.date, t.type, t.amount_cents, t.paid_at, t.consumir_limite,
            t.installment_number, t.installment_total, t.estorno_of_id,
            c.name AS categoria_nome, c.icon AS categoria_icone
     FROM transactions t
@@ -4650,6 +4644,8 @@ async function lancamentosDoCartao(accountId: string, executor: typeof sql | pos
     estornoDeId: r.estorno_of_id ?? null,
     categoriaNome: r.categoria_nome ?? null,
     categoriaIcone: r.categoria_icone ?? null,
+    pago: r.paid_at != null,
+    consumirLimite: r.consumir_limite !== false,
   }));
 }
 
@@ -4716,7 +4712,7 @@ export async function listCartoes(householdId: string): Promise<Row[]> {
       resultado.push({ ...base, configurado: false, resumo: null, faturas: [] });
       continue;
     }
-    const resumo = resumirCartao(dados.faturas, dados.cfg);
+    const resumo = resumirCartao(dados.faturas, dados.cfg, dataDeHojeSP());
     resultado.push({
       ...base,
       configurado: true,
@@ -4741,7 +4737,7 @@ export async function getFaturasCartao(householdId: string, accountId: string): 
   const base = await shapeAccount(conta);
   const dados = await faturasDaConta(conta);
   if (!dados) return { ...base, configurado: false, resumo: null, faturas: [] };
-  const resumo = resumirCartao(dados.faturas, dados.cfg);
+  const resumo = resumirCartao(dados.faturas, dados.cfg, dataDeHojeSP());
   return {
     ...base,
     configurado: true,
@@ -5323,6 +5319,7 @@ function somarDias(dataIso: string, dias: number): string {
 // - FATURAS: fechadas nao pagas pesam como conta; a aberta e' reserva.
 export async function saldoComprometidoDaCasa(householdId: string): Promise<Row> {
   const hoje = dataDeHojeSP();
+  for (let i = 0; i <= 1; i++) await gerarContasFixasDoMes(householdId, addMonthKey(hoje.slice(0, 7), i));
   const mes = hoje.slice(0, 7);
   const fimDoMes = vencimentoNoMes(mes, 31);
   const limite7 = somarDias(hoje, 7);
