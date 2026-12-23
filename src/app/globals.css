@@ -31,11 +31,8 @@
     }
   }
 
-  @media (display-mode: standalone) {
-    body {
-      padding-top: env(safe-area-inset-top);
-    }
-  }
+  /* Standalone (iPhone): quem respeita o notch e o header verde e a
+     barra inferior, nao o body (evita faixa marfim no topo). */
 
   a,
   button {
