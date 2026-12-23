@@ -41,21 +41,15 @@ const TRACOS: Record<NomeIcone, React.ReactNode> = {
       <rect x="13" y="13" width="7" height="7" rx="2" />
     </>
   ),
-  // Calendario com check
-  aPagar: (
+  // Calendario com seta circular: vence no mes e se repete
+  vencimentosRecorrencias: (
     <>
       <rect x="4" y="6" width="16" height="14" rx="2.5" />
       <path d="M4 10.5h16M8.5 4v4M15.5 4v4" />
-      <path d="m9.5 15.5 2 2 3.5-4" />
-    </>
-  ),
-  // Setas circulares: repete todo mes
-  recorrencias: (
-    <>
-      <path d="M20 12a8 8 0 0 1-13.7 5.7L4 15.5" />
-      <path d="M4 20v-4.5h4.5" />
-      <path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5" />
-      <path d="M20 4v4.5h-4.5" />
+      <path d="M9.7 13.8a2.9 2.9 0 0 1 4.6-1" />
+      <path d="M14.7 10.9v2.1h-2.1" />
+      <path d="M14.3 16.2a2.9 2.9 0 0 1-4.6 1" />
+      <path d="M9.3 19.1v-2.1h2.1" />
     </>
   ),
   // Duas pessoas com seta de acerto entre elas

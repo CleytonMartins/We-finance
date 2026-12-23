@@ -4,7 +4,8 @@
 //
 // Abas do celular (5, com o "+ Lancar" central destacado no NavBar):
 // Inicio, Extrato, Lancar, Contas e cartoes, Mais.
-// "A pagar" e "Dividir gastos" saem da barra e vao para o grupo
+// "Vencimentos e recorrências" (um item só: o que vence no mês e os
+// cadastros que se repetem) e "Dividir gastos" vao para o grupo
 // "Dia a dia" do Mais (continuam a 2 toques, sem sumir).
 
 import type { ChaveI18n } from "./i18n";
@@ -15,8 +16,7 @@ export type NomeIconeNav =
   | "lancar"
   | "contas"
   | "mais"
-  | "aPagar"
-  | "recorrencias"
+  | "vencimentosRecorrencias"
   | "dividir"
   | "limites"
   | "metas"
@@ -34,6 +34,8 @@ export type ItemNav = {
   icone: NomeIconeNav;
   /** Sinônimos para a busca do Mais (não aparecem na tela). */
   busca?: string;
+  /** Rotas antigas da mesma tela: acendem o item como ativo. */
+  aliases?: string[];
 };
 
 export type GrupoNav = { titulo: ChaveI18n; itens: ItemNav[] };
@@ -63,18 +65,16 @@ export const ITEM_CONTAS: ItemNav = {
   icone: "contas",
 };
 
-const A_PAGAR: ItemNav = {
-  href: "/a-pagar",
-  label: "nav.aPagar",
-  desc: "nav.aPagarDesc",
-  icone: "aPagar",
-};
-const RECORRENCIAS: ItemNav = {
-  href: "/recorrencias",
-  label: "nav.recorrencias",
-  desc: "nav.recorrenciasDesc",
-  icone: "recorrencias",
-  busca: "recorrencia recorrencias fixa fixas salario assinatura aluguel mensalidade repetir repete todo mes recurring fixed salary subscription",
+// Um item só: vencimentos do mês e recorrências cadastradas moram na
+// mesma tela, em seções. /a-pagar e /recorrencias seguem como atalhos
+// antigos para a mesma tela (a segunda abre focada nas recorrências).
+const VENCIMENTOS_RECORRENCIAS: ItemNav = {
+  href: "/vencimentos",
+  label: "nav.vencimentosRecorrencias",
+  desc: "nav.vencimentosRecorrenciasDesc",
+  icone: "vencimentosRecorrencias",
+  aliases: ["/a-pagar", "/recorrencias", "/contas-a-pagar"],
+  busca: "vencimento vencimentos a pagar pagar recorrencia recorrencias fixa fixas salario assinatura aluguel mensalidade repetir repete todo mes due recurring fixed salary subscription",
 };
 const DIVIDIR: ItemNav = {
   href: "/dividir",
@@ -101,7 +101,7 @@ export const ROTAS_PREFETCH_IDLE: string[] = [
 
 /** "Mais" do celular: agrupado, sem repetir o que ja esta nas abas. */
 export const GRUPOS_MAIS: GrupoNav[] = [
-  { titulo: "nav.grupoDiaADia", itens: [A_PAGAR, RECORRENCIAS, DIVIDIR] },
+  { titulo: "nav.grupoDiaADia", itens: [VENCIMENTOS_RECORRENCIAS, DIVIDIR] },
   {
     titulo: "nav.grupoPlanejamento",
     itens: [
@@ -161,7 +161,7 @@ export const GRUPOS_MAIS: GrupoNav[] = [
 export const GRUPOS_SIDEBAR: GrupoNav[] = [
   {
     titulo: "nav.grupoDiaADia",
-    itens: [ITEM_INICIO, ITEM_EXTRATO, ITEM_CONTAS, A_PAGAR, RECORRENCIAS, DIVIDIR],
+    itens: [ITEM_INICIO, ITEM_EXTRATO, ITEM_CONTAS, VENCIMENTOS_RECORRENCIAS, DIVIDIR],
   },
   ...GRUPOS_MAIS.slice(1),
 ];
@@ -192,4 +192,9 @@ export function filtrarGruposNav(
       ),
     }))
     .filter((grupo) => grupo.itens.length > 0);
+}
+
+/** Item ativo tambem pelas rotas antigas da mesma tela. */
+export function itemNavAtivo(item: ItemNav, caminho: string | null | undefined): boolean {
+  return caminho === item.href || (item.aliases?.includes(caminho ?? "") ?? false);
 }

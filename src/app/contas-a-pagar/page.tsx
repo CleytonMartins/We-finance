@@ -257,20 +257,16 @@ function ContasAPagar() {
     <div>
       <NavBar />
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="font-serif text-3xl text-ink">{focoRecorrencias ? "Recorrências / fixas" : "A pagar"}</h1>
-            <p className="mt-1 text-sm text-sage">
-              {focoRecorrencias
-                ? "Os cadastros que se repetem todo mês: salário, aluguel, assinaturas e outras despesas e receitas fixas."
-                : "Tudo que sai neste mês: recorrências/fixas, parcelas, empréstimos e gastos avulsos."}
-            </p>
-          </div>
-          {!focoRecorrencias && (
-            <Link href="/recorrencias" className="btn-primary shrink-0 text-sm">
-              🔁 Recorrências / fixas cadastradas
-            </Link>
-          )}
+        <div>
+          <h1 className="font-serif text-3xl text-ink">A pagar / Fixos e Recorrentes</h1>
+          <p className="mt-1 text-sm text-sage">
+            O que vence no mês e os cadastros que se repetem: salário, aluguel,
+            assinaturas, parcelas e gastos avulsos — tudo numa tela só.
+          </p>
+          <nav aria-label="Seções" className="mt-3 flex flex-wrap gap-2">
+            <a href="#vencimentos" className="btn-ghost text-sm">Vencimentos do mês</a>
+            <a href="#recorrencias" className="btn-ghost text-sm">🔁 Recorrências cadastradas</a>
+          </nav>
         </div>
 
         {focoRecorrencias && <Recorrencias aoMudar={() => carregar(mes)} abrirInicial />}
@@ -294,7 +290,7 @@ function ContasAPagar() {
           </div>
         )}
 
-        <section className="flex flex-wrap items-center gap-2">
+        <section id="vencimentos" className="flex scroll-mt-24 flex-wrap items-center gap-2">
           <button onClick={() => setMes((m) => addMonthKey(m, -1))} className="btn-ghost" aria-label="Mês anterior">‹</button>
           <span className="min-w-[150px] text-center font-medium text-ink">{tituloMes(mes)}</span>
           <button onClick={() => setMes((m) => addMonthKey(m, 1))} className="btn-ghost" aria-label="Próximo mês">›</button>
@@ -635,7 +631,7 @@ function ContasAPagar() {
           />
         )}
 
-        <Recorrencias aoMudar={() => carregar(mes)} />
+        {!focoRecorrencias && <Recorrencias aoMudar={() => carregar(mes)} />}
 
         <Modal
           aberto={editandoItem !== null}

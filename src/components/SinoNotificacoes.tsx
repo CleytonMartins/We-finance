@@ -223,7 +223,7 @@ export default function SinoNotificacoes() {
     return (
       <li key={`receita-${r.id}`} className="flex items-center gap-2 px-4 py-3">
         <Link
-          href="/a-pagar"
+          href="/vencimentos"
           prefetch={false}
           onClick={() => setAberto(false)}
           className="min-w-0 flex-1"
@@ -254,7 +254,7 @@ export default function SinoNotificacoes() {
       return (
         <li key={`conta-${b.id}`} className="flex items-center gap-2 px-4 py-3">
           <Link
-            href="/a-pagar"
+            href="/vencimentos"
             prefetch={false}
             onClick={() => setAberto(false)}
             className="min-w-0 flex-1"
@@ -517,12 +517,12 @@ export default function SinoNotificacoes() {
             </div>
 
             <Link
-              href="/a-pagar"
+              href="/vencimentos"
               prefetch={false}
               onClick={() => setAberto(false)}
               className="block shrink-0 border-t border-pine/10 px-4 py-3 text-center text-sm font-semibold text-honey-deep hover:bg-pine/[0.03]"
             >
-              Ver em A pagar e A receber
+              Ver em A pagar / Fixos e Recorrentes
             </Link>
           </div>
         </>
