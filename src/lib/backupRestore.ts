@@ -51,6 +51,7 @@
 //   e fechamentos mensais nao estao no arquivo.
 
 import { createHash } from "node:crypto";
+import { converterBackupMeuControle, ehBackupMeuControle } from "./meuControleBackup";
 
 export const FORMATO_BACKUP = "we-finance/v1";
 export const MAX_LINHAS_BACKUP = 250_000;
@@ -563,6 +564,16 @@ export function validarBackup(bruto: unknown): BackupValidado {
     ]);
   }
   if (bruto.formato !== FORMATO_BACKUP) {
+    // Backup do Meu Controle Financeiro: converte fielmente (contas,
+    // cartões, fixas, metas, divisões, pagamentos de fatura, cofrinho)
+    // e valida o resultado pelas mesmas regras.
+    if (ehBackupMeuControle(bruto)) {
+      const convertido = validarBackup(converterBackupMeuControle(bruto));
+      convertido.avisosValidacao.unshift(
+        "Backup do Meu Controle Financeiro convertido: confira a prévia antes de confirmar."
+      );
+      return convertido;
+    }
     throw new BackupInvalidoError([
       `Formato não reconhecido: esperado "${FORMATO_BACKUP}", recebido ${JSON.stringify(bruto.formato ?? null)}. Baixe um backup novo em Minha casa › Seus dados.`,
     ]);
