@@ -8,13 +8,13 @@ import { dataDeHojeSP, lerValorBR, resumirParcelamento, installmentPlanCents } f
 import { faturaDoLancamento, previaParcelasCartao } from "@/lib/cartao";
 import { formatDateBR } from "@/lib/formato";
 import { t, mesPorExtenso, type ChaveI18n } from "@/lib/i18n";
-import { formatarDinheiro, idiomaAtual, moedaAtual } from "@/lib/dinheiro";
+import { formatarDinheiro } from "@/lib/dinheiro";
+import CampoMoeda from "./CampoMoeda";
 
 export type ContaLancamento = { id:string; name:string; type?:string; closingDay?:number|null; dueDay?:number|null; entity?:{id:string;name:string}|null };
 type Categoria = { id:string; name:string; icon:string; isIncome?:boolean };
 type Tipo = "despesa"|"receita"|"transferencia"|"estorno";
 const brl=(v:number)=>formatarDinheiro(v,"neutro");
-const simboloMoeda=()=>new Intl.NumberFormat(idiomaAtual(),{style:"currency",currency:moedaAtual()}).formatToParts(0).find(p=>p.type==="currency")?.value??"R$";
 
 export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicialId?:string;aoSalvar:(m:string)=>void}){
  const [tipo,setTipo]=useState<Tipo>("despesa");
@@ -61,9 +61,9 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
   {tipo==="transferencia"?<TransferirForm contas={contas} deContaIdInicial={contaInicialId} aoSalvar={()=>aoSalvar(t("lancar.sucessoTransferencia"))}/>:
   <form onSubmit={salvar} className="card space-y-4 p-5">
    <div><label className="eyebrow" htmlFor="lf-valor">{t("lancar.quantoFoi")}</label>
-    <div className="flex items-baseline gap-2 rounded-xl border border-pine/15 bg-white/70 px-4 py-3"><span className="font-serif text-2xl text-sage">{simboloMoeda()}</span>
-    <input id="lf-valor" required autoFocus inputMode="decimal" placeholder="0,00" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})} className="w-full bg-transparent font-serif text-4xl text-ink tnum focus:outline-none"/></div>
-    <div className="mt-2 flex gap-2">{[10,50,100].map(v=><button key={v} type="button" onClick={()=>setForm(f=>({...f,amount:((lerValorBR(f.amount)??0)+v).toFixed(2).replace(".",",")}))} className="chip bg-pine/[0.06] text-pine">+{v}</button>)}</div>
+    <div className="rounded-xl border border-pine/15 bg-white/70 px-4 py-3">
+    <CampoMoeda id="lf-valor" required autoFocus valor={form.amount} aoMudar={v=>setForm({...form,amount:v})} className="w-full bg-transparent font-serif text-4xl text-ink tnum focus:outline-none"/></div>
+    <div className="mt-2 flex gap-2">{[10,50,100].map(v=><button key={v} type="button" onClick={()=>setForm(f=>({...f,amount:((lerValorBR(f.amount)??0)+v).toFixed(2)}))} className="chip bg-pine/[0.06] text-pine">+{v}</button>)}</div>
    </div>
    <div><label className="eyebrow" htmlFor="lf-desc">{tipo==="receita"?t("lancar.deOndeVeio"):t("lancar.comOQue")}</label>
    <input id="lf-desc" required={tipo!=="estorno"} placeholder={tipo==="receita"?t("lancar.exSalario"):t("lancar.exMercado")} value={form.description} onChange={e=>setForm({...form,description:e.target.value})} className="input"/></div>

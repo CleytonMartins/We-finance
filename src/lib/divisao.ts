@@ -136,11 +136,15 @@ export function resumirAcerto(itens: ItemAcerto[]): ResumoPessoa[] {
 
 // ---------- Mensagem de WhatsApp ----------
 
-function brl(cents: number): string {
-  // Intl usa espaco nao-quebravel (U+00A0) apos o R$; na mensagem de
-  // WhatsApp e nos testes o espaco comum e' o esperado.
+function brl(cents: number, opcoes: OpcoesMensagem = {}): string {
+  // Moeda escolhida na tela, sem converter o valor. Intl usa espaco
+  // nao-quebravel (U+00A0) apos o simbolo; na mensagem de WhatsApp e
+  // nos testes o espaco comum e' o esperado.
   return (cents / 100)
-    .toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+    .toLocaleString(opcoes.idioma ?? "pt-BR", {
+      style: "currency",
+      currency: opcoes.moeda ?? "BRL",
+    })
     .replace(/\u00a0/g, " ");
 }
 
@@ -165,6 +169,9 @@ export type OpcoesMensagem = {
   // Pix da pessoa: entra quando eu devo para ela.
   pixKeyPessoa?: string | null;
   linkAcompanhamento?: string | null;
+  // Moeda/idioma escolhidos na tela (exibicao, sem converter valores).
+  moeda?: string;
+  idioma?: string;
 };
 
 // Mensagem agregada do mes para uma pessoa. So pendentes entram - o que
@@ -182,14 +189,14 @@ export function mensagemAcertoMes(
   for (const item of pendentes) {
     const sinal = item.direcao === "a_receber" ? "sua parte" : "parte sua comigo";
     linhas.push(
-      `• ${item.descricao} (${dataBR(item.data)}) — total ${brl(item.totalCents)}, ${sinal}: ${brl(item.parteCents)}`
+      `• ${item.descricao} (${dataBR(item.data)}) — total ${brl(item.totalCents, opcoes)}, ${sinal}: ${brl(item.parteCents, opcoes)}`
     );
   }
   linhas.push("");
   if (resumo.saldoCents > 0) {
-    linhas.push(`Saldo do mês: ${brl(resumo.saldoCents)} para você me passar.`);
+    linhas.push(`Saldo do mês: ${brl(resumo.saldoCents, opcoes)} para você me passar.`);
   } else if (resumo.saldoCents < 0) {
-    linhas.push(`Saldo do mês: ${brl(-resumo.saldoCents)} para eu te passar.`);
+    linhas.push(`Saldo do mês: ${brl(-resumo.saldoCents, opcoes)} para eu te passar.`);
   } else {
     linhas.push("Saldo do mês: zerado, ninguém deve nada. 🙌");
   }
@@ -215,7 +222,7 @@ export function mensagemAcertoItem(item: ItemAcerto, opcoes: OpcoesMensagem = {}
   const linhas = [
     abertura,
     "",
-    `• ${item.descricao} (${dataBR(item.data)}) — total ${brl(item.totalCents)}, sua parte: ${brl(item.parteCents)}`,
+    `• ${item.descricao} (${dataBR(item.data)}) — total ${brl(item.totalCents, opcoes)}, sua parte: ${brl(item.parteCents, opcoes)}`,
   ];
   const pix = opcoes.incluirPix
     ? pixDaMensagem(

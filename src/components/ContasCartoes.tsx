@@ -7,6 +7,7 @@
 // Linguagem simples, igual ao resto da tela. O Início não usa isto.
 
 import { useState, type ReactNode } from "react";
+import { avisarSemAcao } from "./AvisoSemAcao";
 import Money from "@/components/Money";
 import ErroBanner from "@/components/ErroBanner";
 import FolhaDetalhe from "@/components/FolhaDetalhe";
@@ -355,19 +356,33 @@ export function FolhaFatura({
                           semCor={item.tipo !== "estorno"}
                         />
                       </span>
-                      {item.tipo === "compra" && !item.legado && (
-                        <button
-                          type="button"
-                          className="btn-ghost px-2 py-1 text-xs"
-                          onClick={() => {
-                            setEstornando(item);
-                            setPagandoFatura(null);
-                            setErro("");
-                          }}
-                        >
-                          Estornar
-                        </button>
-                      )}
+                      {(() => {
+                        const jaEstornado = f.itens
+                          .filter((i) => i.tipo === "estorno" && i.estornoDeId === item.id)
+                          .reduce((soma, i) => soma + Math.abs(i.valor), 0);
+                        const semAcao =
+                          item.tipo === "estorno"
+                            ? "Isso já é o estorno — o dinheiro já voltou para a fatura. Para desfazer, apague este estorno no Extrato."
+                            : item.legado
+                            ? "Este item é de importação antiga (antes do início do controle) e não entra na fatura de verdade — por isso não dá para estornar aqui."
+                            : item.valor - jaEstornado <= 0.001
+                            ? "Esta compra já foi estornada por completo — não há mais valor para devolver."
+                            : null;
+                        return (
+                          <button
+                            type="button"
+                            className="btn-ghost px-2 py-1 text-xs"
+                            onClick={() => {
+                              if (semAcao) return avisarSemAcao(semAcao);
+                              setEstornando(item);
+                              setPagandoFatura(null);
+                              setErro("");
+                            }}
+                          >
+                            Estornar
+                          </button>
+                        );
+                      })()}
                     </li>
                   ))}
                   {f.itens.length === 0 && (
@@ -436,7 +451,7 @@ export function FolhaFatura({
                   >
                     PDF da fatura
                   </a>
-                  {faltaReal > 0 && (
+                  {faltaReal > 0 ? (
                     <button
                       type="button"
                       className="btn-primary"
@@ -448,11 +463,22 @@ export function FolhaFatura({
                     >
                       {pagandoFatura === f.mesFatura ? "Cancelar" : "Pagar fatura"}
                     </button>
-                  )}
-                  {soLegado && (
-                    <span className="self-center text-xs text-sage">
-                      Nada a pagar: só importado antigo.
-                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-ghost text-sm"
+                      onClick={() =>
+                        avisarSemAcao(
+                          soLegado
+                            ? "Nada a pagar: o que resta nesta fatura é só importado antigo, de antes do início do controle."
+                            : f.total > 0
+                            ? "Esta fatura já está paga — não há nada para pagar aqui."
+                            : "Esta fatura não tem compras — não há nada para pagar aqui."
+                        )
+                      }
+                    >
+                      Fatura já paga
+                    </button>
                   )}
                 </div>
 

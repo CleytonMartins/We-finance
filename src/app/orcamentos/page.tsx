@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import CampoMoeda from "@/components/CampoMoeda";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
 import { getJson, postJson, deleteJson, mensagemDeErro } from "@/lib/http";
-import { currency, nomesMeses } from "@/lib/formato";
+import { nomesMeses } from "@/lib/formato";
 import { budgetBarColor, lerValorBR } from "@/lib/rules";
 import Money from "@/components/Money";
 import AcoesDaLinha from "@/components/AcoesDaLinha";
@@ -202,14 +203,11 @@ export default function OrcamentosPage() {
                 </option>
               ))}
             </select>
-            <input
+            <CampoMoeda
               required
-              type="number"
-              step="0.01"
-              min="0"
               placeholder="Valor do mês"
-              value={form.amount}
-              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              valor={form.amount}
+              aoMudar={(v) => setForm({ ...form, amount: v })}
               className="input"
             />
             <button

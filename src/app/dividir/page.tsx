@@ -9,8 +9,10 @@ import Money from "@/components/Money";
 import { getJson, postJson, deleteJson, mensagemDeErro } from "@/lib/http";
 import Modal from "@/components/Modal";
 import { avisarApagado } from "@/components/AvisoDesfazer";
+import { avisarSemAcao } from "@/components/AvisoSemAcao";
 import { formatDateBR, nomesMeses } from "@/lib/formato";
 import { addMonthKey, mesDeHojeSP } from "@/lib/rules";
+import { idiomaAtual, moedaAtual } from "@/lib/dinheiro";
 import {
   linkWhatsApp,
   mensagemAcertoItem,
@@ -180,6 +182,8 @@ function DividirConteudo() {
         pixKey,
         pixKeyPessoa: p.pixKey ?? null,
         linkAcompanhamento: linkAcompanhamento(),
+        moeda: moedaAtual(),
+        idioma: idiomaAtual(),
       }),
     });
     setCopiado(false);
@@ -211,6 +215,8 @@ function DividirConteudo() {
           pixKey,
           pixKeyPessoa: pessoa?.pixKey ?? null,
           linkAcompanhamento: linkAcompanhamento(),
+        moeda: moedaAtual(),
+        idioma: idiomaAtual(),
         }
       ),
     });
@@ -347,13 +353,24 @@ function DividirConteudo() {
                   <button onClick={() => abrirMensagemMes(p)} className="btn-ghost text-sm">
                     Mensagem do mês
                   </button>
-                  {pendentes.length > 0 && (
+                  {pendentes.length > 0 ? (
                     <button
                       onClick={() => marcar({ pessoa: p.pessoa }, true)}
                       disabled={ocupado === p.pessoa}
                       className="btn-primary text-sm disabled:opacity-60"
                     >
                       Marcar tudo como acertado
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() =>
+                        avisarSemAcao(
+                          `Tudo já acertado com ${p.pessoa} neste mês — não há nada pendente para marcar.`
+                        )
+                      }
+                      className="btn-ghost text-sm"
+                    >
+                      Tudo acertado ✓
                     </button>
                   )}
                 </div>

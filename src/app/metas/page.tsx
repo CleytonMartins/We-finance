@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import CampoMoeda from "@/components/CampoMoeda";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
 import { getJson, postJson, deleteJson, mensagemDeErro } from "@/lib/http";
-import { currency, formatDateBR } from "@/lib/formato";
+import { formatDateBR } from "@/lib/formato";
 import { SkeletonLinha } from "@/components/Skeleton";
 import AcoesDaLinha from "@/components/AcoesDaLinha";
 import { dataDeHojeSP, lerValorBR } from "@/lib/rules";
@@ -229,32 +230,23 @@ export default function MetasPage() {
                 </option>
               ))}
             </select>
-            <input
+            <CampoMoeda
               required
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="Objetivo (R$)"
-              value={form.targetAmount}
-              onChange={(e) => setForm({ ...form, targetAmount: e.target.value })}
+              placeholder="Objetivo"
+              valor={form.targetAmount}
+              aoMudar={(v) => setForm({ ...form, targetAmount: v })}
               className="input"
             />
-            <input
-              type="number"
-              step="0.01"
-              min="0"
+            <CampoMoeda
               placeholder="Já guardado"
-              value={form.currentAmount}
-              onChange={(e) => setForm({ ...form, currentAmount: e.target.value })}
+              valor={form.currentAmount}
+              aoMudar={(v) => setForm({ ...form, currentAmount: v })}
               className="input"
             />
-            <input
-              type="number"
-              step="0.01"
-              min="0"
+            <CampoMoeda
               placeholder="Investimento/mês"
-              value={form.monthlyAmount}
-              onChange={(e) => setForm({ ...form, monthlyAmount: e.target.value })}
+              valor={form.monthlyAmount}
+              aoMudar={(v) => setForm({ ...form, monthlyAmount: v })}
               className="input"
             />
             <label className="flex items-center gap-2 text-sm text-sage sm:col-span-2">
@@ -380,12 +372,10 @@ export default function MetasPage() {
               </p>
               <label className="mt-4 block text-sm text-ink">
                 Quanto guardar? (use negativo para tirar)
-                <input
-                  value={valorGuardar}
-                  onChange={(e) => setValorGuardar(e.target.value)}
+                <CampoMoeda
+                  valor={valorGuardar}
+                  aoMudar={setValorGuardar}
                   onKeyDown={(e) => e.key === "Enter" && confirmarGuardar()}
-                  placeholder="Ex.: 500,00"
-                  inputMode="decimal"
                   className="input mt-1 w-full"
                   aria-label="Valor a guardar"
                 />
