@@ -356,8 +356,8 @@ export function FolhaFatura({
             const faltaReal = f.restanteReal ?? f.restante;
             const soLegado = (f.legado ?? 0) > 0 && faltaReal <= 0 && f.restante > 0;
             return (
-              <section key={f.mesFatura} className="card overflow-hidden" aria-label={`Fatura de ${nomeMes(f.mesFatura)}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+              <section key={f.mesFatura} className="card overflow-hidden lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" aria-label={`Fatura de ${nomeMes(f.mesFatura)}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 lg:col-span-2">
                   <div>
                     <p className="font-medium text-ink">Fatura de {nomeMes(f.mesFatura).toLowerCase()}</p>
                     <p className="text-xs text-sage">
@@ -367,7 +367,7 @@ export function FolhaFatura({
                   {chipStatus(f)}
                 </div>
 
-                <ul className="divide-y divide-pine/8 border-t border-pine/8">
+                <ul className="divide-y divide-pine/8 border-t border-pine/8 lg:row-span-2 lg:border-r lg:border-pine/8">
                   {f.itens.map((item) => (
                     <li
                       key={item.id}
@@ -445,6 +445,7 @@ export function FolhaFatura({
 
                 {estornando && f.itens.some((i) => i.id === estornando.id) && (
                   <FolhaDetalhe
+                    tamanho="media"
                     eyebrow="Estorno"
                     titulo="Estornar compra"
                     subtitulo={estornando.descricao}
@@ -464,7 +465,7 @@ export function FolhaFatura({
                 )}
 
                 {/* Composição: compras − estornos = total; já pago + falta = total. */}
-                <dl className="space-y-1 border-t border-pine/8 bg-pine/[0.03] px-4 py-3 text-sm">
+                <dl className="space-y-1 border-t border-pine/8 bg-pine/[0.03] px-4 py-3 text-sm lg:self-start">
                   <div className="flex justify-between gap-3">
                     <dt className="text-sage">Compras</dt>
                     <dd><Money valor={comp.comprasCents / 100} fluxo="neutro" semCor /></dd>
@@ -504,7 +505,7 @@ export function FolhaFatura({
                   )}
                 </dl>
 
-                <div className="flex flex-wrap justify-end gap-2 border-t border-pine/8 px-4 py-3">
+                <div className="flex flex-wrap justify-end gap-2 border-t border-pine/8 px-4 py-3 lg:self-end">
                   <a
                     href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${f.mesFatura}`}
                     className="btn-ghost text-sm"
@@ -544,6 +545,7 @@ export function FolhaFatura({
 
                 {pagandoFatura === f.mesFatura && (
                   <FolhaDetalhe
+                    tamanho="media"
                     eyebrow="Fatura do cartão"
                     titulo={`Pagar fatura de ${nomeMes(f.mesFatura).toLowerCase()}`}
                     subtitulo={cartao.name}

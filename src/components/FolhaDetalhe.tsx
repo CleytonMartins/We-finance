@@ -1,7 +1,9 @@
 "use client";
 
-// Tela sobreposta de detalhe (sheet): tocar numa conta, cartão ou
-// cofrinho abre esta folha por cima da tela, sem trocar de página.
+// Tela sobreposta de detalhe: tocar numa conta, cartão ou cofrinho
+// abre esta janela por cima da tela, sem trocar de página. No
+// celular é folha inferior; no desktop, janela centralizada e larga
+// (900–1100px) para o conteúdo respirar em duas colunas.
 // É a casca única das folhas de detalhe — fatura, movimentos da
 // conta, rendimento do cofrinho e lançamento rápido usam a mesma,
 // para fechar/safe-area/teclado se comportarem igual em todas.
@@ -22,12 +24,17 @@ export default function FolhaDetalhe({
   titulo,
   subtitulo,
   aoFechar,
+  tamanho = "ampla",
   children,
 }: {
   eyebrow?: string;
   titulo: string;
   subtitulo?: ReactNode;
   aoFechar: () => void;
+  /** ampla: detalhe conta/cartão/cofrinho/lançamento (1040px no
+   *  desktop). media: formulário curto sobreposto (720px), para a
+   *  janela de trás continuar dando contexto. */
+  tamanho?: "ampla" | "media";
   children: ReactNode;
 }) {
   const painelRef = useRef<HTMLDivElement>(null);
@@ -91,7 +98,7 @@ export default function FolhaDetalhe({
 
   return (
     <div
-      className="fixed inset-x-0 top-0 z-[70] h-dvh bg-ink/45"
+      className="fixed inset-x-0 top-0 z-[70] flex h-dvh items-end justify-center bg-ink/45 sm:items-center sm:p-6 lg:p-8"
       style={
         visivel
           ? { height: `${visivel.altura}px`, transform: `translateY(${visivel.topo}px)` }
@@ -108,10 +115,14 @@ export default function FolhaDetalhe({
         aria-modal="true"
         aria-label={titulo}
         tabIndex={-1}
-        className="absolute inset-x-0 bottom-0 flex max-h-full flex-col rounded-t-3xl bg-ivory shadow-xl outline-none sm:inset-x-auto sm:bottom-6 sm:right-6 sm:top-16 sm:w-[520px] sm:rounded-3xl"
+        className={`flex max-h-full w-full flex-col rounded-t-3xl bg-ivory shadow-xl outline-none sm:rounded-3xl ${
+          tamanho === "ampla"
+            ? "sm:max-w-[720px] lg:max-w-[1040px]"
+            : "sm:max-w-[640px] lg:max-w-[720px]"
+        }`}
       >
         {/* Cabeçalho fixo: o ✕ nunca some rolando a folha. */}
-        <div className="shrink-0 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:pt-4">
+        <div className="shrink-0 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 sm:pt-5 lg:px-8">
           <div
             aria-hidden="true"
             className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-pine/20 sm:hidden"
@@ -134,7 +145,7 @@ export default function FolhaDetalhe({
         </div>
         <div
           ref={corpoRef}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pb-28 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pb-28 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 sm:pb-6 lg:px-8 lg:pb-8"
           onFocus={(e) => {
             // Com o teclado aberto, traz o campo para a área visível
             // em vez de deixá-lo escondido atrás do teclado.

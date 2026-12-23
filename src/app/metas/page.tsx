@@ -269,7 +269,7 @@ export default function MetasPage() {
 
         {showForm && (
           (editandoId) ? (
-          <FolhaDetalhe eyebrow="Meta" titulo="Editar meta" aoFechar={cancelarEdicao}>
+          <FolhaDetalhe tamanho="media" eyebrow="Meta" titulo="Editar meta" aoFechar={cancelarEdicao}>
             {formularioMeta}
           </FolhaDetalhe>
         ) : (
