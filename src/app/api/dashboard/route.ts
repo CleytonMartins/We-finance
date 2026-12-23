@@ -17,7 +17,10 @@ export async function GET(req: NextRequest) {
     // decorridos, idempotente). Best-effort: taxa fora do ar ou
     // migration ainda nao aplicada nao derrubam o Inicio.
     try {
-      await sincronizarCofrinhos(householdId, session.user.id);
+      await Promise.race([
+        sincronizarCofrinhos(householdId, session.user.id),
+        new Promise((resolve) => setTimeout(resolve, 1200)),
+      ]);
     } catch {
       // segue sem creditar nesta abertura; Contas tenta de novo
     }
