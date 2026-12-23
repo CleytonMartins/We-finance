@@ -32,11 +32,52 @@ colaboração, RLS, Pluggy futuro, assinatura). Produção/Gabriel intocados.
 10. OCR da foto do cupom no aparelho quando não há código legível.
 11. Idioma/moeda de exibição sem converter valores; contador anônimo
     agregado desligável + página de privacidade.
+12. Cofrinho CDI persistido (migration 0033): %CDI, lotes de aporte e
+    créditos diários no banco, com trava anti-duplicação por
+    conta+lote+dia. Ao abrir Início/Contas sincroniza: credita dia útil
+    já decorrido, líquido de IR regressivo por lote, IOF só como
+    estimativa de retirada antes de 30 dias. Taxa oficial do BCB
+    (SGS 12); dia sem taxa publicada entra provisório pela última
+    oficial e reconcilia quando ela sai (feriado estorna). Taxa manual
+    opcional manda; sem taxa nenhuma, nada credita (nunca inventa).
+    Crédito é lançamento de ajuste: move saldo/patrimônio, fora de
+    receita/resultado e do saldo disponível.
+13. Restaurar backup do JSON exportado (Minha casa › Seus dados):
+    validação do arquivo, prévia com contagens por seção
+    (criar/já existe/ignorado com motivo), confirmação explícita e
+    restauração em transação que nunca apaga nem sobrescreve.
+    Idempotente: mesma casa preserva ids; outra casa remapeia ids de
+    forma determinística (restaurar 2× não duplica). Membros do backup
+    não viram login; vínculo Pluggy não volta (conta volta manual).
+    Export agora inclui categorias da casa, contatos das pessoas e
+    tabelas do cofrinho, e a restauração os traz de volta.
+14. i18n EN/ES das telas principais (dicionário tipado, 287 chaves,
+    pt-BR fonte idêntico): navegação, Início, Lançar (4 tipos),
+    Contas/Cartões, Extrato e Minha casa/Ajustes — títulos, botões,
+    rótulos e mensagens principais. Moeda/idioma sem converter valores.
+15. Telefone e Pix por pessoa da divisão (migration 0035): cadastro no
+    Acerto (botão "Telefone e Pix" por pessoa); o WhatsApp abre direto
+    na conversa dela e o Pix da mensagem é o certo conforme quem deve
+    (o meu quando ela deve, o dela quando eu devo).
+16. Conferido e já existia: patrimônio líquido com composição, gráfico
+    de evolução, gastos por categoria e ajuste de saldo neutro
+    (lançamento de ajuste fora de receita/despesa).
 
 ## Restante honesto
-- Cofrinho: persistir %CDI/lotes e creditar rendimento diário automático no
-  banco (lib de cálculo pronta e testada; falta migration + job).
-- Restaurar backup a partir do JSON baixado (exportar já existe).
-- i18n completo das telas EN/ES (seletor e moeda prontos; textos ainda pt-BR).
-- Telefone da pessoa no WhatsApp do acerto e Pix por pessoa.
+- Data de corte D0 (trava de início de uso para dívida antiga não sujar
+  o número do mês): NÃO implementada. Os números do mês já são por mês,
+  mas não há uma data de corte configurável filtrando pendentes/faturas
+  anteriores a ela; fazer isso direito pede mexer nas views agregadas
+  e nos vencidos, com prova própria — não entrou nesta rodada.
+- i18n: parágrafos longos de ajuda, subcomponentes (captura rápida,
+  cartão visual, sino, tour, cofrinho, restaurar backup) e telas fora
+  das principais (A pagar, Dividir, Metas, login etc.) seguem pt-BR;
+  datas dd/mm/aaaa e nomes de conta/categoria são dados do usuário.
+- Migrations 0033/0035 e a restauração de backup foram provadas por
+  typecheck, testes unitários/de rota e build, mas NÃO em banco real
+  nesta rodada (sem Postgres local): antes de considerar fechado,
+  aplicar em banco descartável (verificar-migrations/verificar-rls) e
+  exportar→restaurar conferindo contagens/saldos e a 2ª restauração.
+- Cofrinho: lote inicial nasce na configuração (idade de aportes
+  anteriores não é reconstruída, nada rende retroativo à config).
 - Push real e Open Finance/Pluggy: etapas futuras com receita, como decidido.
