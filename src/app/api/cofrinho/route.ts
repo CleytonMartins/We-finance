@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { handle, readJson, requireHousehold, validate } from "@/lib/api";
-import { estadoCofrinhos, salvarConfigCofrinho } from "@/lib/cofrinhoRepo";
+import { ajustarRendimentoCofrinho, estadoCofrinhos, salvarConfigCofrinho } from "@/lib/cofrinhoRepo";
 
 // GET sincroniza antes de responder: abrir a tela credita os dias
 // uteis decorridos ainda nao creditados (idempotente, ver
@@ -30,5 +30,23 @@ export async function POST(req: NextRequest) {
     const { session, householdId } = await requireHousehold();
     const body = validate(configSchema, await readJson(req));
     return salvarConfigCofrinho(householdId, session.user.id, body);
+  });
+}
+
+
+const ajusteSchema = z.object({
+  accountId: z.string().min(1, "obrigatorio"),
+  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data invalida"),
+  valorRealCents: z.number().int().min(0).max(100_000_000_00).nullable().optional(),
+  desfazer: z.boolean().optional(),
+});
+
+// PUT ajusta o rendimento de um dia pelo valor real do banco (ou
+// desfaz, voltando ao calculado preservado).
+export async function PUT(req: NextRequest) {
+  return handle(async () => {
+    const { session, householdId } = await requireHousehold();
+    const body = validate(ajusteSchema, await readJson(req));
+    return ajustarRendimentoCofrinho(householdId, session.user.id, body);
   });
 }
