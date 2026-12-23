@@ -2,7 +2,7 @@
 // fatura principal do card compacto, abas da folha de fatura e a
 // composição que tem que bater ao centavo. Sem I/O: a tela só desenha.
 
-export type ContaAgrupavel = { id: string; type: string };
+export type ContaAgrupavel = { id: string; type?: string | null };
 
 export type GruposContas<T extends ContaAgrupavel> = {
   /** Conta corrente, poupança, dinheiro, VA/VR e outros. */

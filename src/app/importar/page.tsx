@@ -8,9 +8,10 @@ import { getJson, postJson, mensagemDeErro } from "@/lib/http";
 import { parseCSV, parseAmount, parseDateBR } from "@/lib/csv";
 import { parseOfx, pareceOfx, type LinhaOfx } from "@/lib/ofx";
 import Money from "@/components/Money";
+import OpcoesContasAgrupadas from "@/components/OpcoesContas";
 import ImportarModelo from "./ImportarModelo";
 
-type Account = { id: string; name: string; entity?: { name: string } | null };
+type Account = { id: string; name: string; type?: string; entity?: { id: string; name: string } | null };
 
 const NADA = "-1"; // "sem coluna" nos selects de mapeamento
 
@@ -253,11 +254,7 @@ export default function ImportarPage() {
                 <label htmlFor="conta" className="eyebrow">Importar para a conta</label>
                 <select id="conta" value={accountId} onChange={(e) => setAccountId(e.target.value)} className="input">
                   <option value="" disabled>Escolher conta</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}{a.entity ? ` (${a.entity.name})` : ""}
-                    </option>
-                  ))}
+                  <OpcoesContasAgrupadas contas={accounts} />
                 </select>
                 {accounts.length === 0 && (
                   <p className="text-xs text-sage">

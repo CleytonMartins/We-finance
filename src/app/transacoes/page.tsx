@@ -24,6 +24,7 @@ import { faturaDoLancamento, previaParcelasCartao } from "@/lib/cartao";
 import AcoesDaLinha from "@/components/AcoesDaLinha";
 import { avisarSemAcao } from "@/components/AvisoSemAcao";
 import Money from "@/components/Money";
+import OpcoesContasAgrupadas from "@/components/OpcoesContas";
 import DivisaoForm, { payloadDivisao, type ParticipanteForm } from "@/components/DivisaoForm";
 import { agruparLancamentosPorDia } from "@/lib/inicio";
 import { idiomaAtual } from "@/lib/dinheiro";
@@ -351,12 +352,7 @@ function TransacoesLista() {
               <option value="" disabled>
                 {tr("comum.conta")}
               </option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                  {a.entity ? ` (${a.entity.name})` : ""}
-                </option>
-              ))}
+              <OpcoesContasAgrupadas contas={accounts} />
             </select>
             <select
               value={form.categoryId}
