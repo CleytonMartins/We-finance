@@ -381,3 +381,13 @@ Base: **#22** 3.0 (paridade + modernização) · **#23** `.gitignore` cobre
 - **Migrations:** ordenadas 0033–0047 no fork; **0040, 0041 e 0043 são só-do-clone e não devem ir à produção**; a 0037 tem UPDATE em massa e pede revisão cuidadosa.
 - **Pronto para mergear:** mergeando a pilha em ordem (#22 → #52), o resultado final é a árvore validada acima; o deploy do Vercel dele sobe a partir da main dele ao mergear. Rollback do lado do clone: tag `rollback-2026-12-25-pre-reupload` (fork).
 - **Nada foi mergeado no upstream nesta rodada** — tudo segue em PR draft para code review do Gabriel.
+
+## Gate de migrations/CI (2026-12-25) — o que está verde e o que espera decisão
+
+- **test, audit, secret-scan: verdes** nos PRs atualizados. **Build local da ponta: OK** (typecheck limpo, 855/855 testes unitários).
+- **Vercel (check):** aparece "fail" com a mensagem *Authorization required to deploy* — é a autorização do dono do time Vercel para deploy de PR vindo de fork, não erro de código.
+- **migrations:** o gate de cadeia + seed (2x) **passou** depois da correção da migration 0040 (categorias da casa de teste com sufixo "(teste)"; sem isso o seed do gate falhava com erro 21000). Falta só a **régua Família Exemplo**, com 3 divergências que são **conflito de regra entre a paridade Meu Controle e a régua do Gabriel** — não é bug de integração; precisa da decisão dele sobre qual regra vale:
+  1. **Fixa pendente no resultado do mês:** régua espera despesa 4.660 (pendentes fora); a 3.0 conta as fixas geradas do mês (Luz 250 + Internet 120) → 5.030 (e resultado 3.970 × 4.340).
+  2. **Compra no dia do fechamento (15/12, fechamento dia 15):** régua espera a compra de R$ 200 na fatura que vence em janeiro (total 1.050); a regra do Meu Controle joga compra do dia do fechamento para a fatura seguinte → janeiro fica 850.
+  - Todo o resto da régua bate: receita, a pagar dezembro, disponível, cofrinho fora, limite, patrimônio e acerto.
+- Se o Gabriel decidir pela régua, ajustamos as duas regras na 3.0; se decidir pela paridade, atualiza-se a régua. Não mexemos em nenhuma das duas sem o veredito dele.
