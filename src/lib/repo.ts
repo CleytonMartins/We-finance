@@ -73,6 +73,7 @@ import {
   type LancamentoReparo,
 } from "./reparo";
 import {
+  acertoDoDashboard,
   dividirValorCents,
   partesPorParcela,
   reduzirSplitsPorEstorno,
@@ -4290,7 +4291,7 @@ export async function dashboardMonth(householdId: string, month: string, userId?
       : null;
   // Se a onda falhar primeiro, o erro do saldo nao vira unhandled.
   saldoP?.catch(() => undefined);
-  const [overviewRows, aporteRows, contas, meses, ultimos, fixasRows, cartoes, setup, inicioControle] =
+  const [overviewRows, aporteRows, contas, meses, ultimos, fixasRows, cartoes, setup, inicioControle, acertoRes] =
     await Promise.all([
       sql`
         SELECT o.*, u.name AS owner_name
@@ -4335,6 +4336,10 @@ export async function dashboardMonth(householdId: string, month: string, userId?
       estadoSetup(householdId, userId),
       // D0 na onda: era uma consulta sequencial no fim, depois de tudo.
       inicioControleDaCasa(householdId),
+      // F5b (upstream #54): o acerto do mes viaja junto neste payload,
+      // com falha isolada - se quebrar, acertoErro=true e os numeros
+      // carregam com banner; some a segunda chamada a /api/dividir.
+      acertoDoDashboard(() => acertoDoMes(householdId, month)),
     ]);
 
   const aportePorDono = new Map<string | null, number>(
@@ -4467,6 +4472,9 @@ export async function dashboardMonth(householdId: string, month: string, userId?
       })),
     },
     ultimosLancamentos: ultimos,
+    // F5b: resumo do acerto do mes (null sem pendencia) + flag de erro.
+    acerto: acertoRes.acerto,
+    acertoErro: acertoRes.acertoErro,
     // Resumo de fatura por cartao (leve, sem itens) para o card Faturas.
     cartoes,
     // Saldo comprometido e primeiros passos (1.4.0). O saldo e' uma
