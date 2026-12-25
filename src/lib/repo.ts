@@ -4339,7 +4339,7 @@ export async function dashboardMonth(householdId: string, month: string, userId?
       // F5b (upstream #54): o acerto do mes viaja junto neste payload,
       // com falha isolada - se quebrar, acertoErro=true e os numeros
       // carregam com banner; some a segunda chamada a /api/dividir.
-      acertoDoDashboard(() => acertoDoMes(householdId, month)),
+      acertoDoDashboard(async () => acertoDoMes(householdId, month) as Promise<{ pessoas: { aReceber: number; aPagar: number }[] }>),
     ]);
 
   const aportePorDono = new Map<string | null, number>(
