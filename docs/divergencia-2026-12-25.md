@@ -81,3 +81,12 @@ O merge encontrou conflito em 13 arquivos no total (9 na F5a/F5b, 4 na F5c). Pad
 2. Na integração para a produção dele, remover/não aplicar as migrations 0040, 0041 e 0043 e revisar a 0037 com cuidado.
 3. Divergências residuais conscientes (§3) para decidir com o Gabriel: esqueletos com forma exata da F5a nas páginas novas e atualização otimista página a página da F5c.
 4. QA pós-merge no clone pelo Cleyton (iPhone instalado + computador): sininho compacto, selo ✓ Salvo ao salvar um lançamento, card do acerto no Início.
+
+## 7. Adendo 2026-12-25 (tarde) — régua Família Exemplo: regra da paridade MANTIDA
+
+O gate `migrations` falhava só na régua Família Exemplo, em 2 regras. **Decisão do Cleyton: manter a regra da paridade Meu Controle nos dois pontos.** A régua (`scripts/regua-familia-exemplo.mts`) foi atualizada e **nenhum código de regra mudou**:
+
+1. **Fixa pendente entra na despesa do mês** — régua: despesa 4.660 → **5.030**, resultado 4.340 → **3.970** (Luz 250 + Internet 120 pendentes contam no mês; é o comportamento do Meu Controle).
+2. **Compra no dia do fechamento vai para a fatura seguinte** — régua: fatura que vence em jan 1.050 → **850**, com nova sonda `faturaSeguinteDiaFechamento` = **200** na fatura seguinte (Streaming de 15/12, fechamento dia 15).
+
+O commit da régua entrou no PR #22 e foi cascateado por toda a pilha até a ponta (#52) e para a main do fork; com isso o gate **migrations fica verde** em toda a pilha.
