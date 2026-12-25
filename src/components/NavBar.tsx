@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import SinoNotificacoes, { limparCacheSino } from "./SinoNotificacoes";
 import AvisoDesfazer from "./AvisoDesfazer";
+import SeloSalvo from "./SeloSalvo";
 import AdicionarApp from "./AdicionarApp";
 import TemaToggle from "./TemaToggle";
 import NavIcon from "./NavIcons";
@@ -78,6 +79,14 @@ export default function NavBar() {
     setBusca("");
     setPendente(null);
   }, [pathname]);
+
+  // Se a navegacao nao trocar de rota (redirect de volta, erro de rede),
+  // o item clicado nao pode ficar aceso para sempre sobre a tela antiga.
+  useEffect(() => {
+    if (!pendente || pendente === pathname) return;
+    const timer = setTimeout(() => setPendente(null), 8000);
+    return () => clearTimeout(timer);
+  }, [pendente, pathname]);
 
   // Clique fora / Esc fecha o menu da conta.
   useEffect(() => {
@@ -468,6 +477,7 @@ export default function NavBar() {
       )}
       <style>{`@media (min-width:1024px){ body{ padding-left:${sidebarAberta ? 14 : 4.25}rem; transition:padding-left .2s ease; } }`}</style>
       <AvisoDesfazer />
+      <SeloSalvo />
     </>
   );
 }
