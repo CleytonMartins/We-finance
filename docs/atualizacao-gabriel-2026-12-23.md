@@ -328,3 +328,16 @@ Base: **#22** 3.0 (paridade + modernização) · **#23** `.gitignore` cobre
    4 Contexto (voltar fecha folha, olhinho, vencimentos agrupados),
    5 Acessibilidade (contraste, alvo de toque 44px, tablet),
    6 Desktop (busca global Ctrl/Cmd+K, atalhos, lote).
+
+---
+
+## Atualização 2026-12-25 — pilha de PRs atualizada contra a main atual
+
+- **Relatório de divergência completo:** `docs/divergencia-2026-12-25.md` (clone × produção, conflito a conflito, migrations e pendências).
+- **Upstream integrado:** a main do Gabriel avançou com #23 (.gitignore), #53 (F5a), #54 (F5b) e #55 (F5c). Todos os PRs draft da 3.0 (#22 e #24–#52) foram **atualizados contra essa main nova** em 2026-12-25: a pilha foi reempilhada em ordem, sem conflito com a main, e a ponta (#52) está **idêntica em árvore** à main do fork do clone (commit `cfe82b6`), que passou em **860/860 testes, typecheck e build** e está no ar no clone.
+- **F5b portada de verdade:** `dashboardMonth` devolve `acerto`/`acertoErro` no mesmo payload (`acertoDoDashboard`); o Início não chama mais `/api/dividir` e mostra banner com "Tentar de novo" se o acerto falhar.
+- **F5c integrada:** núcleo integral (`salvo.ts`, `SeloSalvo`, disparo central no `http.ts`, montado na NavBar) + atualização otimista em Dividir/Regras. Divergência residual consciente: otimista item a item das páginas antigas não portado (páginas do fork têm fluxo próprio com Desfazer); esqueletos com a forma exata da F5a idem (comportamento coberto por `EstadoLista`/Pacotes 1–2).
+- **Sininho compacto integrado:** seções com +/− (A pagar/A receber/novidades) unidas ao cache por usuário+casa do Pacote 1, sem perder nenhum dos dois.
+- **Migrations:** ordenadas 0033–0047 no fork; **0040, 0041 e 0043 são só-do-clone e não devem ir à produção**; a 0037 tem UPDATE em massa e pede revisão cuidadosa.
+- **Pronto para mergear:** mergeando a pilha em ordem (#22 → #52), o resultado final é a árvore validada acima; o deploy do Vercel dele sobe a partir da main dele ao mergear. Rollback do lado do clone: tag `rollback-2026-12-25-pre-reupload` (fork).
+- **Nada foi mergeado no upstream nesta rodada** — tudo segue em PR draft para code review do Gabriel.
