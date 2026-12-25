@@ -142,6 +142,38 @@ Muse é apresentada para aprovação antes de realizar.
   clicável com troca rápida e **+ Nova categoria** dentro. PDF/Pagar na
   faixa da fatura do mês, cada fatura com seus botões.
 
+### Dashboard (visões interativas)
+- Tópico próprio no menu (sidebar do computador e Mais do celular, ícone de
+  gráfico), separado do Início — o Início continua como estava. Abas de
+  visões: **Visão geral, Categorias, Contas e cartões, Cofrinho e metas,
+  Recorrências, Fluxo e projeção**.
+- Filtros de período (mês / 3 / 6 / 12 meses), navegação mês a mês e
+  **comparativo com o período anterior** de mesmo tamanho: variação % nos
+  cards, tracejado na evolução e traço âmbar nas categorias/contas.
+- Gráficos: evolução mês a mês, gastos por categoria líquido de estornos
+  (% das saídas), contas, cartões com uso do limite, cofrinho com
+  rendimento, metas com progresso, recorrências com contador de parcelas,
+  fluxo acumulado diário e projeção de 6 meses (fixas + parcelas).
+  **Drill-down:** tocar em qualquer gráfico/card abre a composição com os
+  lançamentos daquele recorte, sem sair da tela, com atalho para o Extrato.
+- **Rótulos de dados em todos os gráficos** (eixo Y com valores e grade,
+  valor sobre cada barra, escalas 0 · metade · máximo, 0% · 50% · 100% do
+  limite nos cartões, dia do mês no eixo X do fluxo) e **caixinha de
+  detalhes** própria (não o `title` nativo): hover/foco no computador;
+  no celular o primeiro toque fixa a caixinha e o segundo abre a
+  composição (✕/Esc/rolar fecha). A caixinha mostra os microdados do ponto
+  (ex.: no fluxo, entradas/saídas/resultado do dia e acumulado; na
+  categoria, gasto, anterior, variação, nº de lançamentos, média e % das
+  saídas; no cartão, fatura a pagar/aberta com fechamento/vencimento,
+  futuras, limite e disponível) e uma explicação curta de como o número é
+  calculado. O fluxo acumulado completa os dias sem movimento carregando o
+  acumulado, sem distorcer o calendário.
+- Correção de navegação: um redirect antigo `/dashboard` → `/inicio`
+  interceptava a página nova (o menu acendia sem sair do Início, no celular
+  e no computador); removido, com teste de regressão garantindo que nenhum
+  item de menu é origem de redirect. A rota nova entrou na matriz de
+  isolamento entre casas.
+
 ## 5. Extrato, PDF e importação
 
 - **Um Extrato só** (saiu o item duplicado "Gerar extrato"): busca sem acento
@@ -254,6 +286,7 @@ Muse é apresentada para aprovação antes de realizar.
 | Meta | Guardar \| Tirar | Prévia, limite no servidor, Desfazer |
 | Lançar/Editar | + Nova categoria | Cria na hora já selecionada, ícone sugerido pelo nome |
 | Extrato | Busca + filtros + Exportar (4 modos) | Prévia de itens/total antes de gerar |
+| Dashboard | Período (mês/3/6/12) + comparativo anterior | Rótulos, caixinha de detalhes e drill-down em todos os gráficos |
 | Casa | Contador anônimo liga/desliga | Interruptor real por casa |
 | Conta | Convite único por e-mail | Hash, 7 dias, uso único; define a própria senha |
 | Desktop | Sidebar recolhida só ícones | Preferência salva; explicações voltam ao expandir |
@@ -303,23 +336,30 @@ Base: **#22** 3.0 (paridade + modernização) · **#23** `.gitignore` cobre
 | #46 | Fix: faixa de valor ausente não esvazia o Extrato |
 | #47 | Extrato unificado (PDF/CSV/imprimir) |
 | #48 | Exportar claro em 4 modos, fatura completa |
+| #49 | Esta documentação consolidada para code review |
+| #50 | Dashboard: visões interativas com comparativo e drill-down |
+| #51 | Fix: menu do Dashboard navega para a página de visões |
+| #52 | Dashboard: rótulos de eixo/valor e caixinha de detalhes |
 
 ## 13. Validação
 
 - Números reais do Meu Controle importados no clone bateram ao centavo
   (disponível, faturas por cartão, entrou/saiu/resultado, cofrinho,
   patrimônio) após as correções de D0, futuro/fixa gerada e tipos de conta.
-- Suíte no clone: **821/821 testes**, typecheck limpo, build e deploy de
-  produção do clone com sucesso (migration roda no build e falha o deploy
-  se der erro). Provas visuais em 390px e 1280/1440px com dados fictícios.
+- Suíte no clone: **827/827 testes** (após Dashboard + rótulos/tooltips),
+  typecheck limpo, build e deploy de produção do clone com sucesso
+  (migration roda no build e falha o deploy se der erro). Provas visuais em
+  390px e 1280/1440px com dados fictícios.
 - Caveats honestos: SQL novo de busca/resumo do Extrato não foi provado
-  contra banco descartável; i18n EN/ES cobre as telas principais (ajudas
+  contra banco descartável; os rótulos/tooltips do Dashboard foram
+  conferidos por construção e testes (sem prova visual local no ambiente de
+  build — conferir no clone); i18n EN/ES cobre as telas principais (ajudas
   longas e telas secundárias seguem pt-BR); D0 ainda não é editável na tela;
   RLS/bypass é o item de segurança nº 1 antes de abrir para mais gente.
 
 ## 14. O que falta decidir (Cleyton + Gabriel)
 
-1. Aprovar a 3.0 assim ou apontar ajustes (code review das PRs #22–#48).
+1. Aprovar a 3.0 assim ou apontar ajustes (code review das PRs #22–#52).
 2. Promoção: staging antes de produção, matriz RLS em CI, Pluggy só em
    teste, migração de histórico conferida ao centavo em staging, remover
    migrations só-do-clone (0040/0041/0043), manter limite de 2 membros/casa.
