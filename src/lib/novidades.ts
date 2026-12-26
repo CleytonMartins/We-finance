@@ -98,3 +98,14 @@ export function novidadesNaoLidas(
 ): boolean {
   return lidas !== versao;
 }
+
+/**
+ * Novidade ainda nao lida comeca expandida para a pessoa ver; depois de
+ * lida, a secao nasce recolhida e o +/- do cabecalho reabre quando quiser.
+ */
+export function novidadesComecamAbertas(
+  lidas: string | null,
+  versao: string = VERSAO_ATUAL,
+): boolean {
+  return novidadesNaoLidas(lidas, versao);
+}

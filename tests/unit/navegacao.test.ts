@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ABAS_MOBILE,
   GRUPOS_MAIS,
   GRUPOS_SIDEBAR,
+  ITEM_DASHBOARD,
   ITEM_LANCAR,
   ITENS_MAIS,
   ROTAS_PREFETCH_IDLE,
@@ -42,6 +44,21 @@ describe("navegacao - abas do celular", () => {
     expect(new Set(hrefs).size).toBe(hrefs.length);
     for (const item of ITENS_MAIS) expect(hrefs).toContain(item.href);
     for (const aba of ABAS_MOBILE) expect(hrefs).toContain(aba.href);
+  });
+
+  it("Dashboard e topico proprio no Mais e na sidebar, sem redirect interceptando", () => {
+    expect(ITENS_MAIS.map((i) => i.href)).toContain("/dashboard");
+    expect(GRUPOS_SIDEBAR.flatMap((g) => g.itens.map((i) => i.href))).toContain("/dashboard");
+    expect(itemNavAtivo(ITEM_DASHBOARD, "/dashboard")).toBe(true);
+    expect(itemNavAtivo(ITEM_DASHBOARD, "/inicio")).toBe(false);
+    // Regressao: /dashboard era apelido antigo do Inicio; o redirect no
+    // next.config interceptava a pagina nova e o menu acendia sem navegar.
+    const config = readFileSync(new URL("../../next.config.mjs", import.meta.url), "utf8");
+    expect(config).not.toMatch(/source:\s*["']\/dashboard["']/);
+    // Nenhum item de menu pode ser origem de redirect.
+    for (const item of [...ABAS_MOBILE, ITEM_LANCAR, ...ITENS_MAIS]) {
+      expect(config).not.toContain(`source: "${item.href}"`);
+    }
   });
 
   it("todo item tem icone e rotulo simples traduzido", () => {

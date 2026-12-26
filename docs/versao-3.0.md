@@ -102,3 +102,5 @@ Massa de dados para testar todas as simulações: divisões Casa/Pessoal/PJ; con
 6. Acerto: cobrar no WhatsApp, marcar acertado, excluir lançamento/acerto com Desfazer.
 
 - Cofrinho: cada crédito de rendimento pode ser ajustado pelo valor real creditado pelo banco, preservando calculado, diferença e Desfazer.
+
+> Atualização consolidada de 23/12/2026 (desktop, fatura, PDF, pacotes 1 e 2, mapa de PRs): ver `docs/atualizacao-gabriel-2026-12-23.md`.

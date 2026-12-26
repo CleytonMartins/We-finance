@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import Money from "@/components/Money";
@@ -25,14 +25,17 @@ import {
   CHAVE_NOVIDADES_LIDAS,
   NOVIDADES_3_0,
   VERSAO_ATUAL,
+  novidadesComecamAbertas,
   novidadesNaoLidas,
 } from "@/lib/novidades";
 
 // Sininho: vencidos + proximos 7 dias reais PRIMEIRO (prioridade), em
 // secao "A pagar"; receitas fixas/salario a receber na mesma janela em
 // secao SEPARADA "A receber", com botao "Recebi" que credita a conta;
-// novidades da versao DEPOIS. Badge conta pagar + receber; novidade nao
-// lida ganha pontinho discreto. Pagar rapido de conta ja existia e fica.
+// novidades da versao DEPOIS. Cada secao e compacta e recolhe/expande pelo
+// +/- do cabecalho; atualizacao nao lida comeca aberta e, depois de lida,
+// nasce recolhida. Badge conta pagar + receber; novidade nao lida ganha
+// pontinho discreto. Pagar rapido de conta ja existia e fica.
 // Painel rolavel por dentro, com cabecalho/rodape fixos, sem cobrir a barra
 // de abas nem estourar a tela (safe-area dos dois lados).
 //
@@ -121,14 +124,17 @@ export default function SinoNotificacoes() {
   const [recebendo, setRecebendo] = useState<string | null>(null);
   const [novidadeNova, setNovidadeNova] = useState(false);
   const [novidadesAbertas, setNovidadesAbertas] = useState(false);
+  const [pagarAberto, setPagarAberto] = useState(true);
+  const [receberAberto, setReceberAberto] = useState(true);
 
   useEffect(() => {
     try {
-      setNovidadeNova(
-        novidadesNaoLidas(window.localStorage.getItem(CHAVE_NOVIDADES_LIDAS)),
-      );
+      const lidas = window.localStorage.getItem(CHAVE_NOVIDADES_LIDAS);
+      setNovidadeNova(novidadesNaoLidas(lidas));
+      setNovidadesAbertas(novidadesComecamAbertas(lidas));
     } catch {
       setNovidadeNova(false);
+      setNovidadesAbertas(false);
     }
   }, []);
 
@@ -264,28 +270,37 @@ export default function SinoNotificacoes() {
   function linhaReceita(item: ItemReceitaSino) {
     const r = item.receita;
     return (
-      <li key={`receita-${r.id}`} className="flex items-center gap-2 px-4 py-3">
+      <li key={`receita-${r.id}`} className="flex items-center gap-2 px-3 py-2.5">
         <Link
           href="/vencimentos"
           prefetch={false}
           onClick={() => setAberto(false)}
-          className="min-w-0 flex-1"
+          className="flex min-w-0 flex-1 items-center justify-between gap-2"
         >
-          <p className="truncate text-sm font-medium text-ink">{r.descricao}</p>
-          <p className={`text-xs ${item.dias < 0 ? "font-semibold text-clay" : "text-sage"}`}>
-            {textoStatusReceita(item)}
-            {r.conta ? ` · cai em ${r.conta}` : ""}
-          </p>
-          <p className="mt-0.5 text-sm font-semibold tnum text-pine">
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-medium leading-tight text-ink">
+              {r.descricao}
+            </span>
+            <span
+              className={`mt-0.5 block truncate text-[0.7rem] leading-tight ${
+                item.dias < 0 ? "font-semibold text-clay" : "text-sage"
+              }`}
+            >
+              {textoStatusReceita(item)}
+              {r.conta ? ` · cai em ${r.conta}` : ""}
+            </span>
+          </span>
+          <span className="shrink-0 text-[0.82rem] font-semibold tnum text-pine">
             <Money valor={r.valor} fluxo="entrada" />
-          </p>
+          </span>
         </Link>
         <button
           disabled={recebendo === r.id}
           onClick={() => receberRapido(r.id)}
-          className="shrink-0 rounded-lg bg-honey px-3 py-1.5 text-xs font-semibold text-pine-deep transition-opacity disabled:opacity-60"
+          aria-label={`Marcar ${r.descricao} como recebida`}
+          className="shrink-0 rounded-lg bg-honey px-2.5 py-1.5 text-xs font-semibold text-pine-deep transition-opacity disabled:opacity-60"
         >
-          {recebendo === r.id ? "Recebendo..." : "Recebi"}
+          {recebendo === r.id ? "..." : "Recebi"}
         </button>
       </li>
     );
@@ -295,28 +310,37 @@ export default function SinoNotificacoes() {
     if (item.tipo === "conta") {
       const b = item.conta;
       return (
-        <li key={`conta-${b.id}`} className="flex items-center gap-2 px-4 py-3">
+        <li key={`conta-${b.id}`} className="flex items-center gap-2 px-3 py-2.5">
           <Link
             href="/vencimentos"
             prefetch={false}
             onClick={() => setAberto(false)}
-            className="min-w-0 flex-1"
+            className="flex min-w-0 flex-1 items-center justify-between gap-2"
           >
-            <p className="truncate text-sm font-medium text-ink">{b.name}</p>
-            <p className={`text-xs ${item.dias < 0 ? "font-semibold text-clay" : "text-sage"}`}>
-              {textoStatus(item)}
-              {b.entity?.name ? ` · ${b.entity.name}` : ""}
-            </p>
-            <p className="mt-0.5 text-sm font-semibold tnum text-ink">
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium leading-tight text-ink">
+                {b.name}
+              </span>
+              <span
+                className={`mt-0.5 block truncate text-[0.7rem] leading-tight ${
+                  item.dias < 0 ? "font-semibold text-clay" : "text-sage"
+                }`}
+              >
+                {textoStatus(item)}
+                {b.entity?.name ? ` · ${b.entity.name}` : ""}
+              </span>
+            </span>
+            <span className="shrink-0 text-[0.82rem] font-semibold tnum text-ink">
               <Money valor={b.amount} fluxo="saida" />
-            </p>
+            </span>
           </Link>
           <button
             disabled={pagando === b.id}
             onClick={() => pagarRapido(b.id)}
-            className="shrink-0 rounded-lg bg-pine px-3 py-1.5 text-xs font-semibold text-cream transition-opacity disabled:opacity-60"
+            aria-label={`Pagar ${b.name} agora`}
+            className="shrink-0 rounded-lg bg-pine px-2.5 py-1.5 text-xs font-semibold text-cream transition-opacity disabled:opacity-60"
           >
-            {pagando === b.id ? "Pagando..." : "Pagar agora"}
+            {pagando === b.id ? "..." : "Pagar"}
           </button>
         </li>
       );
@@ -328,19 +352,88 @@ export default function SinoNotificacoes() {
           href="/contas#cartoes"
           prefetch={false}
           onClick={() => setAberto(false)}
-          className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-pine/[0.03]"
+          className="flex items-center justify-between gap-2 px-3 py-2.5 hover:bg-pine/[0.03]"
         >
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-ink">Fatura {f.cartao}</p>
-            <p className={`text-xs ${item.dias < 0 ? "font-semibold text-clay" : "text-sage"}`}>
+            <p className="truncate text-sm font-medium leading-tight text-ink">
+              Fatura {f.cartao}
+            </p>
+            <p
+              className={`mt-0.5 truncate text-[0.7rem] leading-tight ${
+                item.dias < 0 ? "font-semibold text-clay" : "text-sage"
+              }`}
+            >
               {textoStatus(item)}
             </p>
           </div>
-          <span className="shrink-0 text-sm font-semibold tnum text-ink">
+          <span className="shrink-0 text-[0.82rem] font-semibold tnum text-ink">
             <Money valor={f.valor} fluxo="saida" />
           </span>
         </Link>
       </li>
+    );
+  }
+
+  function sinal(aberta: boolean) {
+    return (
+      <span
+        aria-hidden="true"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-pine/15 bg-pine/[0.04] text-base font-semibold leading-none text-honey-deep"
+      >
+        {aberta ? "−" : "+"}
+      </span>
+    );
+  }
+
+  function cabecalhoSecao({
+    id,
+    titulo,
+    detalhe,
+    total,
+    fluxo,
+    aberta,
+    alternar,
+    destaque,
+  }: {
+    id: string;
+    titulo: ReactNode;
+    detalhe: string;
+    total: number;
+    fluxo: "entrada" | "saida";
+    aberta: boolean;
+    alternar: () => void;
+    destaque?: boolean;
+  }) {
+    return (
+      <button
+        type="button"
+        aria-expanded={aberta}
+        aria-controls={id}
+        aria-label={`${aberta ? "Ocultar" : "Expandir"} ${detalhe}`}
+        onClick={alternar}
+        className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+      >
+        <span className="min-w-0 flex-1">
+          <span
+            className={`block truncate text-[0.78rem] font-bold uppercase tracking-[0.12em] ${
+              destaque ? "text-pine" : "text-ink"
+            }`}
+          >
+            {titulo}
+          </span>
+          <span className="mt-0.5 block truncate text-[0.7rem] leading-tight text-sage">
+            {detalhe}
+          </span>
+        </span>
+        <span
+          className={`shrink-0 text-[0.82rem] font-bold tnum ${
+            fluxo === "entrada" ? "text-pine" : "text-ink"
+          }`}
+        >
+          <Money valor={total} fluxo={fluxo} />
+        </span>
+        {sinal(aberta)}
+      </button>
     );
   }
 
@@ -392,49 +485,24 @@ export default function SinoNotificacoes() {
             aria-label="Vencimentos e recebimentos"
             className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+4.25rem)] z-50 flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-9.5rem)] flex-col overflow-hidden rounded-2xl border border-pine/10 bg-cream text-ink shadow-hero sm:inset-x-auto sm:right-4 sm:w-96"
           >
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-pine/10 px-4 py-3">
-              <div>
-                <p className="eyebrow">Vencimentos e recebimentos</p>
-                {nPagar > 0 && (
-                  <p className="mt-1 text-xs leading-snug text-sage">
-                    <span className="font-semibold text-ink">A pagar:</span>{" "}
-                    {resumo.vencidos > 0 && (
-                      <span className="font-semibold text-clay">
-                        {resumo.vencidos} vencida{resumo.vencidos === 1 ? "" : "s"}
-                      </span>
-                    )}
-                    {resumo.vencidos > 0 && resumo.proximos > 0 && " · "}
-                    {resumo.proximos > 0 &&
-                      `${resumo.proximos} nos próximos 7 dias`}
-                    {" · total "}
-                    <span className="font-semibold tnum text-ink">
-                      <Money valor={resumo.totalValor} fluxo="saida" />
-                    </span>
-                  </p>
-                )}
-                {nReceber > 0 && (
-                  <p className="mt-0.5 text-xs leading-snug text-sage">
-                    <span className="font-semibold text-pine">A receber:</span>{" "}
-                    {resumoReceitas.atrasadas > 0 && (
-                      <span className="font-semibold text-clay">
-                        {resumoReceitas.atrasadas} atrasada
-                        {resumoReceitas.atrasadas === 1 ? "" : "s"}
-                      </span>
-                    )}
-                    {resumoReceitas.atrasadas > 0 && resumoReceitas.proximas > 0 && " · "}
-                    {resumoReceitas.proximas > 0 &&
-                      `${resumoReceitas.proximas} nos próximos 7 dias`}
-                    {" · total "}
-                    <span className="font-semibold tnum text-pine">
-                      <Money valor={resumoReceitas.totalValor} fluxo="entrada" />
-                    </span>
-                  </p>
-                )}
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-pine/10 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-sm font-bold leading-tight text-ink">🔔 Avisos</p>
+                <p className="mt-0.5 truncate text-[0.7rem] leading-tight text-sage">
+                  {n === 0
+                    ? "Nada vencendo ou a receber em 7 dias"
+                    : [
+                        nPagar > 0 ? `${nPagar} a pagar` : null,
+                        nReceber > 0 ? `${nReceber} a receber` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                </p>
               </div>
               <button
                 onClick={() => setAberto(false)}
                 aria-label="Fechar"
-                className="rounded-full p-1.5 text-sage transition-colors hover:bg-pine/5 hover:text-ink"
+                className="shrink-0 rounded-full p-1.5 text-sage transition-colors hover:bg-pine/5 hover:text-ink"
               >
                 <NavIcon nome="fechar" tamanho={17} />
               </button>
@@ -442,105 +510,162 @@ export default function SinoNotificacoes() {
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {carregando && n === 0 ? (
-                <div className="space-y-3 px-4 py-4" aria-busy="true">
+                <div className="space-y-2 px-3 py-3" aria-busy="true">
                   <div className="h-9 animate-pulse rounded-md bg-pine/10" />
                   <div className="h-9 animate-pulse rounded-md bg-pine/10" />
                 </div>
               ) : n === 0 ? (
-                <p className="px-4 py-6 text-center text-sm text-sage">
+                <p className="px-3 py-4 text-center text-sm text-sage">
                   {erro
                     ? "Não consegui conferir agora. Tente de novo em instantes."
-                    : "Nada a pagar nem a receber nos próximos 7 dias."}
+                    : "Nada a pagar nem a receber nos próximos 7 dias. 🎉"}
                 </p>
               ) : (
                 <>
-                {nPagar > 0 && (
-                  <p className="px-4 pb-0 pt-3 text-[0.72rem] font-bold uppercase tracking-[0.14em] text-ink">
-                    A pagar
-                  </p>
-                )}
-                {grupos.map((grupo) => (
-                  <div key={grupo.chave}>
-                    <div className="flex items-baseline justify-between px-4 pb-1 pt-3">
-                      <p
-                        className={`text-[0.68rem] font-semibold uppercase tracking-[0.14em] ${
-                          grupo.chave === "vencidos" ? "text-clay" : "text-sage"
-                        }`}
-                      >
-                        {grupo.titulo}
-                      </p>
-                      <p className="text-xs font-semibold tnum text-ink/70">
-                        <Money valor={grupo.total} fluxo="saida" />
-                      </p>
-                    </div>
-                    <ul className="divide-y divide-pine/[0.07]">{grupo.itens.map(linha)}</ul>
-                  </div>
-                ))}
-                {nReceber > 0 && (
-                  <div className={nPagar > 0 ? "mt-1 border-t border-pine/10" : ""}>
-                    <p className="px-4 pb-0 pt-3 text-[0.72rem] font-bold uppercase tracking-[0.14em] text-pine">
-                      A receber
-                    </p>
-                    {gruposReceitas.map((grupo) => (
-                      <div key={grupo.chave}>
-                        <div className="flex items-baseline justify-between px-4 pb-1 pt-3">
-                          <p
-                            className={`text-[0.68rem] font-semibold uppercase tracking-[0.14em] ${
-                              grupo.chave === "atrasadas" ? "text-clay" : "text-sage"
-                            }`}
-                          >
-                            {grupo.titulo}
-                          </p>
-                          <p className="text-xs font-semibold tnum text-pine/80">
-                            <Money valor={grupo.total} fluxo="entrada" />
-                          </p>
+                  {nPagar > 0 && (
+                    <section aria-label="A pagar">
+                      {cabecalhoSecao({
+                        id: "sino-a-pagar",
+                        titulo: "⏰ A pagar",
+                        detalhe: [
+                          resumo.vencidos > 0
+                            ? `${resumo.vencidos} vencida${resumo.vencidos === 1 ? "" : "s"}`
+                            : null,
+                          resumo.proximos > 0
+                            ? `${resumo.proximos} nos próximos 7 dias`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · "),
+                        total: resumo.totalValor,
+                        fluxo: "saida",
+                        aberta: pagarAberto,
+                        alternar: () => setPagarAberto((v) => !v),
+                      })}
+                      {pagarAberto && (
+                        <div id="sino-a-pagar" className="pb-1">
+                          {grupos.map((grupo) => (
+                            <div key={grupo.chave}>
+                              <div className="flex items-baseline justify-between px-3 pb-0.5 pt-1.5">
+                                <p
+                                  className={`text-[0.65rem] font-semibold uppercase tracking-[0.13em] ${
+                                    grupo.chave === "vencidos" ? "text-clay" : "text-sage"
+                                  }`}
+                                >
+                                  {grupo.titulo}
+                                </p>
+                                <p className="text-[0.7rem] font-semibold tnum text-ink/60">
+                                  <Money valor={grupo.total} fluxo="saida" />
+                                </p>
+                              </div>
+                              <ul className="divide-y divide-pine/[0.07]">
+                                {grupo.itens.map(linha)}
+                              </ul>
+                            </div>
+                          ))}
                         </div>
-                        <ul className="divide-y divide-pine/[0.07]">
-                          {grupo.itens.map(linhaReceita)}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                      )}
+                    </section>
+                  )}
+
+                  {nReceber > 0 && (
+                    <section
+                      aria-label="A receber"
+                      className={nPagar > 0 ? "border-t border-pine/10" : ""}
+                    >
+                      {cabecalhoSecao({
+                        id: "sino-a-receber",
+                        titulo: "💰 A receber",
+                        detalhe: [
+                          resumoReceitas.atrasadas > 0
+                            ? `${resumoReceitas.atrasadas} atrasada${resumoReceitas.atrasadas === 1 ? "" : "s"}`
+                            : null,
+                          resumoReceitas.proximas > 0
+                            ? `${resumoReceitas.proximas} nos próximos 7 dias`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · "),
+                        total: resumoReceitas.totalValor,
+                        fluxo: "entrada",
+                        aberta: receberAberto,
+                        alternar: () => setReceberAberto((v) => !v),
+                        destaque: true,
+                      })}
+                      {receberAberto && (
+                        <div id="sino-a-receber" className="pb-1">
+                          {gruposReceitas.map((grupo) => (
+                            <div key={grupo.chave}>
+                              <div className="flex items-baseline justify-between px-3 pb-0.5 pt-1.5">
+                                <p
+                                  className={`text-[0.65rem] font-semibold uppercase tracking-[0.13em] ${
+                                    grupo.chave === "atrasadas" ? "text-clay" : "text-sage"
+                                  }`}
+                                >
+                                  {grupo.titulo}
+                                </p>
+                                <p className="text-[0.7rem] font-semibold tnum text-pine/70">
+                                  <Money valor={grupo.total} fluxo="entrada" />
+                                </p>
+                              </div>
+                              <ul className="divide-y divide-pine/[0.07]">
+                                {grupo.itens.map(linhaReceita)}
+                              </ul>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  )}
                 </>
               )}
+
               {erro && n > 0 && (
-                <p className="px-4 py-2 text-center text-xs text-clay">
+                <p className="px-3 py-2 text-center text-xs text-clay">
                   Não consegui atualizar agora; mostrando a última conferência.
                 </p>
               )}
 
-              <div className="border-t border-pine/10 px-4 py-3">
+              <section aria-label="Novas atualizações" className="border-t border-pine/10">
                 <button
                   type="button"
                   aria-expanded={novidadesAbertas}
+                  aria-controls="sino-novidades"
+                  aria-label={`${novidadesAbertas ? "Ocultar" : "Expandir"} todas as atualizações da versão ${VERSAO_ATUAL}`}
                   onClick={() => {
                     setNovidadesAbertas((v) => !v);
                     marcarNovidadesLidas();
                   }}
-                  className="flex w-full items-center justify-between gap-3 text-left"
+                  className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
                 >
-                  <span>
-                    <span className="block text-sm font-semibold text-ink">
-                      ✨ Novas atualizações · versão {VERSAO_ATUAL}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[0.78rem] font-bold uppercase tracking-[0.12em] text-ink">
+                      ✨ Novas atualizações
                     </span>
-                    <span className="mt-0.5 block text-xs text-sage">
-                      {novidadeNova
-                        ? "Toque para ver tudo o que mudou nesta versão."
-                        : "Tudo o que mudou nesta versão."}
+                    <span className="mt-0.5 block truncate text-[0.7rem] leading-tight text-sage">
+                      Versão {VERSAO_ATUAL} · {NOVIDADES_3_0.length} melhorias ·{" "}
+                      {novidadeNova ? "nova" : "lida"}
                     </span>
                   </span>
-                  <span aria-hidden="true" className="shrink-0 text-honey-deep">
-                    {novidadesAbertas ? "−" : "+"}
-                  </span>
+                  {novidadeNova && (
+                    <span className="shrink-0 rounded-full bg-honey px-2 py-0.5 text-[0.65rem] font-bold text-pine-deep">
+                      nova
+                    </span>
+                  )}
+                  {sinal(novidadesAbertas)}
                 </button>
                 {novidadesAbertas && (
-                  <>
-                    <ul className="mt-3 space-y-3">
+                  <div id="sino-novidades" className="px-3 pb-3">
+                    <ul className="space-y-2">
                       {NOVIDADES_3_0.map((item) => (
-                        <li key={item.titulo}>
-                          <p className="text-sm font-semibold text-ink">{item.titulo}</p>
-                          <p className="mt-0.5 text-xs leading-relaxed text-sage">
+                        <li
+                          key={item.titulo}
+                          className="rounded-xl border border-pine/[0.08] bg-white/45 px-3 py-2.5"
+                        >
+                          <p className="text-[0.82rem] font-semibold leading-tight text-ink">
+                            {item.titulo}
+                          </p>
+                          <p className="mt-1 text-[0.72rem] leading-relaxed text-sage">
                             {item.texto}
                           </p>
                         </li>
@@ -554,16 +679,16 @@ export default function SinoNotificacoes() {
                     >
                       Ver a documentação completa da 3.0
                     </Link>
-                  </>
+                  </div>
                 )}
-              </div>
+              </section>
             </div>
 
             <Link
               href="/vencimentos"
               prefetch={false}
               onClick={() => setAberto(false)}
-              className="block shrink-0 border-t border-pine/10 px-4 py-3 text-center text-sm font-semibold text-honey-deep hover:bg-pine/[0.03]"
+              className="block shrink-0 border-t border-pine/10 px-3 py-2.5 text-center text-sm font-semibold text-honey-deep hover:bg-pine/[0.03]"
             >
               Ver em A pagar / Fixos e Recorrentes
             </Link>

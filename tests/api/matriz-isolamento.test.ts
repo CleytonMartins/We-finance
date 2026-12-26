@@ -124,6 +124,7 @@ vi.mock("@/lib/repo", () => ({
   ajustarSaldo: vi.fn(),
   salvarContatoPessoa: vi.fn(),
 }));
+vi.mock("@/lib/dashboardVisoes", () => ({ visoesDashboard: vi.fn().mockResolvedValue({}) }));
 vi.mock("@/lib/cofrinhoRepo", () => ({
   estadoCofrinhos: vi.fn(),
   salvarConfigCofrinho: vi.fn(),
@@ -200,6 +201,8 @@ import {
   DELETE as DELETE_REGRAS,
 } from "@/app/api/regras/route";
 import { GET as GET_RELATORIOS } from "@/app/api/relatorios/route";
+import { GET as GET_VISOES } from "@/app/api/visoes/route";
+import { visoesDashboard } from "@/lib/dashboardVisoes";
 import { POST as POST_SYNC } from "@/app/api/sync/route";
 import { POST as POST_IMPORTAR } from "@/app/api/transacoes/importar/route";
 import { POST as POST_PREVIEW } from "@/app/api/transacoes/importar/preview/route";
@@ -268,6 +271,7 @@ const MATRIZ: Record<string, string[]> = {
   orcamentos: ["ler", "criar/editar (upsert)", "apagar"],
   regras: ["ler", "criar", "editar", "apagar"],
   relatorios: ["ler"],
+  visoes: ["ler (dashboard, casa da sessao)"],
   "sino/receitas": ["ler (receitas fixas a receber da propria casa)"],
   sync: ["criar (sync Pluggy, allowlist)"],
   transacoes: ["ler", "criar", "editar"],
@@ -672,6 +676,8 @@ describe("@security matriz cross-household: escopo sempre e' a casa da sessao", 
     expect(repo.monthlySummary).toHaveBeenCalledWith(CASA_A, expect.anything(), RECURSO_B);
     expect((await GET_MEMBROS()).status).toBe(200);
     expect(repo.listHouseholdMembers).toHaveBeenCalledWith(CASA_A);
+    expect((await GET_VISOES(req("GET", "visoes?mes=2026-12&meses=6"))).status).toBe(200);
+    expect(visoesDashboard).toHaveBeenCalledWith(CASA_A, "2026-12", 6);
   });
 
   it("GET /api/casa e POST /api/casa (setup/pix) so mexem na casa da sessao", async () => {
