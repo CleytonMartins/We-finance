@@ -10,6 +10,7 @@ import Money from "./Money";
 import ErroBanner from "./ErroBanner";
 import OpcoesContasAgrupadas from "./OpcoesContas";
 import { avisarSemAcao } from "./AvisoSemAcao";
+import { BotaoPreviaPdf } from "./PreviaPdf";
 
 export type ItemFatura = {
   id: string;
@@ -405,12 +406,13 @@ export default function CartaoVisual({
                   </strong>
                 </span>
                 <span className="flex flex-wrap gap-2">
-                  <a
+                  <BotaoPreviaPdf
                     href={`/api/extrato/exportar?formato=pdf&escopo=fatura&contaId=${cartao.id}&mesFatura=${f.mesFatura}`}
                     className="btn-ghost text-sm"
+                    titulo={`Fatura — ${cartao.name} · ${f.mesFatura}`}
                   >
                     PDF da fatura
-                  </a>
+                  </BotaoPreviaPdf>
                   {f.restante > 0 ? (
                     <button
                       type="button"

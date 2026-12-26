@@ -17,6 +17,7 @@ import { resumoMovimentos, rotuloMovimento } from "@/lib/contasCartoes";
 import { FolhaLancamento, type LancamentoDetalheDados } from "@/components/DetalheLancamento";
 import { apagarLancamento } from "@/lib/apagarLancamento";
 import EditarLancamentoFolha from "@/components/EditarLancamento";
+import { BotaoPreviaPdf } from "@/components/PreviaPdf";
 
 export type ContaDetalhe = {
   id: string;
@@ -205,12 +206,13 @@ export function FolhaConta({
         <button type="button" className="btn-ghost" onClick={aoEditar}>
           Editar conta
         </button>
-        <a
+        <BotaoPreviaPdf
           className="btn-ghost"
+          titulo={`Extrato — ${conta.name}`}
           href={`/api/extrato/exportar?formato=pdf&escopo=conta&contaId=${encodeURIComponent(conta.id)}&atalho=tudo`}
         >
           Extrato em PDF
-        </a>
+        </BotaoPreviaPdf>
       </div>
 
       {cofrinho && (
