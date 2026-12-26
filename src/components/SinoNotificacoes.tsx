@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
 import Link from "next/link";
 import Money from "@/components/Money";
 import NavIcon from "@/components/NavIcons";
@@ -8,6 +9,7 @@ import { getJson, postJson } from "@/lib/http";
 import {
   agruparReceitasSino,
   agruparSino,
+  chaveCacheSino,
   contaEhAlerta,
   faturasAlerta,
   receitaEhAlerta,
@@ -42,8 +44,15 @@ import {
 type DadosSino = { contas: ContaAlerta[]; faturas: FaturaAlerta[]; receitas: ReceitaAlerta[]; em: number };
 
 const TTL_MS = 60_000;
-let cache: DadosSino | null = null;
-let emVoo: Promise<DadosSino> | null = null;
+// Cache POR usuario+casa (Pacote 1): trocar de conta no mesmo aparelho
+// nao pode mostrar os vencimentos da casa anterior. Sair limpa tudo.
+const caches = new Map<string, DadosSino>();
+const emVoo = new Map<string, Promise<DadosSino>>();
+
+export function limparCacheSino() {
+  caches.clear();
+  emVoo.clear();
+}
 
 function hojeISO(): string {
   const agora = new Date();
@@ -51,28 +60,32 @@ function hojeISO(): string {
   return `${agora.getFullYear()}-${pad(agora.getMonth() + 1)}-${pad(agora.getDate())}`;
 }
 
-function buscarDados(): Promise<DadosSino> {
+function buscarDados(chave: string): Promise<DadosSino> {
+  const cache = caches.get(chave);
   if (cache && Date.now() - cache.em < TTL_MS) return Promise.resolve(cache);
-  if (emVoo) return emVoo;
-  emVoo = Promise.all([
+  const voo = emVoo.get(chave);
+  if (voo) return voo;
+  const promessa = Promise.all([
     getJson<ContaAlerta[]>("/api/contas-a-pagar"),
     getJson<{ cartoes: Parameters<typeof faturasAlerta>[0] }>("/api/cartoes?leve=1"),
     postJson<ReceitaAlerta[]>("/api/sino/receitas", {}),
   ])
     .then(([contas, cartoes, receitas]) => {
       const hoje = hojeISO();
-      cache = {
+      const dados: DadosSino = {
         contas: (contas ?? []).filter(contaEhAlerta),
         faturas: faturasAlerta(cartoes?.cartoes ?? [], hoje),
         receitas: (receitas ?? []).filter((r) => receitaEhAlerta(r, hoje)),
         em: Date.now(),
       };
-      return cache;
+      caches.set(chave, dados);
+      return dados;
     })
     .finally(() => {
-      emVoo = null;
+      if (emVoo.get(chave) === promessa) emVoo.delete(chave);
     });
-  return emVoo;
+  emVoo.set(chave, promessa);
+  return promessa;
 }
 
 function textoStatus(item: ItemSino): string {
@@ -94,8 +107,14 @@ function textoStatusReceita(item: ItemReceitaSino): string {
 }
 
 export default function SinoNotificacoes() {
-  const [dados, setDados] = useState<DadosSino | null>(cache);
-  const [carregando, setCarregando] = useState(!cache);
+  const { data: sessao, status } = useSession();
+  const chave = chaveCacheSino(
+    (sessao?.user as { id?: string } | undefined)?.id,
+    (sessao?.user as { householdId?: string | null } | undefined)?.householdId
+  );
+  const chaveRef = useRef<string | null>(null);
+  const [dados, setDados] = useState<DadosSino | null>(null);
+  const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState(false);
   const [aberto, setAberto] = useState(false);
   const [pagando, setPagando] = useState<string | null>(null);
@@ -121,21 +140,40 @@ export default function SinoNotificacoes() {
   }
 
   const carregar = useCallback(() => {
-    if (!cache) setCarregando(true);
-    buscarDados()
+    if (!chave) return;
+    if (!caches.get(chave)) setCarregando(true);
+    buscarDados(chave)
       .then((d) => {
+        // Resposta de outra conta/casa (troca no meio do voo) nao entra.
+        if (chaveRef.current !== chave) return;
         setDados(d);
         setErro(false);
       })
-      .catch(() => setErro(true)) // sino nunca quebra a navegacao
-      .finally(() => setCarregando(false));
-  }, []);
+      .catch(() => {
+        if (chaveRef.current === chave) setErro(true);
+      }) // sino nunca quebra a navegacao
+      .finally(() => {
+        if (chaveRef.current === chave) setCarregando(false);
+      });
+  }, [chave]);
+
+  // Troca de conta/casa (ou sair): zera o que esta na tela na hora e so
+  // mostra o cache DAQUELA identidade.
+  useEffect(() => {
+    chaveRef.current = chave;
+    if (status === "unauthenticated") limparCacheSino();
+    setDados(chave ? caches.get(chave) ?? null : null);
+    setCarregando(!!chave && !caches.get(chave));
+    setAberto(false);
+  }, [chave, status]);
 
   // Carga inicial em idle: o sino nao pode disputar rede/pool com os
   // dados da tela que a pessoa abriu (Inicio). Abrir o sino antes
   // disso carrega na hora (efeito do `aberto` abaixo). Com cache
   // fresco nem agenda.
   useEffect(() => {
+    if (!chave) return;
+    const cache = caches.get(chave);
     if (cache && Date.now() - cache.em < TTL_MS) return;
     let idleId: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -150,12 +188,13 @@ export default function SinoNotificacoes() {
       }
       if (timer) clearTimeout(timer);
     };
-  }, [carregar]);
+  }, [carregar, chave]);
 
   // Ao abrir, se o cache ja venceu, confere de novo (sem piscar a lista).
   useEffect(() => {
-    if (aberto && (!cache || Date.now() - cache.em >= TTL_MS)) carregar();
-  }, [aberto, carregar]);
+    const cache = chave ? caches.get(chave) : undefined;
+    if (aberto && chave && (!cache || Date.now() - cache.em >= TTL_MS)) carregar();
+  }, [aberto, carregar, chave]);
 
   useEffect(() => {
     if (!aberto) return;
@@ -187,9 +226,11 @@ export default function SinoNotificacoes() {
     setPagando(id);
     try {
       await postJson("/api/contas-a-pagar", { id, pagar: true });
-      if (cache) {
-        cache = { ...cache, contas: cache.contas.filter((c) => c.id !== id) };
-        setDados(cache);
+      const cache = chave ? caches.get(chave) : undefined;
+      if (chave && cache) {
+        const novo = { ...cache, contas: cache.contas.filter((c) => c.id !== id) };
+        caches.set(chave, novo);
+        setDados(novo);
       }
     } catch {
       setErro(true);
@@ -207,9 +248,11 @@ export default function SinoNotificacoes() {
         pago: true,
         data: hojeISO(),
       });
-      if (cache) {
-        cache = { ...cache, receitas: cache.receitas.filter((r) => r.id !== id) };
-        setDados(cache);
+      const cache = chave ? caches.get(chave) : undefined;
+      if (chave && cache) {
+        const novo = { ...cache, receitas: cache.receitas.filter((r) => r.id !== id) };
+        caches.set(chave, novo);
+        setDados(novo);
       }
     } catch {
       setErro(true);

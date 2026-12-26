@@ -470,33 +470,35 @@ export function PagarFaturaForm({
   contas,
   aoSalvar,
   aoCancelar,
-  aoErrar,
 }: {
   cartao: CartaoResumo;
   fatura: Fatura;
   contas: ContaSimples[];
   aoSalvar: () => void;
   aoCancelar: () => void;
-  aoErrar: (m: string) => void;
+  /** Legado: o erro agora mora dentro do formulario (Pacote 1). */
+  aoErrar?: (m: string) => void;
 }) {
   const origens = contas.filter((c) => c.id !== cartao.id);
   const [deContaId, setDeContaId] = useState(origens[0]?.id ?? "");
   const [valor, setValor] = useState(String(fatura.restante));
   const [data, setData] = useState(dataDeHojeSP());
   const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (salvando) return;
     const v = lerValorBR(valor);
     if (v == null || v <= 0) {
-      aoErrar("Informe o valor do pagamento.");
+      setErro("Informe o valor do pagamento.");
       return;
     }
     if (!deContaId) {
-      aoErrar("Escolha de qual conta sai o pagamento.");
+      setErro("Escolha de qual conta sai o pagamento.");
       return;
     }
+    setErro("");
     setSalvando(true);
     try {
       await postJson("/api/cartoes", {
@@ -508,7 +510,7 @@ export function PagarFaturaForm({
       });
       aoSalvar();
     } catch (err) {
-      aoErrar(mensagemDeErro(err));
+      setErro(mensagemDeErro(err));
     } finally {
       setSalvando(false);
     }
@@ -516,6 +518,16 @@ export function PagarFaturaForm({
 
   return (
     <form onSubmit={handleSubmit} className="grid gap-3 border-t border-pine/8 bg-pine/[0.03] px-5 py-4 sm:grid-cols-3">
+      {erro && (
+        <div className="sm:col-span-3">
+          <ErroBanner
+            mensagem={erro}
+            aoTentarDeNovo={() =>
+              handleSubmit({ preventDefault: () => {} } as React.FormEvent)
+            }
+          />
+        </div>
+      )}
       <label className="text-sm">
         <span className="mb-1 block text-sage">Pagar com</span>
         <select value={deContaId} onChange={(e) => setDeContaId(e.target.value)} className="input w-full">
@@ -552,13 +564,13 @@ export function EstornoForm({
   fatura,
   aoSalvar,
   aoCancelar,
-  aoErrar,
 }: {
   item: ItemFatura;
   fatura: Fatura;
   aoSalvar: () => void;
   aoCancelar: () => void;
-  aoErrar: (m: string) => void;
+  /** Legado: o erro agora mora dentro do formulario (Pacote 1). */
+  aoErrar?: (m: string) => void;
 }) {
   const jaEstornado = fatura.itens
     .filter((i) => i.tipo === "estorno" && i.estornoDeId === item.id)
@@ -567,19 +579,21 @@ export function EstornoForm({
   const [valor, setValor] = useState(String(maximo));
   const [data, setData] = useState(dataDeHojeSP());
   const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (salvando) return;
     const v = lerValorBR(valor);
     if (v == null || v <= 0) {
-      aoErrar("Informe o valor que o banco devolveu.");
+      setErro("Informe o valor que o banco devolveu.");
       return;
     }
     if (v > maximo + 0.001) {
-      aoErrar("O estorno não pode passar do valor que falta estornar desta compra.");
+      setErro("O estorno não pode passar do valor que falta estornar desta compra.");
       return;
     }
+    setErro("");
     setSalvando(true);
     try {
       await postJson("/api/estornos", {
@@ -589,7 +603,7 @@ export function EstornoForm({
       });
       aoSalvar();
     } catch (err) {
-      aoErrar(mensagemDeErro(err));
+      setErro(mensagemDeErro(err));
     } finally {
       setSalvando(false);
     }
@@ -597,6 +611,16 @@ export function EstornoForm({
 
   return (
     <form onSubmit={handleSubmit} className="grid gap-3 border-t border-pine/8 bg-pine/[0.03] px-5 py-4 sm:grid-cols-3">
+      {erro && (
+        <div className="sm:col-span-3">
+          <ErroBanner
+            mensagem={erro}
+            aoTentarDeNovo={() =>
+              handleSubmit({ preventDefault: () => {} } as React.FormEvent)
+            }
+          />
+        </div>
+      )}
       <p className="text-sm text-ink sm:col-span-3">
         Estornar <strong>{item.descricao}</strong> — o banco devolveu o dinheiro (compra
         cancelada, por exemplo). O valor sai da fatura e não conta como receita.

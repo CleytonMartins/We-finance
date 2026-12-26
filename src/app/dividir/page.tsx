@@ -109,6 +109,7 @@ function DividirConteudo() {
   } | null>(null);
   const [editandoContato, setEditandoContato] = useState<Pessoa | null>(null);
   const [contatoForm, setContatoForm] = useState({ telefone: "", pixKey: "" });
+  const [erroContato, setErroContato] = useState("");
   const [fonteMensagem, setFonteMensagem] = useState<
     { tipo: "mes"; pessoa: Pessoa } | { tipo: "item"; item: Item } | null
   >(null);
@@ -277,12 +278,14 @@ function DividirConteudo() {
   }
 
   function abrirContato(p: Pessoa) {
+    setErroContato("");
     setEditandoContato(p);
     setContatoForm({ telefone: p.telefone ?? "", pixKey: p.pixKey ?? "" });
   }
 
   async function salvarContato() {
     if (!editandoContato) return;
+    setErroContato("");
     setOcupado(`contato:${editandoContato.pessoa}`);
     try {
       await postJson("/api/dividir/contato", {
@@ -294,7 +297,8 @@ function DividirConteudo() {
       await load();
       setErro("");
     } catch (e) {
-      setErro(mensagemDeErro(e));
+      // Dentro do modal do contato, nao atras dele (Pacote 1).
+      setErroContato(mensagemDeErro(e));
     } finally {
       setOcupado(null);
     }
@@ -329,7 +333,7 @@ function DividirConteudo() {
             <h1 className="font-serif text-3xl text-ink">Dividir gastos</h1>
             <p className="mt-1 text-sm text-sage">Quem deve quem — o acerto do mês, pessoa por pessoa.</p>
           </div>
-          <Link href="/novo" className="btn-primary">+ Lançar dividido</Link>
+          <Link href="/novo?dividir=1" className="btn-primary">+ Lançar dividido</Link>
         </div>
 
         <ErroBanner mensagem={erro} />
@@ -375,7 +379,7 @@ function DividirConteudo() {
               Ao lançar um gasto, escolha "Dividir com alguém" e a parte de cada pessoa aparece
               aqui para o acerto.
             </p>
-            <Link href="/novo" className="btn-primary mt-4 inline-block">Lançar um gasto dividido</Link>
+            <Link href="/novo?dividir=1" className="btn-primary mt-4 inline-block">Lançar um gasto dividido</Link>
           </section>
         )}
 
@@ -589,6 +593,9 @@ function DividirConteudo() {
           aoFechar={() => !ocupado && setEditandoContato(null)}
         >
           <div className="space-y-3">
+            {erroContato && (
+              <ErroBanner mensagem={erroContato} aoTentarDeNovo={salvarContato} />
+            )}
             <label className="block text-sm text-ink/80">
               Telefone (WhatsApp)
               <input

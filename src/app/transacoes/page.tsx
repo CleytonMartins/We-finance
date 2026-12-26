@@ -92,6 +92,7 @@ function TransacoesLista() {
   const [estornando, setEstornando] = useState<Transaction | null>(null);
   const [estornoForm, setEstornoForm] = useState({ valor: "", data: dataDeHojeSP() });
   const [salvandoEstorno, setSalvandoEstorno] = useState(false);
+  const [erroEstorno, setErroEstorno] = useState("");
   // Linha tocada: folha de detalhe sobreposta (o que e, acoes, motivos).
   const [detalhe, setDetalhe] = useState<Transaction | null>(null);
   const [editandoTransferencia, setEditandoTransferencia] = useState<Transaction | null>(null);
@@ -101,9 +102,10 @@ function TransacoesLista() {
     if (!estornando || salvandoEstorno) return;
     const valor = lerValorBR(estornoForm.valor);
     if (valor == null || valor <= 0) {
-      setErro(tr("extrato.erroValorDevolvido"));
+      setErroEstorno(tr("extrato.erroValorDevolvido"));
       return;
     }
+    setErroEstorno("");
     setSalvandoEstorno(true);
     try {
       await postJson("/api/estornos", {
@@ -115,7 +117,8 @@ function TransacoesLista() {
       await load();
       setErro("");
     } catch (err) {
-      setErro(mensagemDeErro(err));
+      // Dentro da folha do estorno, nao atras dela (Pacote 1).
+      setErroEstorno(mensagemDeErro(err));
     } finally {
       setSalvandoEstorno(false);
     }
@@ -528,6 +531,14 @@ function TransacoesLista() {
         {estornando && (
           <FolhaDetalhe tamanho="media" eyebrow="Estorno" titulo="Estornar compra" aoFechar={() => setEstornando(null)}>
           <form onSubmit={confirmarEstorno} className="grid gap-3">
+            {erroEstorno && (
+              <ErroBanner
+                mensagem={erroEstorno}
+                aoTentarDeNovo={() =>
+                  confirmarEstorno({ preventDefault: () => {} } as React.FormEvent)
+                }
+              />
+            )}
             <p className="text-sm text-ink">
               Estornar <strong>{estornando.description}</strong> — o banco devolveu o dinheiro
               (compra cancelada, por exemplo). O valor sai da fatura do cartão, o acerto de quem
@@ -720,7 +731,7 @@ function TransacoesLista() {
                         {t.type === "expense" && t.account?.type === "CARTAO" && (
                           <button
                             onClick={() => {
-                              setEstornando(t);
+                              setErroEstorno(""); setEstornando(t);
                               setEstornoForm({ valor: String(Math.abs(t.amount)), data: dataDeHojeSP() });
                               setErro("");
                                                       }}
@@ -796,7 +807,7 @@ function TransacoesLista() {
           aoEstornar={
             detalhe.type === "expense" && detalhe.account?.type === "CARTAO"
               ? () => {
-                  setEstornando(detalhe);
+                  setErroEstorno(""); setEstornando(detalhe);
                   setEstornoForm({ valor: String(Math.abs(detalhe.amount)), data: dataDeHojeSP() });
                   setErro("");
                               }

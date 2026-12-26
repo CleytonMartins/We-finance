@@ -194,6 +194,27 @@ export function filtrarGruposNav(
     .filter((grupo) => grupo.itens.length > 0);
 }
 
+/**
+ * Estado inicial do Lancar vindo de deep link (Pacote 1):
+ * /novo?modo=transferir abre ja em Transferencia (botao Transferir do
+ * Extrato); /novo?dividir=1 abre despesa com a divisao ativa (botao
+ * "+ Lancar dividido"). Antes os parametros eram ignorados e a tela
+ * abria como lancamento comum.
+ */
+export function estadoInicialLancar(params: {
+  get: (chave: string) => string | null;
+}): { tipo: "despesa" | "transferencia"; dividir: boolean } {
+  const modo = (params.get("modo") ?? "").toLowerCase();
+  const dividirParam = (params.get("dividir") ?? "").toLowerCase();
+  const dividir = dividirParam === "1" || dividirParam === "true" || dividirParam === "sim";
+  return {
+    tipo: !dividir && (modo === "transferir" || modo === "transferencia")
+      ? "transferencia"
+      : "despesa",
+    dividir,
+  };
+}
+
 /** Item ativo tambem pelas rotas antigas da mesma tela. */
 export function itemNavAtivo(item: ItemNav, caminho: string | null | undefined): boolean {
   return caminho === item.href || (item.aliases?.includes(caminho ?? "") ?? false);

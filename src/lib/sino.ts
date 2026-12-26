@@ -270,3 +270,16 @@ export function resumoReceitasSino(grupos: GrupoReceitasSino[]): {
     totalValor: grupos.reduce((s, g) => s + g.total, 0),
   };
 }
+
+/**
+ * Chave do cache do sininho: usuario + casa (Pacote 1). Sem identidade
+ * completa nao ha cache - trocar de conta no mesmo aparelho nunca mostra
+ * os vencimentos da casa anterior, nem por 60s.
+ */
+export function chaveCacheSino(
+  userId: string | null | undefined,
+  householdId: string | null | undefined
+): string | null {
+  if (!userId || !householdId) return null;
+  return `${userId}:${householdId}`;
+}
