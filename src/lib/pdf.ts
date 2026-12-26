@@ -393,18 +393,18 @@ export class DocumentoPdf {
 
   titulo(texto: string, etiqueta = "WEFINANCE") {
     this.tituloDocumento = textoSeguroPdf(texto);
-    const altura = 96;
+    const altura = 84;
     this.reservar(altura + 12);
     const topo = this.y + 14;
     this.retangulo(MARGEM, topo - altura, LARGURA_UTIL, altura, VERDE_ESCURO);
     this.retangulo(MARGEM, topo - altura, 5, altura, DOURADO);
     // Logo completo no cabecalho (vetorial, mesmos glifos do app) e a
     // etiqueta do documento alinhada a direita na mesma faixa.
-    this.atual.push(logoCompletoPdf(MARGEM + 18, topo - 34, 168));
+    this.atual.push(logoCompletoPdf(MARGEM + 18, topo - 27, 108));
     this.textoAbsoluto(
       etiqueta.toUpperCase(),
       MARGEM,
-      topo - 27,
+      topo - 23,
       8,
       "negrito",
       [0.92, 0.78, 0.45],
@@ -413,7 +413,7 @@ export class DocumentoPdf {
     );
     const linhas = quebrarTextoPdf(texto, LARGURA_UTIL - 36, 21, "negrito", 2);
     linhas.forEach((linha, i) => {
-      this.textoAbsoluto(linha, MARGEM + 18, topo - 66 - i * 22, 21, "negrito", BRANCO);
+      this.textoAbsoluto(linha, MARGEM + 18, topo - 58 - i * 22, 21, "negrito", BRANCO);
     });
     this.y = topo - altura - 16;
   }
