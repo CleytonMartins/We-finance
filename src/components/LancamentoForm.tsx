@@ -19,7 +19,7 @@ type Categoria = { id:string; name:string; icon:string; isIncome?:boolean };
 type Tipo = "despesa"|"receita"|"transferencia"|"estorno";
 const brl=(v:number)=>formatarDinheiro(v,"neutro");
 
-export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicialId?:string;aoSalvar:(m:string)=>void}){
+export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=false}:{contaInicialId?:string;aoSalvar:(m:string)=>void;duasColunas?:boolean}){
  const [tipo,setTipo]=useState<Tipo>("despesa");
  const [contas,setContas]=useState<ContaLancamento[]>([]);
  const [categorias,setCategorias]=useState<Categoria[]>([]);
@@ -67,8 +67,8 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
   </div>
   <ErroBanner mensagem={erro}/>
   {tipo==="transferencia"?<TransferirForm contas={contas} deContaIdInicial={contaInicialId} aoSalvar={()=>aoSalvar(t("lancar.sucessoTransferencia"))}/>:
-  <form onSubmit={salvar} className="card space-y-4 p-5">
-   <div><label className="eyebrow" htmlFor="lf-valor">{t("lancar.quantoFoi")}</label>
+  <form onSubmit={salvar} className={duasColunas?"card grid gap-4 p-5 lg:grid-cols-2 lg:gap-x-6":"card space-y-4 p-5"}>
+   <div className={duasColunas?"lg:col-span-2":undefined}><label className="eyebrow" htmlFor="lf-valor">{t("lancar.quantoFoi")}</label>
     <div className="rounded-xl border border-pine/15 bg-white/70 px-4 py-3">
     <CampoMoeda id="lf-valor" required autoFocus valor={form.amount} aoMudar={v=>setForm({...form,amount:v})} className="w-full bg-transparent font-serif text-4xl text-ink tnum focus:outline-none"/></div>
     <div className="mt-2 flex gap-2">{[10,50,100].map(v=><button key={v} type="button" onClick={()=>setForm(f=>({...f,amount:((lerValorBR(f.amount)??0)+v).toFixed(2)}))} className="chip bg-pine/[0.06] text-pine">+{v}</button>)}</div>
@@ -80,8 +80,8 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
     {compras.map((t:any)=><option key={t.id} value={t.id}>{formatDateBR(t.date)} · {t.description} · {brl(Math.abs(t.amount))}</option>)}</select>
     <p className="mt-1 text-xs text-sage">{t("lancar.estornoAjuda")}</p></div>}
    {tipo!=="estorno"&&<>
-   <div className="flex flex-wrap gap-1.5" aria-label={t("lancar.categoriasRapidasAria")}>{cats.slice(0,10).map(c=><button key={c.id} type="button" onClick={()=>setForm({...form,categoryId:c.id})} className={`chip ${form.categoryId===c.id?"bg-pine text-cream":"bg-pine/[0.06] text-ink/75"}`}>{c.icon} {c.name}</button>)}</div>
-   <div className="grid gap-3 sm:grid-cols-2">
+   <div className={`flex flex-wrap gap-1.5 ${duasColunas?"lg:col-span-2":""}`} aria-label={t("lancar.categoriasRapidasAria")}>{cats.slice(0,10).map(c=><button key={c.id} type="button" onClick={()=>setForm({...form,categoryId:c.id})} className={`chip ${form.categoryId===c.id?"bg-pine text-cream":"bg-pine/[0.06] text-ink/75"}`}>{c.icon} {c.name}</button>)}</div>
+   <div className={`grid gap-3 sm:grid-cols-2 ${duasColunas?"lg:col-span-2":""}`}>
     <div><label className="eyebrow" htmlFor="lf-data">{t("comum.data")}</label><input id="lf-data" type="date" required value={form.date} onChange={e=>setForm({...form,date:e.target.value})} className="input"/></div>
     <div><label className="eyebrow" htmlFor="lf-conta">{t("lancar.contaOuCartao")}</label>
      <select id="lf-conta" required value={form.accountId} onChange={e=>setForm({...form,accountId:e.target.value})} className="input"><option value="" disabled>{t("comum.escolher")}</option><OpcoesContasAgrupadas contas={contas}/></select></div>
@@ -98,9 +98,9 @@ export default function LancamentoForm({contaInicialId="",aoSalvar}:{contaInicia
    </fieldset>}
    {tipo==="despesa"&&<DivisaoForm totalCents={parcelasCents?parcelasCents.reduce((s,x)=>s+x,0):cents} parcelasCents={parcelasCents} ativo={dividir} setAtivo={setDividir} participantes={participantes} setParticipantes={setParticipantes}/>}
    </>}
-   {fatura&&parcelas===1&&<p className="rounded-xl bg-pine/[0.05] px-3 py-2 text-sm">{t("lancar.caiNaFatura")} <strong>{t("lancar.caiNaFaturaMesAno",{mes:mesPorExtenso(Number(fatura.mesFatura.slice(5,7))),ano:fatura.mesFatura.slice(0,4)})}</strong>{t("lancar.caiNaFaturaVence",{data:formatDateBR(fatura.vencimento)})}</p>}
-   {resumo&&<p className="rounded-xl border border-honey/30 bg-honey/10 px-3 py-2 text-sm"><strong>{t("lancar.confira")}</strong> {resumo}</p>}
-   <button disabled={salvando} className="btn-accent w-full py-3 disabled:opacity-60">{salvando?t("comum.salvando"):t(tipo==="despesa"?"lancar.lancarDespesa":tipo==="receita"?"lancar.lancarReceita":"lancar.lancarEstorno")}</button>
+   {fatura&&parcelas===1&&<p className={`rounded-xl bg-pine/[0.05] px-3 py-2 text-sm ${duasColunas?"lg:col-span-2":""}`}>{t("lancar.caiNaFatura")} <strong>{t("lancar.caiNaFaturaMesAno",{mes:mesPorExtenso(Number(fatura.mesFatura.slice(5,7))),ano:fatura.mesFatura.slice(0,4)})}</strong>{t("lancar.caiNaFaturaVence",{data:formatDateBR(fatura.vencimento)})}</p>}
+   {resumo&&<p className={`rounded-xl border border-honey/30 bg-honey/10 px-3 py-2 text-sm ${duasColunas?"lg:col-span-2":""}`}><strong>{t("lancar.confira")}</strong> {resumo}</p>}
+   <button disabled={salvando} className={`btn-accent w-full py-3 disabled:opacity-60 ${duasColunas?"lg:col-span-2":""}`}>{salvando?t("comum.salvando"):t(tipo==="despesa"?"lancar.lancarDespesa":tipo==="receita"?"lancar.lancarReceita":"lancar.lancarEstorno")}</button>
   </form>}
  {cobranca&&<PopupCobrancaDivisao cobranca={cobranca} aoFechar={()=>{setCobranca(null);aoSalvar(t("lancar.sucessoDespesa"));}}/>}
  </div>;

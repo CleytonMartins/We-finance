@@ -162,8 +162,8 @@ export default function EditarLancamentoFolha({
           </button>
         )
       ) : (
-        <form onSubmit={salvar} className="grid gap-3">
-          <label className="text-sm">
+        <form onSubmit={salvar} className="grid gap-3 lg:grid-cols-2 lg:gap-x-6">
+          <label className="text-sm lg:col-span-2">
             <span className="mb-1 block text-sage">Descrição</span>
             <input
               required
@@ -221,12 +221,12 @@ export default function EditarLancamentoFolha({
             </select>
           </label>
           {l.installmentTotal != null && l.installmentTotal > 1 && (
-            <p className="text-xs text-sage">
+            <p className="text-xs text-sage lg:col-span-2">
               É a parcela {l.installmentNumber}/{l.installmentTotal}: a edição vale só para
               esta parcela.
             </p>
           )}
-          <div className="mt-1 flex flex-wrap gap-2">
+          <div className="mt-1 flex flex-wrap gap-2 lg:col-span-2">
             <button type="submit" disabled={salvando} className="btn-primary disabled:opacity-60">
               {salvando ? "Salvando…" : "Salvar alteração"}
             </button>

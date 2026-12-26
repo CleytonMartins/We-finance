@@ -156,12 +156,18 @@ export function FolhaConta({
       }
       aoFechar={aoFechar}
     >
+      {/* Desktop: saldo/ações à esquerda, movimentos à direita.
+          Celular: ordem de sempre (contents + order). */}
+      <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-8">
+      <div className="contents lg:block">
+      <div className="order-1">
       <p className="font-serif text-3xl text-ink">
         <Money valor={conta.balance} fluxo="auto" />
       </p>
       <p className="text-xs text-sage">Saldo atual</p>
+      </div>
       {comp && (
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+        <dl className="order-2 mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4 lg:grid-cols-2">
           <div>
             <dt className="text-xs text-sage">Inicial</dt>
             <dd><Money valor={comp.inicial} fluxo="neutro" semCor /></dd>
@@ -184,7 +190,7 @@ export function FolhaConta({
       )}
 
       {/* Ações: as mesmas do card, sem precisar fechar e caçar. */}
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="order-3 mt-4 flex flex-wrap gap-2">
         <button type="button" className="btn-primary" onClick={aoLancar}>
           + Lançar nesta conta
         </button>
@@ -208,7 +214,7 @@ export function FolhaConta({
       </div>
 
       {cofrinho && (
-        <section className="card mt-5 p-4" aria-label="Rendimento do cofrinho">
+        <section className="card order-4 mt-5 p-4" aria-label="Rendimento do cofrinho">
           <h3 className="font-medium text-ink">Rendimento do cofrinho</h3>
           {cofrinho.configurado ? (
             <>
@@ -260,9 +266,12 @@ export function FolhaConta({
         </section>
       )}
 
-      <h3 className="mt-6 font-medium text-ink">Movimentos</h3>
+      </div>
+
+      <div className="contents lg:block">
+      <h3 className="order-5 mt-6 font-medium text-ink lg:mt-0">Movimentos</h3>
       {resumo && resumo.quantidade > 0 && (
-        <p className="mt-1 text-sm text-sage">
+        <p className="order-6 mt-1 text-sm text-sage">
           Nos {resumo.quantidade} movimentos mostrados: entrou{" "}
           <Money valor={resumo.entrouCents / 100} fluxo="entrada" /> · saiu{" "}
           <Money valor={resumo.saiuCents / 100} fluxo="saida" /> · saldo do recorte{" "}
@@ -270,20 +279,20 @@ export function FolhaConta({
         </p>
       )}
 
-      <ErroBanner mensagem={erro} />
+      <div className="order-7 empty:hidden"><ErroBanner mensagem={erro} /></div>
 
       {movimentos === null && !erro && (
-        <p className="card mt-3 px-5 py-6 text-center text-sm text-sage" aria-busy="true">
+        <p className="card order-8 mt-3 px-5 py-6 text-center text-sm text-sage" aria-busy="true">
           Carregando os movimentos…
         </p>
       )}
       {movimentos !== null && movimentos.length === 0 && (
-        <p className="card mt-3 px-5 py-6 text-center text-sm text-sage">
+        <p className="card order-8 mt-3 px-5 py-6 text-center text-sm text-sage">
           Nenhum movimento nesta conta ainda. Toque em “+ Lançar nesta conta” para começar.
         </p>
       )}
       {movimentos !== null && movimentos.length > 0 && (
-        <ul className="card mt-3 divide-y divide-pine/8 overflow-hidden">
+        <ul className="card order-8 mt-3 divide-y divide-pine/8 overflow-hidden">
           {movimentos.map((m) => (
             <li key={m.id}>
               <button
@@ -322,7 +331,7 @@ export function FolhaConta({
       {movimentos !== null && movimentos.length > 0 && !fim && (
         <button
           type="button"
-          className="btn-ghost mt-3 w-full"
+          className="btn-ghost order-9 mt-3 w-full"
           onClick={verMais}
           disabled={carregandoMais}
         >
@@ -332,7 +341,7 @@ export function FolhaConta({
       {erro && movimentos === null && (
         <button
           type="button"
-          className="btn-ghost mt-3"
+          className="btn-ghost order-9 mt-3"
           onClick={() => {
             setErro("");
             carregar(0).catch((e) => setErro(mensagemDeErro(e)));
@@ -413,6 +422,8 @@ export function FolhaConta({
           }}
         />
       )}
+      </div>
+      </div>
     </FolhaDetalhe>
   );
 }

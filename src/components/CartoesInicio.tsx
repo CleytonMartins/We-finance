@@ -301,6 +301,7 @@ export default function CartoesInicio({
           aoFechar={() => setLancandoEm(null)}
         >
           <LancamentoForm
+            duasColunas
             contaInicialId={lancandoEm.id}
             aoSalvar={async () => {
               setLancandoEm(null);

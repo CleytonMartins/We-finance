@@ -179,7 +179,7 @@ export default function EntidadesPage() {
 
         {showForm && (
           (editandoId) ? (
-          <FolhaDetalhe eyebrow="Divisão" titulo="Editar divisão" aoFechar={cancelarEdicao}>
+          <FolhaDetalhe tamanho="media" eyebrow="Divisão" titulo="Editar divisão" aoFechar={cancelarEdicao}>
             {formularioDivisao}
           </FolhaDetalhe>
         ) : (
