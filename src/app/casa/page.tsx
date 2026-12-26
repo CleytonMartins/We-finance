@@ -268,7 +268,7 @@ export default function CasaPage() {
       <NavBar />
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
         <h1 className="font-serif text-3xl text-ink">{t("nav.minhaCasa")}</h1>
-        <details className="card group p-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium text-ink">{t("casa.pinFaceId")}<span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg">+</span></summary>
+        <details id="ajustes" className="card group scroll-mt-24 p-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium text-ink">{t("casa.pinFaceId")}<span className="flex h-7 w-7 items-center justify-center rounded-full bg-pine/[0.07] text-lg">+</span></summary>
           <p className="mt-2 text-sm text-sage">Trava neste aparelho, por cima do login. O PIN fica só aqui.</p>
           <form className="mt-3 flex flex-wrap gap-2" onSubmit={async(e)=>{e.preventDefault();const pin=new FormData(e.currentTarget).get("pin") as string;if(pin?.length>=4){await definirPin(pin);alert(t("casa.pinDefinido"));}}}>
             <input name="pin" inputMode="numeric" type="password" minLength={4} maxLength={6} placeholder={t("casa.pinPlaceholder")} className="input w-52" aria-label={t("casa.novoPinAria")}/>
