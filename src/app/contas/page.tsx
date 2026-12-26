@@ -20,6 +20,7 @@ import CofrinhoCard from "@/components/CofrinhoCard";
 import FolhaDetalhe from "@/components/FolhaDetalhe";
 import { FolhaConta } from "@/components/DetalheConta";
 import { FolhaItem } from "@/components/DetalheLancamento";
+import { EstadoCarregando, EstadoErro } from "@/components/EstadoLista";
 
 type Transferencia = {
   groupId: string;
@@ -159,6 +160,13 @@ export default function ContasPage() {
   const [detalheContaId, setDetalheContaId] = useState<string | null>(null);
   const [aviso, setAviso] = useState("");
   const [detalheTransf, setDetalheTransf] = useState<Transferencia | null>(null);
+  // Estado de carga por lista (Pacote 2): falha de cartoes/transferencias
+  // nao vira "nenhuma conta"/"nenhuma transferencia".
+  const [carregando, setCarregando] = useState(true);
+  const [jaCarregou, setJaCarregou] = useState(false);
+  const [erroContas, setErroContas] = useState("");
+  const [erroCartoes, setErroCartoes] = useState("");
+  const [erroTransferencias, setErroTransferencias] = useState("");
   const [detalheProgramada, setDetalheProgramada] = useState<Programada | null>(null);
 
   function editar(a: Account) {
@@ -215,24 +223,40 @@ export default function ContasPage() {
   }
 
   async function load() {
-    try {
-      const [accRes, entRes, transfRes, cartoesRes] = await Promise.all([
-        getJson<Account[]>("/api/contas"),
-        getJson<Entity[]>("/api/entidades"),
-        getJson<{ transferencias: Transferencia[]; programadas: Programada[] }>(
-          "/api/transferencias"
-        ).catch(() => ({ transferencias: [], programadas: [] })),
-        getJson<{ cartoes: CartaoResumo[] }>("/api/cartoes").catch(() => ({ cartoes: [] })),
-      ]);
-      setAccounts(accRes);
-      setEntities(entRes);
-      setTransferencias(transfRes.transferencias ?? []);
-      setProgramadas(transfRes.programadas ?? []);
-      setCartoes(cartoesRes.cartoes ?? []);
-      setErro("");
-    } catch (e) {
-      setErro(mensagemDeErro(e));
+    setCarregando(true);
+    const [accRes, entRes, transfRes, cartoesRes] = await Promise.allSettled([
+      getJson<Account[]>("/api/contas"),
+      getJson<Entity[]>("/api/entidades"),
+      getJson<{ transferencias: Transferencia[]; programadas: Programada[] }>(
+        "/api/transferencias"
+      ),
+      getJson<{ cartoes: CartaoResumo[] }>("/api/cartoes"),
+    ]);
+    // Cada lista guarda o proprio erro: uma falha nao apaga as outras
+    // nem finge que a lista esta vazia.
+    if (accRes.status === "fulfilled" && entRes.status === "fulfilled") {
+      setAccounts(accRes.value);
+      setEntities(entRes.value);
+      setErroContas("");
+    } else {
+      const falha = accRes.status === "rejected" ? accRes.reason : (entRes as PromiseRejectedResult).reason;
+      setErroContas(mensagemDeErro(falha));
     }
+    if (transfRes.status === "fulfilled") {
+      setTransferencias(transfRes.value.transferencias ?? []);
+      setProgramadas(transfRes.value.programadas ?? []);
+      setErroTransferencias("");
+    } else {
+      setErroTransferencias(mensagemDeErro(transfRes.reason));
+    }
+    if (cartoesRes.status === "fulfilled") {
+      setCartoes(cartoesRes.value.cartoes ?? []);
+      setErroCartoes("");
+    } else {
+      setErroCartoes(mensagemDeErro(cartoesRes.reason));
+    }
+    setCarregando(false);
+    setJaCarregou(true);
   }
 
   async function apagarTransferencia(t: Transferencia) {
@@ -513,7 +537,13 @@ export default function ContasPage() {
             <h2 className="font-serif text-2xl text-ink">{t("contas.contas")}</h2>
             <p className="text-sm text-sage">Saldo de cada conta. Toque na conta para ver os movimentos; no + para lançar nela.</p>
           </div>
-          {grupos.contas.length === 0 ? (
+          {carregando && !jaCarregou ? (
+            <div className="card"><EstadoCarregando rotulo="Carregando contas…" /></div>
+          ) : erroContas && accounts.length === 0 ? (
+            <div className="card">
+              <EstadoErro titulo="Não consegui carregar as contas." mensagem={erroContas} aoTentarDeNovo={load} />
+            </div>
+          ) : grupos.contas.length === 0 ? (
             <p className="card px-5 py-6 text-center text-sm text-sage">{t("contas.nenhumaConta")}</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -530,7 +560,7 @@ export default function ContasPage() {
           )}
         </section>
 
-        {cartoesParaMostrar.length > 0 && (
+        {(cartoesParaMostrar.length > 0 || erroCartoes) && (
           <section id="cartoes" className="space-y-3" aria-label="Cartões de crédito">
             <div>
               <h2 className="font-serif text-2xl text-ink">Cartões de crédito</h2>
@@ -538,6 +568,15 @@ export default function ContasPage() {
                 Fatura, limite disponível e vencimento. Toque no cartão para ver a fatura por mês.
               </p>
             </div>
+            {erroCartoes ? (
+              <div className="card">
+                <EstadoErro
+                  titulo="Não consegui carregar os cartões e as faturas."
+                  mensagem={erroCartoes}
+                  aoTentarDeNovo={load}
+                />
+              </div>
+            ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {cartoesParaMostrar.map((c) => {
                 const conta = accounts.find((a) => a.id === c.id);
@@ -553,6 +592,7 @@ export default function ContasPage() {
                 );
               })}
             </div>
+            )}
           </section>
         )}
 
@@ -694,7 +734,15 @@ export default function ContasPage() {
           )}
 
           <div className="card overflow-hidden">
-            {transferencias.length === 0 ? (
+            {carregando && !jaCarregou ? (
+              <EstadoCarregando rotulo="Carregando transferências…" />
+            ) : erroTransferencias && transferencias.length === 0 ? (
+              <EstadoErro
+                titulo="Não consegui carregar as transferências."
+                mensagem={erroTransferencias}
+                aoTentarDeNovo={load}
+              />
+            ) : transferencias.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-sage">{t("contas.nenhumaTransferencia")}</p>
             ) : (
               <div className="divide-y divide-pine/8 text-sm">
