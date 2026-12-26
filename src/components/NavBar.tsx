@@ -59,6 +59,7 @@ export default function NavBar() {
   const [maisAberto, setMaisAberto] = useState(false);
   const [busca, setBusca] = useState("");
   const [sidebarAberta, setSidebarAberta] = useState(true);
+  useEffect(()=>{try{setSidebarAberta(localStorage.getItem("wf-sidebar")!=="recolhida")}catch{}},[]);
   // Aba clicada acende na hora, antes de a rota trocar (sensacao instantanea).
   const [pendente, setPendente] = useState<string | null>(null);
   const caminhoInicial = useRef(pathname);
@@ -145,7 +146,7 @@ export default function NavBar() {
     onTouchStart: () => aquecer(router, href),
   });
 
-  function itemMenu(item: ItemNav) {
+  function itemMenu(item: ItemNav, compacto=false, soIcone=false) {
     const ativo = caminhoAtivo === item.href;
     return (
       <Link
@@ -155,34 +156,31 @@ export default function NavBar() {
         {...aquecerAoApontar(item.href)}
         onClick={aoNavegar(item.href)}
         aria-current={ativo ? "page" : undefined}
-        className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 transition-colors ${
+        title={soIcone ? t(item.label) : undefined}
+        className={`flex items-center ${soIcone?"justify-center px-1 py-1.5":"gap-2.5 px-2.5"} ${compacto?"py-1.5":"py-2.5"} rounded-xl transition-colors ${
           ativo ? "bg-cream/10 text-honey-soft" : "text-cream/90 hover:bg-cream/5"
         }`}
       >
         <span
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+          className={`flex ${compacto?"h-8 w-8":"h-10 w-10"} shrink-0 items-center justify-center rounded-lg ${
             ativo ? "bg-honey/20 text-honey-soft" : "bg-cream/10 text-cream/80"
           }`}
         >
-          <NavIcon nome={item.icone} tamanho={21} />
+          <NavIcon nome={item.icone} tamanho={compacto?19:21} />
         </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-medium leading-tight">{t(item.label)}</span>
-          <span className="mt-0.5 block text-xs leading-snug text-cream/55 line-clamp-2">
-            {t(item.desc)}
-          </span>
-        </span>
+        {!soIcone && <span className="min-w-0">
+          <span className="block truncate text-sm font-medium leading-tight">{t(item.label)}</span>
+          {!compacto && <span className="mt-0.5 block text-xs leading-snug text-cream/55 line-clamp-2">{t(item.desc)}</span>}
+        </span>}
       </Link>
     );
   }
 
-  function grupos(gruposNav: GrupoNav[]) {
+  function grupos(gruposNav: GrupoNav[], compacto=false, soIcone=false) {
     return gruposNav.map((grupo) => (
-      <div key={grupo.titulo} className="mt-3 first:mt-1">
-        <p className="px-3 pb-1 text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-cream/40">
-          {t(grupo.titulo)}
-        </p>
-        {grupo.itens.map(itemMenu)}
+      <div key={grupo.titulo} className={compacto?"mt-2 first:mt-0":"mt-3 first:mt-1"}>
+        {!soIcone && <p className="px-2.5 pb-1 text-[0.65rem] font-semibold uppercase tracking-[0.14em] text-cream/40">{t(grupo.titulo)}</p>}
+        {grupo.itens.map((item)=>itemMenu(item,compacto,soIcone))}
       </div>
     ));
   }
@@ -217,7 +215,7 @@ export default function NavBar() {
   return (
     <>
       <header className="sticky top-0 z-40 bg-pine pt-[env(safe-area-inset-top)] text-cream shadow-hero">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+        <div className="flex w-full items-center justify-between gap-3 px-4 py-2 lg:px-6">
           <Link
             href="/inicio"
             prefetch
@@ -225,7 +223,8 @@ export default function NavBar() {
             className="leading-none"
             aria-label="We Finance — início"
           >
-            <LogoWe variante="fundo-escuro" className="h-7 w-auto" />
+            <span className="lg:hidden"><LogoWe variante="fundo-escuro" className="h-7 w-auto" /></span>
+            <span className="hidden lg:block">{sidebarAberta ? <LogoWe variante="fundo-escuro" className="h-7 w-auto" /> : <LogoWe variante="fundo-escuro" simbolo className="h-8 w-8 rounded-lg" />}</span>
           </Link>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -239,14 +238,6 @@ export default function NavBar() {
               <NavIcon nome="lancar" tamanho={16} />
               {t("nav.lancarTab")}
             </Link>
-            <button
-              onClick={() => setSidebarAberta((v) => !v)}
-              aria-label={sidebarAberta ? t("nav.recolherMenu") : t("nav.abrirMenu")}
-              aria-expanded={sidebarAberta}
-              className="hidden rounded-lg p-1.5 text-cream/80 transition-colors hover:bg-cream/10 hover:text-cream lg:inline-flex"
-            >
-              <NavIcon nome="painel" tamanho={20} />
-            </button>
             <TemaToggle />
             <SinoNotificacoes />
             {primeiroNome && (
@@ -380,27 +371,27 @@ export default function NavBar() {
       </nav>
 
       {/* Sidebar do desktop: mesmos grupos do "Mais", tudo aberto, com icones. */}
-      {sidebarAberta && (
+      {(
         <aside
-          className="fixed bottom-0 left-0 top-[calc(3.5625rem+env(safe-area-inset-top))] z-30 hidden w-60 overflow-y-auto overscroll-contain bg-pine px-2 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2 text-cream lg:block"
+          className={`fixed bottom-0 left-0 top-[calc(3.25rem+env(safe-area-inset-top))] z-30 hidden overflow-y-auto overscroll-contain bg-pine px-2 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2 text-cream transition-[width] lg:block ${sidebarAberta?"w-56":"w-[4.25rem]"}`}
           aria-label={t("nav.menuCompleto")}
         >
-          {grupos(GRUPOS_SIDEBAR)}
+          <div className={`mb-1 flex ${sidebarAberta?"justify-end":"justify-center"}`}>
+            <button onClick={() => setSidebarAberta((v) => { try{localStorage.setItem("wf-sidebar",v?"recolhida":"aberta")}catch{} return !v; })} aria-label={sidebarAberta ? t("nav.recolherMenu") : t("nav.abrirMenu")} aria-expanded={sidebarAberta} title={sidebarAberta ? t("nav.recolherMenu") : t("nav.abrirMenu")} className="rounded-lg p-1.5 text-cream/70 transition-colors hover:bg-cream/10 hover:text-cream">
+              <NavIcon nome="painel" tamanho={19} />
+            </button>
+          </div>
+          {grupos(GRUPOS_SIDEBAR,true,!sidebarAberta)}
           <div className="mt-3 border-t border-cream/10 pt-2">
-            <AdicionarApp />
-            <button
-              onClick={sair}
-              className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-cream/70 transition-colors hover:bg-cream/5"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cream/10 text-cream/80">
-                <NavIcon nome="sair" tamanho={20} />
-              </span>
-              {t("nav.sair")}
+            {sidebarAberta && <AdicionarApp />}
+            <button onClick={sair} title={!sidebarAberta?t("nav.sair"):undefined} className={`flex w-full items-center ${sidebarAberta?"gap-2.5 px-2.5":"justify-center px-1"} rounded-xl py-1.5 text-left text-sm text-cream/70 transition-colors hover:bg-cream/5`}>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cream/10 text-cream/80"><NavIcon nome="sair" tamanho={19} /></span>
+              {sidebarAberta && t("nav.sair")}
             </button>
           </div>
         </aside>
       )}
-      <style>{`@media (min-width:1024px){ body{ padding-left:${sidebarAberta ? 15 : 0}rem; } }`}</style>
+      <style>{`@media (min-width:1024px){ body{ padding-left:${sidebarAberta ? 14 : 4.25}rem; } }`}</style>
       <AvisoDesfazer />
     </>
   );

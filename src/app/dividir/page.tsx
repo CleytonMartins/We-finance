@@ -6,8 +6,6 @@ import { useSearchParams } from "next/navigation";
 import NavBar from "@/components/NavBar";
 import ErroBanner from "@/components/ErroBanner";
 import Money from "@/components/Money";
-import { Recarregando, SkeletonAcerto } from "@/components/Skeleton";
-import { ehPrimeiraCarga } from "@/lib/carregamento";
 import { getJson, postJson, deleteJson, mensagemDeErro } from "@/lib/http";
 import Modal from "@/components/Modal";
 import { avisarApagado } from "@/components/AvisoDesfazer";
@@ -101,9 +99,6 @@ function DividirConteudo() {
   const [pixKey, setPixKey] = useState<string | null>(null);
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
-  // F5a: esqueleto com forma so na primeira carga; trocar de mes mantem
-  // o acerto anterior esmaecido (Recarregando), sem texto solto.
-  const [jaCarregou, setJaCarregou] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [mensagem, setMensagem] = useState<{
     pessoa: string;
@@ -132,7 +127,6 @@ function DividirConteudo() {
       setErro(mensagemDeErro(e));
     } finally {
       setCarregando(false);
-      setJaCarregou(true);
     }
   }
 
@@ -142,52 +136,14 @@ function DividirConteudo() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mes]);
 
-  // Otimista (F5c): marcar acertado reflete na hora - status dos itens e
-  // totais da pessoa recomputados dos itens em centavos, a mesma conta
-  // do servidor (resumoAcerto). Erro reverte para o retrato anterior.
-  function aplicarMarcacao(alvo: { ids?: string[]; pessoa?: string }, acertado: boolean) {
-    setPessoas((atual) =>
-      atual.map((p) => {
-        if (alvo.pessoa && p.pessoa !== alvo.pessoa) return p;
-        const itens = p.itens.map((i) =>
-          !alvo.ids || alvo.ids.includes(i.id)
-            ? { ...i, status: (acertado ? "acertado" : "pendente") as Item["status"] }
-            : i
-        );
-        if (itens.every((i, idx) => i.status === p.itens[idx].status)) return p;
-        let receberCents = 0;
-        let pagarCents = 0;
-        let acertadoCents = 0;
-        for (const i of itens) {
-          if (i.status === "acertado") acertadoCents += i.parteCents;
-          else if (i.direcao === "a_receber") receberCents += i.parteCents;
-          else pagarCents += i.parteCents;
-        }
-        return {
-          ...p,
-          itens,
-          aReceber: receberCents / 100,
-          aPagar: pagarCents / 100,
-          saldo: (receberCents - pagarCents) / 100,
-          acertado: acertadoCents / 100,
-        };
-      })
-    );
-  }
-
   async function marcar(alvo: { ids?: string[]; pessoa?: string }, acertado: boolean) {
     const chave = alvo.ids?.join(",") ?? alvo.pessoa ?? "";
     setOcupado(chave);
-    // Retrato anterior: reverter "marcar tudo" nao pode desmarcar quem
-    // ja estava acertado antes do clique.
-    const anterior = pessoas;
-    aplicarMarcacao(alvo, acertado);
     try {
       await postJson("/api/dividir", { ...alvo, month: mes, acertado });
       await load();
       setErro("");
     } catch (e) {
-      setPessoas(anterior);
       setErro(mensagemDeErro(e));
     } finally {
       setOcupado(null);
@@ -393,12 +349,8 @@ function DividirConteudo() {
           )}
         </section>
 
-        {ehPrimeiraCarga(carregando, jaCarregou) ? (
-          <SkeletonAcerto />
-        ) : (
-        <Recarregando ativo={carregando}>
-        {pessoas.length > 0 && (
-          <section className="grid gap-3 sm:grid-cols-3">
+        {!carregando && pessoas.length > 0 && (
+          <section className="grid gap-3 sm:grid-cols-3 xl:grid-cols-4">
             <div className="card p-4">
               <p className="eyebrow">A receber</p>
               <p className="mt-1 font-serif text-2xl text-pine"><Money valor={totalReceber} fluxo="neutro" semCor /></p>
@@ -413,6 +365,8 @@ function DividirConteudo() {
             </div>
           </section>
         )}
+
+        {carregando && <p className="text-sm text-sage">Carregando o acerto...</p>}
 
         {!carregando && pessoas.length === 0 && (
           <section className="card p-6 text-center">
@@ -627,8 +581,6 @@ function DividirConteudo() {
               </button>
             </div>
           </section>
-        )}
-        </Recarregando>
         )}
 
         <Modal

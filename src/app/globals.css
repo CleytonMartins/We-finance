@@ -148,3 +148,19 @@ html[data-theme="dark"] select option { color:#22241f; }
   touch-action: pan-x pan-y pinch-zoom;
 }
 .cartoes-trilho::-webkit-scrollbar { display: none; }
+
+/* ---------- Desktop: usar a largura, sem coluna estreita ---------- */
+@media (min-width:1024px){
+  main.mx-auto{max-width:min(1680px,100%);padding-left:1.5rem;padding-right:1.5rem;padding-top:1.25rem;padding-bottom:2rem}
+  main.mx-auto.max-w-md{max-width:72rem}
+  main.mx-auto.max-w-2xl,main.mx-auto.max-w-3xl{max-width:72rem}
+  .card{border-radius:1rem}
+  table{width:100%}
+  table th,table td{padding:.55rem .75rem}
+  .cartoes-trilho{cursor:grab}
+  .cartoes-trilho.arrastando{cursor:grabbing;scroll-snap-type:none;user-select:none}
+  .cartoes-trilho.arrastando *{pointer-events:none}
+}
+@media (min-width:1536px){
+  main.mx-auto{padding-left:2rem;padding-right:2rem}
+}

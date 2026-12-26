@@ -11,8 +11,6 @@ import Money from "@/components/Money";
 import AcoesDaLinha from "@/components/AcoesDaLinha";
 import FolhaDetalhe from "@/components/FolhaDetalhe";
 import { formatarDinheiro } from "@/lib/dinheiro";
-import { SkeletonLimites } from "@/components/Skeleton";
-import { estadoLista } from "@/lib/carregamento";
 
 type Entity = { id: string; name: string };
 type Category = { id: string; name: string; icon: string; isIncome?: boolean };
@@ -40,9 +38,6 @@ export default function OrcamentosPage() {
   const [erro, setErro] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ entityId: "", categoryId: "", amount: "" });
-  // F5a: esqueleto so na primeira carga; trocar de mes mantem os limites
-  // do mes anterior na tela ate a resposta chegar (sem piscar vazio).
-  const [carregandoInicial, setCarregandoInicial] = useState(true);
 
   async function load() {
     try {
@@ -57,8 +52,6 @@ export default function OrcamentosPage() {
       setErro("");
     } catch (e) {
       setErro(mensagemDeErro(e));
-    } finally {
-      setCarregandoInicial(false);
     }
   }
 
@@ -235,10 +228,7 @@ export default function OrcamentosPage() {
           formularioLimite
         ))}
 
-        {estadoLista(carregandoInicial, budgets.length) === "esqueleto" ? (
-          <SkeletonLimites />
-        ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {budgets.map((b) => (
             <div key={b.id} className="card p-5">
               <div className="flex items-start justify-between">
@@ -271,13 +261,12 @@ export default function OrcamentosPage() {
               </p>
             </div>
           ))}
-          {estadoLista(carregandoInicial, budgets.length) === "vazio" && (
+          {budgets.length === 0 && (
             <p className="text-sm text-sage">
-              Nenhum orçamento neste mês. Crie um em &ldquo;Novo orçamento&rdquo;.
+              Nenhum orcamento neste mes. Crie um em "Novo orçamento".
             </p>
           )}
         </div>
-        )}
       </main>
     </div>
   );

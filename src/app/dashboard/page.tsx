@@ -848,7 +848,7 @@ export default function DashboardPage() {
   return (
     <div>
       <NavBar />
-      <main className="mx-auto max-w-4xl space-y-3 px-4 py-5">
+      <main className="mx-auto max-w-4xl space-y-3 px-4 py-5 lg:space-y-4">
         <ErroBanner mensagem={erro} />
         {erro && !dados && (
           <button
@@ -963,18 +963,15 @@ export default function DashboardPage() {
           </>
         ) : (
           <Recarregando ativo={carregando && !dados}>
-            <div className="space-y-3">
-              {ehMesAtual && <HeroSaldo saldo={dados?.saldo} />}
-
-              <Atalhos />
-
-              {ehMesAtual && <Cofrinho saldo={dados?.saldo} />}
-
-              <EntrouSaiuResultado casal={casal} pessoas={pessoas} mes={mes} />
-
+            <div className="space-y-3 lg:grid lg:grid-cols-12 lg:items-start lg:gap-3 lg:space-y-0">
+              {ehMesAtual && <div className="lg:col-span-8 [&>*]:h-full"><HeroSaldo saldo={dados?.saldo} /></div>}
+              {ehMesAtual && <div className="lg:col-span-4 [&>*]:h-full"><Cofrinho saldo={dados?.saldo} /></div>}
+              <div className="lg:col-span-12"><Atalhos /></div>
+              <div className="lg:col-span-12"><EntrouSaiuResultado casal={casal} pessoas={pessoas} mes={mes} /></div>
               {ehMesAtual && (
                 <>
-                  <PendentesEFaturas saldo={dados?.saldo} cartoes={dados?.cartoes} />
+                  <div className="lg:col-span-7"><PendentesEFaturas saldo={dados?.saldo} cartoes={dados?.cartoes} /></div>
+                  <div className="min-w-0 lg:col-span-5">
                   <CartoesInicio
                     cartoes={dados?.cartoes}
                     aoAtualizar={() => {
@@ -982,13 +979,14 @@ export default function DashboardPage() {
                       setRevalidacao((n) => n + 1);
                     }}
                   />
+                  </div>
                 </>
               )}
 
               {acerto && (
                 <Link
                   href="/dividir"
-                  className="card flex flex-wrap items-center justify-between gap-3 p-4 transition-colors hover:bg-pine/[0.03]"
+                  className="card flex flex-wrap items-center justify-between gap-3 p-4 transition-colors hover:bg-pine/[0.03] lg:col-span-12"
                 >
                   <span>
                     <span className="eyebrow block">{t("inicio.acertoMes")}</span>
@@ -1017,7 +1015,7 @@ export default function DashboardPage() {
                 </Link>
               )}
 
-              <section className="space-y-2">
+              <section className="space-y-2 lg:col-span-7">
                 <div className="flex items-center justify-between">
                   <h2 className="eyebrow">{t("inicio.ultimosLancamentos")}</h2>
                   <Link href="/extrato" className="link-honey text-sm">
@@ -1035,7 +1033,7 @@ export default function DashboardPage() {
                       type="button"
                       onClick={() => setDetalhe(l)}
                       aria-label={`Ver detalhe de ${l.description}`}
-                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left lg:py-2 transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
                     >
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pine/6 text-base">
                         {l.category?.icon ?? "*"}
@@ -1074,7 +1072,7 @@ export default function DashboardPage() {
                 </div>
               </section>
 
-              {ehMesAtual && <Patrimonio patrimonio={dados?.patrimonio} />}
+              {ehMesAtual && <div className="lg:col-span-5 [&>*]:h-full"><Patrimonio patrimonio={dados?.patrimonio} /></div>}
             </div>
           </Recarregando>
         )}

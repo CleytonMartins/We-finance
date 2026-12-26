@@ -516,7 +516,7 @@ export default function ContasPage() {
           {grupos.contas.length === 0 ? (
             <p className="card px-5 py-6 text-center text-sm text-sage">{t("contas.nenhumaConta")}</p>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {grupos.contas.map((a) => (
                 <ContaCompacta
                   key={a.id}
@@ -538,7 +538,7 @@ export default function ContasPage() {
                 Fatura, limite disponível e vencimento. Toque no cartão para ver a fatura por mês.
               </p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {cartoesParaMostrar.map((c) => {
                 const conta = accounts.find((a) => a.id === c.id);
                 return (
@@ -565,7 +565,7 @@ export default function ContasPage() {
                 para ver o rendimento e os movimentos.
               </p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {grupos.investimentos.map((a) => (
                 <ContaCompacta
                   key={a.id}

@@ -276,7 +276,7 @@ export default function MetasPage() {
           formularioMeta
         ))}
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {carregando && Array.from({ length: 3 }, (_, i) => <SkeletonMeta key={i} />)}
           {!carregando && goals.map((g) => {
             // A view manda no numero; o /api/metas so completa entidade e prazo.
