@@ -24,9 +24,13 @@ export function agruparContas<T extends ContaAgrupavel>(accounts: T[]): GruposCo
 }
 
 export type ItemFaturaSimples = {
+  id?: string;
   valor: number; // reais; estorno vem negativo ou positivo conforme a origem
   tipo: "compra" | "estorno";
   legado?: boolean;
+  categoria?: string | null;
+  categoriaIcone?: string | null;
+  estornoDeId?: string | null;
 };
 
 export type FaturaSimples = {
@@ -126,6 +130,72 @@ export function composicaoFatura(f: FaturaSimples): ComposicaoFatura {
     legadoCents,
     bate,
   };
+}
+
+export type GastoCategoriaFatura = {
+  categoria: string;
+  icone: string | null;
+  comprasCents: number;
+  estornosCents: number;
+  liquidoCents: number;
+  percentual: number;
+  quantidade: number;
+};
+
+/**
+ * Gastos da fatura por categoria, líquidos de estorno. O estorno abate a
+ * categoria da compra original (quando ela está nesta fatura), mesmo se o
+ * lançamento de estorno tiver outra categoria. Percentual sobre o total
+ * líquido positivo das categorias exibidas.
+ */
+export function gastosPorCategoriaFatura(itens: ItemFaturaSimples[]): GastoCategoriaFatura[] {
+  const categoriaPorId = new Map<string, { categoria: string; icone: string | null }>();
+  for (const item of itens) {
+    if (item.id && item.tipo === "compra") {
+      categoriaPorId.set(item.id, {
+        categoria: item.categoria?.trim() || "Sem categoria",
+        icone: item.categoriaIcone ?? null,
+      });
+    }
+  }
+  const grupos = new Map<string, Omit<GastoCategoriaFatura, "percentual">>();
+  for (const item of itens) {
+    const original = item.tipo === "estorno" && item.estornoDeId ? categoriaPorId.get(item.estornoDeId) : undefined;
+    const categoria = original?.categoria ?? item.categoria?.trim() ?? "Sem categoria";
+    const nome = categoria || "Sem categoria";
+    const grupo = grupos.get(nome) ?? {
+      categoria: nome,
+      icone: original?.icone ?? item.categoriaIcone ?? null,
+      comprasCents: 0,
+      estornosCents: 0,
+      liquidoCents: 0,
+      quantidade: 0,
+    };
+    const valor = Math.abs(cents(item.valor));
+    if (item.tipo === "estorno") grupo.estornosCents += valor;
+    else grupo.comprasCents += valor;
+    grupo.liquidoCents = grupo.comprasCents - grupo.estornosCents;
+    grupo.quantidade += 1;
+    if (!grupo.icone) grupo.icone = original?.icone ?? item.categoriaIcone ?? null;
+    grupos.set(nome, grupo);
+  }
+  const positivos = [...grupos.values()].filter((g) => g.liquidoCents > 0);
+  const total = positivos.reduce((soma, g) => soma + g.liquidoCents, 0);
+  return positivos
+    .sort((a, b) => b.liquidoCents - a.liquidoCents || a.categoria.localeCompare(b.categoria, "pt-BR"))
+    .map((g) => ({ ...g, percentual: total > 0 ? (g.liquidoCents / total) * 100 : 0 }));
+}
+
+/** Categoria efetiva do item para o filtro do gráfico (estorno segue a compra). */
+export function categoriaEfetivaItemFatura(
+  item: ItemFaturaSimples,
+  itens: ItemFaturaSimples[]
+): string {
+  if (item.tipo === "estorno" && item.estornoDeId) {
+    const original = itens.find((i) => i.id === item.estornoDeId && i.tipo === "compra");
+    if (original) return original.categoria?.trim() || "Sem categoria";
+  }
+  return item.categoria?.trim() || "Sem categoria";
 }
 
 /** Rótulo simples do status, sem chamar legado de vencida. */
