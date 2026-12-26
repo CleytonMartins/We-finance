@@ -9,7 +9,7 @@ import {
   createInstallmentPurchase,
   type FiltrosListagemTransacoes,
 } from "@/lib/repo";
-import { ehStatusFiltro, ehTipoFiltro, filtrosValidos } from "@/lib/filtrosExtrato";
+import { centsDoParametro, ehStatusFiltro, ehTipoFiltro, filtrosValidos } from "@/lib/filtrosExtrato";
 
 export async function GET(req: NextRequest) {
   return handle(async () => {
@@ -20,10 +20,7 @@ export async function GET(req: NextRequest) {
 
     // Busca/filtros do Extrato: valores fora da lista branca sao
     // ignorados (nunca viram SQL nem erro para a pessoa).
-    const centsParam = (nome: string) => {
-      const v = Number(searchParams.get(nome));
-      return Number.isFinite(v) && v >= 0 ? Math.trunc(v) : null;
-    };
+    const centsParam = (nome: string) => centsDoParametro(searchParams.get(nome));
     const faixa = filtrosValidos({
       busca: "",
       accountId: "",
