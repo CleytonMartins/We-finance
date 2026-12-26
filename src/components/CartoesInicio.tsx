@@ -2,8 +2,9 @@
 
 // Cards de cartao interativos no Inicio (espelho Meu Controle):
 // carrossel que desliza de lado (snap, um cartao por vez no celular,
-// espiando o proximo), fatura/limite/vencimento na frente, tocar abre
-// a folha de fatura por cima da tela e o + discreto abre o lancamento
+// espiando o proximo), card menor que vira (flip): frente fatura/limite,
+// verso fechamento/vencimento/composicao/acoes. Hover no desktop,
+// toque no celular; Ver fatura abre a folha e o + abre o lancamento
 // ja neste cartao. Os numeros da frente vem do payload leve do
 // dashboard; a folha busca o cartao completo (itens) so ao tocar.
 
@@ -54,7 +55,9 @@ function CartaoFrente({
   aoAbrir: () => void;
   aoLancar: () => void;
 }) {
-  // Na frente: a fechada que ainda falta pagar; senao a aberta atual.
+  const [virado, setVirado] = useState(false);
+  const [hover, setHover] = useState(false);
+  const mostrandoVerso = virado || hover;
   const aPagar = cartao.resumo?.faturaAPagar;
   const principal =
     aPagar && (aPagar.restanteReal ?? aPagar.restante) > 0
@@ -64,96 +67,111 @@ function CartaoFrente({
   const resumo = cartao.resumo;
   const pct = resumo?.usoLimitePct ?? null;
   const faltaReal = principal ? (principal.restanteReal ?? principal.restante) : 0;
+  const podeHover = () =>
+    typeof window !== "undefined" &&
+    window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 
   return (
-    <div className="relative h-full overflow-hidden rounded-3xl bg-gradient-to-br from-pine to-pine-deep p-4 text-cream shadow-card">
-      <BotaoLancamentoRapido
-        claro
-        rotulo={`Lançar rápido no cartão ${cartao.name}`}
-        aoClicar={aoLancar}
-      />
-      <button
-        type="button"
-        onClick={aoAbrir}
-        aria-label={
-          cartao.configurado
-            ? `${cartao.name}: tocar para ver a fatura`
-            : `${cartao.name}: tocar para configurar o cartão`
-        }
-        className="block h-full w-full text-left"
+    <div
+      className="relative h-[198px] [perspective:1200px]"
+      onMouseEnter={() => { if (podeHover()) setHover(true); }}
+      onMouseLeave={() => setHover(false)}
+    >
+      <div
+        className="relative h-full transition-transform duration-500 [transform-style:preserve-3d] motion-reduce:transition-none"
+        style={{ transform: mostrandoVerso ? "rotateY(180deg)" : "rotateY(0deg)" }}
       >
-        <p className="pr-10 font-medium">{cartao.name}</p>
-        <p className="text-xs text-cream/65">{cartao.institution || "Cartão de crédito"}</p>
-
-        {!cartao.configurado ? (
-          <p className="mt-4 text-sm text-cream/85">
-            Informe o dia de fechamento e o dia de vencimento para ver a fatura e o limite
-            disponível. Toque para configurar.
-          </p>
-        ) : (
-          <>
-            <p className="mt-4 text-xs uppercase tracking-[0.14em] text-cream/60">
-              {principal ? `Fatura de ${nomeMes(principal.mesFatura).toLowerCase()}` : "Fatura"}
-            </p>
-            <p className="font-serif text-3xl leading-tight">
-              {principal ? <Money valor={principal.total} fluxo="neutro" semCor /> : "—"}
-            </p>
-            <p className="mt-1 text-sm text-cream/85">
-              {principal ? (
-                faltaReal > 0 ? (
-                  <>
-                    Falta pagar <Money valor={faltaReal} fluxo="neutro" semCor /> · vence{" "}
-                    {formatDateBR(principal.vencimento)}
-                  </>
-                ) : (
-                  <>Nada a pagar agora · fecha {formatDateBR(principal.fechamento)}</>
-                )
-              ) : (
-                "Nenhuma compra neste cartão ainda."
-              )}
-            </p>
-            <div className="mt-4">
-              <p className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                <span className="text-cream/70">Limite disponível</span>
-                <strong className="tabular-nums">
-                  {resumo?.limiteDisponivel != null ? (
-                    <Money valor={resumo.limiteDisponivel} fluxo="neutro" semCor />
-                  ) : (
-                    "sem limite informado"
-                  )}
-                  {cartao.cardLimit != null && (
-                    <span className="font-normal text-cream/60">
-                      {" "}
-                      de <Money valor={cartao.cardLimit} fluxo="neutro" semCor />
-                    </span>
-                  )}
-                </strong>
+        {/* Frente: fatura + limite, compacta */}
+        <div
+          aria-hidden={mostrandoVerso}
+          className="absolute inset-0 overflow-hidden rounded-3xl bg-gradient-to-br from-pine to-pine-deep p-4 text-cream shadow-card [backface-visibility:hidden]"
+        >
+          <BotaoLancamentoRapido
+            claro
+            rotulo={`Lançar rápido no cartão ${cartao.name}`}
+            tabIndex={mostrandoVerso ? -1 : 0}
+            aoClicar={aoLancar}
+          />
+          <button
+            type="button"
+            tabIndex={mostrandoVerso ? -1 : 0}
+            onClick={() => cartao.configurado ? setVirado(true) : aoAbrir()}
+            aria-expanded={mostrandoVerso}
+            aria-label={
+              cartao.configurado
+                ? `${cartao.name}: virar cartão para ver fechamento, vencimento e ações`
+                : `${cartao.name}: tocar para configurar o cartão`
+            }
+            className="block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-honey-soft"
+          >
+            <p className="truncate pr-10 font-medium">{cartao.name}</p>
+            <p className="text-xs text-cream/65">{cartao.institution || "Cartão de crédito"}</p>
+            {!cartao.configurado ? (
+              <p className="mt-3 text-sm text-cream/85">
+                Informe fechamento e vencimento para ver fatura e limite. Toque para configurar.
               </p>
-              {pct !== null && (
-                <div
-                  className="mt-2 h-1.5 overflow-hidden rounded-full bg-cream/20"
-                  role="progressbar"
-                  aria-valuenow={Math.round(pct)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={`Limite usado: ${Math.round(pct)} por cento`}
-                >
-                  <div
-                    className={`h-full rounded-full ${pct >= 80 ? "bg-clay" : "bg-honey-soft"}`}
-                    style={{ width: `${Math.min(pct, 100)}%` }}
-                  />
-                </div>
-              )}
-              <p className="mt-2 flex items-center justify-between gap-2 text-xs text-cream/60">
-                <span>
-                  Fecha todo dia {cartao.closingDay} · vence todo dia {cartao.dueDay}
-                </span>
-                <span className="shrink-0 font-semibold text-honey-soft">Ver fatura ›</span>
+            ) : (
+              <>
+                <p className="mt-3 text-[11px] uppercase tracking-[0.14em] text-cream/60">
+                  {principal ? `Fatura de ${nomeMes(principal.mesFatura).toLowerCase()}` : "Fatura"}
+                </p>
+                <p className="font-serif text-[28px] leading-tight">
+                  {principal ? <Money valor={principal.total} fluxo="neutro" semCor /> : "—"}
+                </p>
+                <p className="truncate text-[13px] text-cream/85">
+                  {principal ? (
+                    faltaReal > 0 ? (
+                      <>Falta pagar <Money valor={faltaReal} fluxo="neutro" semCor /> · vence {formatDateBR(principal.vencimento)}</>
+                    ) : (
+                      <>Nada a pagar agora · fecha {formatDateBR(principal.fechamento)}</>
+                    )
+                  ) : "Nenhuma compra neste cartão ainda."}
+                </p>
+                <p className="mt-3 flex items-baseline justify-between gap-2 text-[13px]">
+                  <span className="text-cream/70">Limite disponível</span>
+                  <strong className="tabular-nums">
+                    {resumo?.limiteDisponivel != null ? <Money valor={resumo.limiteDisponivel} fluxo="neutro" semCor /> : "sem limite"}
+                    {cartao.cardLimit != null && <span className="font-normal text-cream/60"> de <Money valor={cartao.cardLimit} fluxo="neutro" semCor /></span>}
+                  </strong>
+                </p>
+                {pct !== null && (
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-cream/20" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`Limite usado: ${Math.round(pct)} por cento`}>
+                    <div className={`h-full rounded-full ${pct >= 80 ? "bg-clay" : "bg-honey-soft"}`} style={{ width: `${Math.min(pct, 100)}%` }} />
+                  </div>
+                )}
+                <p className="mt-2 text-right text-xs font-semibold text-honey-soft">Virar cartão ↻</p>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Verso: fechamento/vencimento, composição e ações */}
+        <div
+          aria-hidden={!mostrandoVerso}
+          className="absolute inset-0 overflow-hidden rounded-3xl bg-pine-deep p-4 text-cream shadow-card [backface-visibility:hidden] [transform:rotateY(180deg)]"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate font-medium">{cartao.name}</p>
+              <p className="text-xs text-cream/65">
+                Fecha dia {cartao.closingDay ?? "—"} · vence dia {cartao.dueDay ?? "—"}
+                {principal && <> · {formatDateBR(principal.fechamento)} → {formatDateBR(principal.vencimento)}</>}
               </p>
             </div>
-          </>
-        )}
-      </button>
+            <button type="button" tabIndex={mostrandoVerso ? 0 : -1} onClick={() => { setVirado(false); setHover(false); }} aria-label={`Voltar para a frente do cartão ${cartao.name}`} className="shrink-0 rounded-full bg-cream/10 px-2.5 py-1 text-xs font-semibold text-honey-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-honey-soft">Voltar ↺</button>
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
+            <div><dt className="text-cream/60">Total da fatura</dt><dd className="font-semibold tabular-nums">{principal ? <Money valor={principal.total} fluxo="neutro" semCor /> : "—"}</dd></div>
+            <div><dt className="text-cream/60">Já pago</dt><dd className="font-semibold tabular-nums"><Money valor={principal?.pago ?? 0} fluxo="neutro" semCor /></dd></div>
+            <div><dt className="text-cream/60">Falta pagar</dt><dd className="font-semibold tabular-nums"><Money valor={faltaReal} fluxo="neutro" semCor /></dd></div>
+            <div><dt className="text-cream/60">Futuras</dt><dd className="font-semibold tabular-nums"><Money valor={resumo?.futuras ?? 0} fluxo="neutro" semCor /></dd></div>
+          </dl>
+          <div className="absolute inset-x-4 bottom-4 flex gap-2">
+            <button type="button" tabIndex={mostrandoVerso ? 0 : -1} onClick={aoAbrir} className="flex-1 rounded-full bg-honey-soft px-3 py-2 text-sm font-semibold text-pine-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream">Ver fatura ›</button>
+            <button type="button" tabIndex={mostrandoVerso ? 0 : -1} onClick={aoLancar} aria-label={`Lançar no cartão ${cartao.name}`} className="rounded-full bg-cream/12 px-3 py-2 text-sm font-semibold text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream">+ Lançar</button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -255,7 +273,7 @@ export default function CartoesInicio({
         {cartoes.map((c) => (
           <div
             key={c.id}
-            className="w-[86%] max-w-[340px] shrink-0 snap-start sm:w-[340px] lg:w-[min(340px,88%)]"
+            className="w-[84%] max-w-[308px] shrink-0 snap-start sm:w-[308px] lg:w-[min(308px,88%)]"
           >
             <CartaoFrente
               cartao={c}
