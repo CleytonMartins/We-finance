@@ -19,6 +19,7 @@ import Money from "./Money";
 import { PreviaSaldosTransferencia } from "./TransferirForm";
 import OpcoesContasAgrupadas from "./OpcoesContas";
 import PopupCobrancaDivisao, { type CobrancaDivisao } from "./PopupCobrancaDivisao";
+import NovaCategoriaRapida, { type CategoriaRapida } from "./NovaCategoriaRapida";
 import { dividirValorCents } from "@/lib/divisao";
 
 type Account = {
@@ -105,6 +106,7 @@ export default function CapturaRapida({
   // entram como reserva para a fixa nunca ficar sem opcao. A lista
   // local permite criar Casa + Pessoal na hora numa casa antiga sem
   // nenhuma divisao, sem sair do cartao "Entendi".
+  const [categoriasCriadas, setCategoriasCriadas] = useState<CategoriaRapida[]>([]);
   const [divisoesCriadas, setDivisoesCriadas] = useState<DivisaoResumo[] | null>(null);
   const [criandoDivisoes, setCriandoDivisoes] = useState(false);
   const entidades = useMemo<DivisaoResumo[]>(() => {
@@ -306,7 +308,7 @@ export default function CapturaRapida({
     }
   }
 
-  const categoriasDoTipo = categorias.filter((c) =>
+  const categoriasDoTipo = [...categorias, ...categoriasCriadas.filter((c) => !categorias.some((x) => x.id === c.id))].filter((c) =>
     form.tipo === "receita" ? c.isIncome : !c.isIncome
   );
 
@@ -518,6 +520,13 @@ export default function CapturaRapida({
                     <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
                   ))}
                 </select>
+                <NovaCategoriaRapida
+                  isIncome={form.tipo === "receita"}
+                  aoCriar={(c) => {
+                    setCategoriasCriadas((cs) => (cs.some((x) => x.id === c.id) ? cs : [...cs, c]));
+                    setForm((f) => ({ ...f, categoryId: c.id }));
+                  }}
+                />
               </div>
             )}
             {form.tipo === "gasto" && (

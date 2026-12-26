@@ -12,6 +12,7 @@ import { formatarDinheiro } from "@/lib/dinheiro";
 import CampoMoeda from "./CampoMoeda";
 import OpcoesContasAgrupadas from "./OpcoesContas";
 import PopupCobrancaDivisao, { type CobrancaDivisao } from "./PopupCobrancaDivisao";
+import NovaCategoriaRapida from "./NovaCategoriaRapida";
 import { dividirValorCents } from "@/lib/divisao";
 
 export type ContaLancamento = { id:string; name:string; type?:string; closingDay?:number|null; dueDay?:number|null; balance?:number; entity?:{id:string;name:string}|null };
@@ -80,7 +81,7 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
     {compras.map((t:any)=><option key={t.id} value={t.id}>{formatDateBR(t.date)} · {t.description} · {brl(Math.abs(t.amount))}</option>)}</select>
     <p className="mt-1 text-xs text-sage">{t("lancar.estornoAjuda")}</p></div>}
    {tipo!=="estorno"&&<>
-   <div className={`flex flex-wrap gap-1.5 ${duasColunas?"lg:col-span-2":""}`} aria-label={t("lancar.categoriasRapidasAria")}>{cats.slice(0,10).map(c=><button key={c.id} type="button" onClick={()=>setForm({...form,categoryId:c.id})} className={`chip ${form.categoryId===c.id?"bg-pine text-cream":"bg-pine/[0.06] text-ink/75"}`}>{c.icon} {c.name}</button>)}</div>
+   <div className={`flex flex-wrap gap-1.5 ${duasColunas?"lg:col-span-2":""}`} aria-label={t("lancar.categoriasRapidasAria")}>{cats.slice(0,10).map(c=><button key={c.id} type="button" onClick={()=>setForm({...form,categoryId:c.id})} className={`chip ${form.categoryId===c.id?"bg-pine text-cream":"bg-pine/[0.06] text-ink/75"}`}>{c.icon} {c.name}</button>)}<NovaCategoriaRapida isIncome={tipo==="receita"} aoCriar={c=>{setCategorias(cs=>cs.some(x=>x.id===c.id)?cs:[...cs,c]);setForm(f=>({...f,categoryId:c.id}));}}/></div>
    <div className={`grid gap-3 sm:grid-cols-2 ${duasColunas?"lg:col-span-2":""}`}>
     <div><label className="eyebrow" htmlFor="lf-data">{t("comum.data")}</label><input id="lf-data" type="date" required value={form.date} onChange={e=>setForm({...form,date:e.target.value})} className="input"/></div>
     <div><label className="eyebrow" htmlFor="lf-conta">{t("lancar.contaOuCartao")}</label>

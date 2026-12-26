@@ -82,6 +82,7 @@ import {
   type LancamentoCartao,
   type PagamentoFatura,
 } from "./cartao";
+import { iconeCategoria, iconeGenerico, nomeCategoriaPt } from "./categorias";
 import {
   baldeDaFatura,
   calcularSaldoComprometido,
@@ -1618,10 +1619,13 @@ export async function findCategoryByName(
   name: string,
   householdId?: string | null
 ): Promise<Row | undefined> {
+  // Categoria importada em ingles (Health) casa com a equivalente em
+  // portugues (Saude): mescla, nao duplica.
+  const nomePt = nomeCategoriaPt(name);
   // A da casa ganha da padrao quando os nomes colidem (sem acento).
   const rows = await sql`
     SELECT * FROM categories
-    WHERE public.sem_acento(name) = public.sem_acento(${name})
+    WHERE public.sem_acento(name) = public.sem_acento(${nomePt})
       AND (household_id IS NULL ${householdId ? sql`OR household_id = ${householdId}` : sql``})
     ORDER BY (household_id IS NOT NULL) DESC
     LIMIT 1
@@ -1661,9 +1665,10 @@ export async function upsertCategoryByName(
 ): Promise<Row> {
   const existing = await findCategoryByName(name, householdId);
   if (existing) return existing;
+  const nomePt = nomeCategoriaPt(name);
   const id = newId();
   await sql`INSERT INTO categories (id, name, icon, is_income, household_id, painel_fatia)
-            VALUES (${id}, ${name}, ${icon}, ${isIncome}, ${householdId ?? null}, ${fatiaSugeridaPorNome(name)})`;
+            VALUES (${id}, ${nomePt}, ${iconeGenerico(icon) ? iconeCategoria(nomePt) : icon}, ${isIncome}, ${householdId ?? null}, ${fatiaSugeridaPorNome(nomePt)})`;
   const [row] = await sql`SELECT * FROM categories WHERE id = ${id}`;
   return shapeCategory(row);
 }
@@ -1672,8 +1677,11 @@ export async function createCategory(
   householdId: string,
   c: { name: string; icon?: string; isIncome?: boolean; painelFatia?: PainelFatia | null }
 ): Promise<Row> {
-  const existente = await findCategoryByName(c.name, householdId);
+  const nomePt = nomeCategoriaPt(c.name);
+  const existente = await findCategoryByName(nomePt, householdId);
   if (existente) {
+    // Mescla: "Health" digitado/importado e' a "Saúde" que ja existe.
+    if (nomePt !== c.name.trim()) return existente;
     throw new ApiError(
       existente.padrao
         ? "Já existe uma categoria padrão com esse nome. Use a padrão ou escolha outro nome."
@@ -1683,7 +1691,7 @@ export async function createCategory(
   }
   const id = newId();
   await sql`INSERT INTO categories (id, name, icon, is_income, household_id, painel_fatia)
-            VALUES (${id}, ${c.name}, ${c.icon ?? "💸"}, ${c.isIncome ?? false}, ${householdId}, ${c.painelFatia ?? null})`;
+            VALUES (${id}, ${nomePt}, ${iconeGenerico(c.icon) ? iconeCategoria(nomePt) : c.icon!}, ${c.isIncome ?? false}, ${householdId}, ${c.painelFatia ?? fatiaSugeridaPorNome(nomePt)})`;
   const [row] = await sql`SELECT * FROM categories WHERE id = ${id}`;
   return shapeCategory(row);
 }
@@ -2368,7 +2376,7 @@ export async function verificarDuplicadosImportacao(
 async function categoryIdByNameTx(tx: postgres.TransactionSql, householdId: string, name: string): Promise<string | null> {
   const [row] = await tx`
     SELECT id FROM categories
-    WHERE public.sem_acento(name) = public.sem_acento(${name})
+    WHERE public.sem_acento(name) = public.sem_acento(${nomeCategoriaPt(name)})
       AND (household_id IS NULL OR household_id = ${householdId})
     ORDER BY (household_id IS NOT NULL) DESC
     LIMIT 1`;
