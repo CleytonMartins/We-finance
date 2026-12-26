@@ -16,6 +16,7 @@ import {
   LARGURAS_NEGRITO,
   LARGURAS_REGULAR,
 } from "./fontesPdf";
+import { FINANCE_GLYPHS, LOGO_LOCKUP, WE_GLYPHS, type LogoGlyph } from "./logoWe";
 
 export type FontePdf = "regular" | "negrito";
 export type CorPdf = readonly [number, number, number];
@@ -196,6 +197,85 @@ function rgb(cor: CorPdf): string {
   return cor.map((n) => n.toFixed(3)).join(" ");
 }
 
+
+// --- Marca WeFinance vetorial (mesmos glifos do app, src/lib/logoWe.ts) ---
+// Os caminhos SVG usam M/L/Q/Z com y para cima a partir da linha de base;
+// aqui viram operadores de caminho do PDF (Q vira curva cubica equivalente).
+const OURO_LOGO: CorPdf = [0.906, 0.718, 0.353]; // honeySoft
+const CREME_LOGO: CorPdf = [0.984, 0.973, 0.945]; // cream
+const PINHO_MARCA: CorPdf = [0.11, 0.227, 0.192]; // pine
+
+function caminhoGlifoPdf(
+  glyph: LogoGlyph,
+  origemX: number,
+  linhaBaseY: number,
+  escala: number
+): string {
+  const px = (x: number) => (origemX + (glyph.x + x) * escala).toFixed(2);
+  const py = (y: number) => (linhaBaseY + y * escala).toFixed(2);
+  const tokens = glyph.d.match(/[MLQZ]|-?\d*\.?\d+/g) ?? [];
+  const ops: string[] = [];
+  let i = 0;
+  let atual: [number, number] = [0, 0];
+  const num = () => Number(tokens[i++]);
+  while (i < tokens.length) {
+    const cmd = tokens[i++];
+    if (cmd === "M" || cmd === "L") {
+      const x = num(), y = num();
+      ops.push(`${px(x)} ${py(y)} ${cmd === "M" ? "m" : "l"}`);
+      atual = [x, y];
+    } else if (cmd === "Q") {
+      const cx = num(), cy = num(), x = num(), y = num();
+      const c1x = atual[0] + (2 / 3) * (cx - atual[0]);
+      const c1y = atual[1] + (2 / 3) * (cy - atual[1]);
+      const c2x = x + (2 / 3) * (cx - x);
+      const c2y = y + (2 / 3) * (cy - y);
+      ops.push(`${px(c1x)} ${py(c1y)} ${px(c2x)} ${py(c2y)} ${px(x)} ${py(y)} c`);
+      atual = [x, y];
+    } else if (cmd === "Z") {
+      ops.push("h");
+    }
+  }
+  return ops.join(" ");
+}
+
+function grupoLogoPdf(
+  glyphs: LogoGlyph[],
+  grupoX: number,
+  x: number,
+  linhaBaseY: number,
+  escala: number,
+  cor: CorPdf
+): string {
+  const caminhos = glyphs
+    .map((g) => caminhoGlifoPdf(g, x + grupoX * escala, linhaBaseY, escala))
+    .join(" ");
+  return `${rgb(cor)} rg ${caminhos} f`;
+}
+
+/** Logo completo "We Finance" vetorial; devolve a altura ocupada. */
+function logoCompletoPdf(x: number, linhaBaseY: number, largura: number): string {
+  const escala = largura / 3800;
+  return [
+    grupoLogoPdf(WE_GLYPHS, LOGO_LOCKUP.weX, x, linhaBaseY, escala, OURO_LOGO),
+    grupoLogoPdf(FINANCE_GLYPHS, LOGO_LOCKUP.financeX, x, linhaBaseY, escala, CREME_LOGO),
+  ].join("\n");
+}
+
+/** So o "We", grande e translucido, como marca d'agua da pagina. */
+function marcaDaguaPdf(): string {
+  const largura = 340;
+  const escala = largura / 1120;
+  const x = (PAGINA.largura - largura) / 2;
+  const linhaBaseY = PAGINA.altura / 2 - (720 * escala) / 2;
+  const caminho = WE_GLYPHS.map((g) =>
+    caminhoGlifoPdf(g, x + LOGO_LOCKUP.weX * escala, linhaBaseY, escala)
+  ).join(" ");
+  // Alpha baixo via ExtGState: aparece sobre o fundo sem competir com
+  // texto, tabelas ou valores (leitura continua limpa).
+  return `q /GSmarca gs ${rgb(PINHO_MARCA)} rg ${caminho} f Q`;
+}
+
 export class DocumentoPdf {
   private paginas: string[] = [];
   private atual: string[] = [];
@@ -214,7 +294,13 @@ export class DocumentoPdf {
   private desenharFundo() {
     this.retangulo(0, 0, PAGINA.largura, PAGINA.altura, FUNDO);
     if (this.paginas.length > 0) {
-      this.textoAbsoluto("WeFinance", MARGEM, PAGINA.altura - 27, 9, "negrito", VERDE_ESCURO);
+      // Logo completo pequeno no topo das paginas seguintes (fundo claro:
+      // "Finance" em pinho para nao sumir no creme).
+      const escalaTopo = 86 / 3800;
+      this.atual.push(
+        grupoLogoPdf(WE_GLYPHS, LOGO_LOCKUP.weX, MARGEM, PAGINA.altura - 29, escalaTopo, [0.663, 0.443, 0.11]),
+        grupoLogoPdf(FINANCE_GLYPHS, LOGO_LOCKUP.financeX, MARGEM, PAGINA.altura - 29, escalaTopo, PINHO_MARCA)
+      );
       if (this.tituloDocumento) {
         this.textoAbsoluto(
           truncarPdf(this.tituloDocumento, 330, 8, "regular"),
@@ -307,15 +393,27 @@ export class DocumentoPdf {
 
   titulo(texto: string, etiqueta = "WEFINANCE") {
     this.tituloDocumento = textoSeguroPdf(texto);
-    const altura = 76;
+    const altura = 96;
     this.reservar(altura + 12);
     const topo = this.y + 14;
     this.retangulo(MARGEM, topo - altura, LARGURA_UTIL, altura, VERDE_ESCURO);
     this.retangulo(MARGEM, topo - altura, 5, altura, DOURADO);
-    this.textoAbsoluto(etiqueta.toUpperCase(), MARGEM + 18, topo - 24, 8, "negrito", [0.92, 0.78, 0.45]);
+    // Logo completo no cabecalho (vetorial, mesmos glifos do app) e a
+    // etiqueta do documento alinhada a direita na mesma faixa.
+    this.atual.push(logoCompletoPdf(MARGEM + 18, topo - 34, 168));
+    this.textoAbsoluto(
+      etiqueta.toUpperCase(),
+      MARGEM,
+      topo - 27,
+      8,
+      "negrito",
+      [0.92, 0.78, 0.45],
+      "direita",
+      LARGURA_UTIL - 18
+    );
     const linhas = quebrarTextoPdf(texto, LARGURA_UTIL - 36, 21, "negrito", 2);
     linhas.forEach((linha, i) => {
-      this.textoAbsoluto(linha, MARGEM + 18, topo - 49 - i * 22, 21, "negrito", BRANCO);
+      this.textoAbsoluto(linha, MARGEM + 18, topo - 66 - i * 22, 21, "negrito", BRANCO);
     });
     this.y = topo - altura - 16;
   }
@@ -643,16 +741,17 @@ export class DocumentoPdf {
     const fonteRegular = fonte(FONTE_REGULAR_BASE64, LARGURAS_REGULAR, "WEFNTA+NotoSans", false);
     const fonteNegrito = fonte(FONTE_NEGRITO_BASE64, LARGURAS_NEGRITO, "WEFNTB+NotoSans-Bold", true);
 
+    const idMarca = adicionar("<< /Type /ExtGState /ca 0.07 /CA 0.07 >>");
     const idsPaginas: number[] = [];
     this.paginas.forEach((conteudo, i) => {
       const rodape =
         `${rgb(LINHA)} RG 0.6 w ${MARGEM} ${MARGEM + 8} m ${PAGINA.largura - MARGEM} ${MARGEM + 8} l S\n` +
         `BT /F1 7.5 Tf ${rgb(CINZA)} rg 1 0 0 1 ${MARGEM} ${(MARGEM - 6).toFixed(1)} Tm (${escaparPdf(this.rodapeTexto)}) Tj ET\n` +
         `BT /F1 7.5 Tf ${rgb(CINZA)} rg 1 0 0 1 ${(PAGINA.largura - MARGEM - larguraTextoPdf(`Página ${i + 1} de ${total}`, 7.5)).toFixed(1)} ${(MARGEM - 6).toFixed(1)} Tm (${escaparPdf(`Página ${i + 1} de ${total}`)}) Tj ET`;
-      const idConteudo = adicionar(stream(Buffer.from(`${conteudo}\n${rodape}`, "latin1")));
+      const idConteudo = adicionar(stream(Buffer.from(`${conteudo}\n${marcaDaguaPdf()}\n${rodape}`, "latin1")));
       const idPagina = adicionar(
         `<< /Type /Page /Parent 0 0 R /MediaBox [0 0 ${PAGINA.largura} ${PAGINA.altura}] ` +
-          `/Resources << /Font << /F1 ${fonteRegular} 0 R /F2 ${fonteNegrito} 0 R >> >> ` +
+          `/Resources << /Font << /F1 ${fonteRegular} 0 R /F2 ${fonteNegrito} 0 R >> /ExtGState << /GSmarca ${idMarca} 0 R >> >> ` +
           `/Contents ${idConteudo} 0 R >>`
       );
       idsPaginas.push(idPagina);
