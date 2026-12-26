@@ -19,6 +19,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Money from "@/components/Money";
+import CampoMoeda from "@/components/CampoMoeda";
 import FolhaDetalhe from "@/components/FolhaDetalhe";
 import { getJson, postJson, mensagemDeErro } from "@/lib/http";
 import { lerValorDecimal } from "@/lib/rules";
@@ -32,6 +33,8 @@ type ContaCofrinho = {
   configurado: boolean;
   pctCdi: number;
   taxaDiaManualPct: number | null;
+  teto: number | null;
+  pctCdiAcimaTeto: number;
   ativo: boolean;
   inicio: string | null;
   fonteTaxa: "bcb" | "manual" | "indisponivel" | null;
@@ -56,9 +59,13 @@ function pctTexto(v: number | null | undefined, casas = 4): string {
 }
 
 function subtituloCofrinho(conta: ContaCofrinho): string {
-  return conta.configurado
-    ? `rendendo ${pctTexto(conta.pctCdi, conta.pctCdi % 1 === 0 ? 0 : 2)} do CDI desde ${formatDateBR(conta.inicio)}${conta.ativo ? "" : " (pausado)"}`
-    : "ainda não rende: informe o % do CDI para começar";
+  if (!conta.configurado) return "ainda não rende: informe o % do CDI para começar";
+  const pct = pctTexto(conta.pctCdi, conta.pctCdi % 1 === 0 ? 0 : 2);
+  const teto =
+    conta.teto != null
+      ? ` até ${conta.teto.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} (acima, ${pctTexto(conta.pctCdiAcimaTeto, conta.pctCdiAcimaTeto % 1 === 0 ? 0 : 2)} do CDI)`
+      : "";
+  return `rendendo ${pct} do CDI${teto} desde ${formatDateBR(conta.inicio)}${conta.ativo ? "" : " (pausado)"}`;
 }
 
 /** Detalhe completo do cofrinho: rendimento, projeções, créditos,
@@ -74,6 +81,8 @@ function DetalheCofrinho({
   const [taxaManual, setTaxaManual] = useState(
     conta.taxaDiaManualPct == null ? "" : String(conta.taxaDiaManualPct).replace(".", ",")
   );
+  const [teto, setTeto] = useState(conta.teto == null ? "" : String(conta.teto));
+  const [pctAcima, setPctAcima] = useState(String(conta.pctCdiAcimaTeto).replace(".", ","));
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
 
@@ -84,7 +93,9 @@ function DetalheCofrinho({
     setTaxaManual(
       conta.taxaDiaManualPct == null ? "" : String(conta.taxaDiaManualPct).replace(".", ",")
     );
-  }, [conta.pctCdi, conta.taxaDiaManualPct]);
+    setTeto(conta.teto == null ? "" : String(conta.teto));
+    setPctAcima(String(conta.pctCdiAcimaTeto).replace(".", ","));
+  }, [conta.pctCdi, conta.taxaDiaManualPct, conta.teto, conta.pctCdiAcimaTeto]);
 
   async function salvar(ativo: boolean) {
     // Percentual/taxa: ponto e' decimal ("0.050" nao pode virar 50).
@@ -98,6 +109,14 @@ function DetalheCofrinho({
       setErro("Taxa manual inválida: use % ao dia (ex.: 0,0508) ou deixe vazia para a taxa oficial.");
       return;
     }
+    // Teto vazio/zero = sem teto; com teto, o % acima dele manda no excedente.
+    const tetoValor = teto.trim() === "" ? null : lerValorDecimal(teto);
+    const tetoCents = tetoValor == null || tetoValor <= 0 ? null : Math.round(tetoValor * 100);
+    const pctCdiAcimaTeto = lerValorDecimal(pctAcima);
+    if (tetoCents != null && (pctCdiAcimaTeto == null || pctCdiAcimaTeto <= 0 || pctCdiAcimaTeto > 1000)) {
+      setErro("Informe o % do CDI acima do teto (ex.: 100).");
+      return;
+    }
     setSalvando(true);
     setErro("");
     try {
@@ -105,6 +124,8 @@ function DetalheCofrinho({
         accountId: conta.accountId,
         pctCdi,
         taxaDiaManualPct: taxa,
+        tetoCents,
+        pctCdiAcimaTeto: tetoCents == null ? null : pctCdiAcimaTeto,
         ativo,
       });
       aoSalvar(estado);
@@ -235,6 +256,25 @@ function DetalheCofrinho({
               onChange={(e) => setTaxaManual(e.target.value)}
             />
           </label>
+          <label className="text-sm">
+            <span className="mb-1 block text-sage">Teto da taxa (opcional)</span>
+            <CampoMoeda
+              className="input w-36"
+              aria-label="Teto da taxa promocional"
+              valor={teto}
+              aoMudar={setTeto}
+            />
+          </label>
+          <label className="text-sm">
+            <span className="mb-1 block text-sage">% do CDI acima do teto</span>
+            <input
+              className="input w-28"
+              inputMode="decimal"
+              placeholder="Ex.: 100"
+              value={pctAcima}
+              onChange={(e) => setPctAcima(e.target.value)}
+            />
+          </label>
           <button type="submit" className="btn-primary" disabled={salvando}>
             {salvando ? "Salvando…" : conta.configurado ? "Salvar" : "Começar a render"}
           </button>
@@ -256,7 +296,9 @@ function DetalheCofrinho({
       )}
       {erro && <p className="mt-2 text-sm text-clay">{erro}</p>}
       <p className="mt-4 text-xs text-sage">
-        Rendimento de dia útil, já líquido de IR pela idade de cada aporte. Projeção estimada
+        Rendimento de dia útil pela fórmula anual/252 do % do CDI, já líquido de IR pela idade
+        de cada aporte. Com teto, só o valor até ele rende o % informado — o excedente rende o
+        % acima do teto. Projeção estimada
         mantendo a taxa atual, sem novos aportes. IOF só aparece se retirar antes de 30 dias do
         aporte — não abate o rendimento diário. O cofrinho fica fora do saldo disponível do dia
         a dia e dentro do patrimônio.

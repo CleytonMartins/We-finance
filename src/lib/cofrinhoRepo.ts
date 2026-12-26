@@ -194,6 +194,9 @@ async function sincronizarConta(
           idadeDias: idade,
           valorAtualCents: Number(p.valor_cents),
           taxaOficial: serie.porData.get(p.data_credito) ?? null,
+          basePromocionalCents:
+            p.base_promocional_cents == null ? null : Number(p.base_promocional_cents),
+          pctAcimaTeto: p.pct_cdi_acima_teto == null ? null : Number(p.pct_cdi_acima_teto),
         });
         if (deltaCents !== 0) {
           await lancarAjusteCofrinho(
@@ -238,6 +241,8 @@ async function sincronizarConta(
       ultimaDataOficial: serie?.ultimaData ?? null,
       ultimaTaxaOficial: serie?.ultimaTaxa ?? null,
       taxaManual,
+      tetoCents: cfg.teto_cents == null ? null : Number(cfg.teto_cents),
+      pctAcimaTeto: cfg.pct_cdi_acima_teto == null ? null : Number(cfg.pct_cdi_acima_teto),
     });
     if (plano.semTaxa || plano.creditos.length === 0) {
       return { creditados: 0, valorCreditadoCents: 0, semTaxa: plano.semTaxa };
@@ -249,9 +254,9 @@ async function sincronizarConta(
     for (const c of plano.creditos) {
       const id = newId();
       const [inserido] = await tx`INSERT INTO cofrinho_creditos
-        (id, household_id, account_id, lote_chave, data_credito, base_cents, valor_cents, taxa_dia, pct_cdi, status, transaction_id, created_at)
-        VALUES (${id}, ${householdId}, ${accountId}, ${c.chave}, ${c.data}, ${c.baseCents}, ${c.valorCents},
-                ${c.taxaDia}, ${pctCDI}, ${c.status}, null, ${nowIso()})
+        (id, household_id, account_id, lote_chave, data_credito, base_cents, base_promocional_cents, valor_cents, taxa_dia, pct_cdi, pct_cdi_acima_teto, status, transaction_id, created_at)
+        VALUES (${id}, ${householdId}, ${accountId}, ${c.chave}, ${c.data}, ${c.baseCents}, ${c.basePromocionalCents}, ${c.valorCents},
+                ${c.taxaDia}, ${pctCDI}, ${c.pctAcimaTeto}, ${c.status}, null, ${nowIso()})
         ON CONFLICT (account_id, lote_chave, data_credito) DO NOTHING
         RETURNING id`;
       if (!inserido) continue;
@@ -301,7 +306,7 @@ export async function estadoCofrinhos(householdId: string, userId: string | null
   const hoje = dataDeHojeSP();
   const contas = await sql`
     SELECT a.id, a.name, a.balance, a.is_manual, c.id AS config_id, c.pct_cdi,
-           c.taxa_dia_manual, c.ativo, c.inicio
+           c.taxa_dia_manual, c.teto_cents, c.pct_cdi_acima_teto, c.ativo, c.inicio
     FROM accounts a
     LEFT JOIN cofrinho_config c ON c.account_id = a.id AND c.household_id = ${householdId}
     WHERE a.household_id = ${householdId} AND a.archived = false AND a.type = 'INVESTIMENTO'
@@ -326,6 +331,8 @@ export async function estadoCofrinhos(householdId: string, userId: string | null
       configurado,
       pctCdi: configurado ? Number(conta.pct_cdi) : 100,
       taxaDiaManualPct: conta.taxa_dia_manual == null ? null : Number(conta.taxa_dia_manual) * 100,
+      teto: conta.teto_cents == null ? null : toReais(conta.teto_cents),
+      pctCdiAcimaTeto: conta.pct_cdi_acima_teto == null ? 100 : Number(conta.pct_cdi_acima_teto),
       ativo: configurado ? !!conta.ativo : false,
       inicio: conta.inicio ?? null,
     };
@@ -376,6 +383,8 @@ export async function estadoCofrinhos(householdId: string, userId: string | null
             residualCents: Math.max(0, saldoCents - totalLotes),
             idadeResidualDias: idadeMedia,
             pctCDI, taxaDiaCDI: taxaAtual, diasUteis, hoje,
+            tetoCents: conta.teto_cents == null ? null : Number(conta.teto_cents),
+            pctAcimaTeto: conta.pct_cdi_acima_teto == null ? null : Number(conta.pct_cdi_acima_teto),
           }));
     const rendimentoTotalCents = Number(totais?.total ?? 0);
     resultado.push({
@@ -415,7 +424,14 @@ export async function estadoCofrinhos(householdId: string, userId: string | null
 export async function salvarConfigCofrinho(
   householdId: string,
   userId: string | null,
-  input: { accountId: string; pctCdi: number; taxaDiaManualPct?: number | null; ativo?: boolean }
+  input: {
+    accountId: string;
+    pctCdi: number;
+    taxaDiaManualPct?: number | null;
+    tetoCents?: number | null;
+    pctCdiAcimaTeto?: number | null;
+    ativo?: boolean;
+  }
 ): Promise<Row> {
   const [conta] = await sql`
     SELECT * FROM accounts
@@ -438,12 +454,15 @@ export async function salvarConfigCofrinho(
     // creditos em diante; inicio e lote inicial ficam como estavam.
     await sql`UPDATE cofrinho_config
       SET pct_cdi = ${input.pctCdi}, taxa_dia_manual = ${taxaManual},
+          teto_cents = ${input.tetoCents ?? null},
+          pct_cdi_acima_teto = ${input.pctCdiAcimaTeto ?? 100},
           ativo = ${input.ativo ?? true}, updated_at = ${nowIso()}
       WHERE id = ${existente.id}`;
   } else {
     await sql`INSERT INTO cofrinho_config
-      (id, household_id, account_id, pct_cdi, taxa_dia_manual, ativo, inicio, saldo_inicial_cents, created_at, updated_at)
+      (id, household_id, account_id, pct_cdi, taxa_dia_manual, teto_cents, pct_cdi_acima_teto, ativo, inicio, saldo_inicial_cents, created_at, updated_at)
       VALUES (${newId()}, ${householdId}, ${input.accountId}, ${input.pctCdi}, ${taxaManual},
+              ${input.tetoCents ?? null}, ${input.pctCdiAcimaTeto ?? 100},
               ${input.ativo ?? true}, ${hoje}, ${Number(conta.balance)}, ${nowIso()}, ${nowIso()})`;
   }
   return estadoCofrinhos(householdId, userId);

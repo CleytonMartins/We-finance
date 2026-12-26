@@ -61,7 +61,7 @@ Todo campo de valor já nasce formatado na moeda e no idioma escolhidos, com má
 
 ### Cofrinho CDI de verdade
 
-% do CDI com taxa oficial do Banco Central, crédito por dia útil líquido de IR regressivo por lote de aporte, IOF só como simulação de retirada antes de 30 dias e projeções líquidas.
+% do CDI com taxa oficial do Banco Central, crédito por dia útil líquido de IR regressivo por lote de aporte, IOF só como simulação de retirada antes de 30 dias e projeções líquidas. O % incide sobre a taxa anual do CDI e o dia útil é a raiz 252ª (fórmula anual/252 — multiplicar o % direto pela taxa do dia inflava o crédito); teto opcional da taxa promocional (ex.: até R$ 5.000 a 130%, excedente a 100% do CDI), alocado FIFO entre os lotes.
 
 ### Captura e importação completas
 

@@ -18,6 +18,10 @@ const configSchema = z.object({
   pctCdi: z.number().finite().gt(0, "precisa ser maior que zero").max(1000, "no máximo 1000% do CDI"),
   // Taxa CDI do dia em % ao dia (ex.: 0,0508). Vazia = taxa oficial do BCB.
   taxaDiaManualPct: z.number().finite().gt(0).lt(1).nullable().optional(),
+  // Teto opcional da taxa promocional, em centavos (ex.: 500000 =
+  // "ate R$ 5.000 rendem o %CDI"); o excedente rende pctCdiAcimaTeto.
+  tetoCents: z.number().int().positive().nullable().optional(),
+  pctCdiAcimaTeto: z.number().finite().gt(0).max(1000).nullable().optional(),
   ativo: z.boolean().optional(),
 });
 
