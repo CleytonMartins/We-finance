@@ -419,3 +419,33 @@ export function reconciliarCredito(args: {
         });
   return { novoValorCents, deltaCents: novoValorCents - args.valorAtualCents };
 }
+
+/**
+ * Distribui o total real de um dia entre os lotes, proporcionalmente
+ * ao rendimento calculado de cada um (resto no maior lote). Assim o
+ * ajuste pelo valor do banco preserva calculado, real e diferenca
+ * por lote, e a soma fecha exatamente no total informado.
+ */
+export function distribuirRendimentoRealCents(
+  calculadosCents: number[],
+  totalRealCents: number
+): number[] {
+  if (calculadosCents.length === 0) return [];
+  const totalCalculado = calculadosCents.reduce((s, v) => s + Math.max(0, v), 0);
+  if (totalCalculado <= 0) {
+    return calculadosCents.map((_, i) => (i === 0 ? Math.max(0, totalRealCents) : 0));
+  }
+  const distribuidos = calculadosCents.map((v) =>
+    Math.floor((Math.max(0, totalRealCents) * Math.max(0, v)) / totalCalculado)
+  );
+  let resto = Math.max(0, totalRealCents) - distribuidos.reduce((s, v) => s + v, 0);
+  const ordem = calculadosCents
+    .map((v, i) => ({ v, i }))
+    .sort((a, b) => b.v - a.v || a.i - b.i);
+  for (const { i } of ordem) {
+    if (resto <= 0) break;
+    distribuidos[i] += 1;
+    resto -= 1;
+  }
+  return distribuidos;
+}

@@ -34,6 +34,7 @@ import {
   planejarCreditos,
   projetarLotesCents,
   reconciliarCredito,
+  distribuirRendimentoRealCents,
   type MovimentoCofrinho,
   type SerieCDI,
 } from "./cofrinho";
@@ -354,7 +355,11 @@ export async function estadoCofrinhos(householdId: string, userId: string | null
       WHERE l.account_id = ${conta.id} AND l.valor_cents > 0 ORDER BY l.data_aporte ASC
     `;
     const ultimos = await sql`
-      SELECT data_credito, sum(valor_cents)::bigint AS valor, bool_or(status = 'provisorio') AS provisorio
+      SELECT data_credito, sum(valor_cents)::bigint AS valor,
+             bool_or(status = 'provisorio') AS provisorio,
+             bool_or(status = 'ajustado') AS ajustado,
+             sum(coalesce(valor_calculado_cents, valor_cents))::bigint AS calculado,
+             sum(valor_real_cents)::bigint AS real
       FROM cofrinho_creditos WHERE account_id = ${conta.id}
       GROUP BY data_credito ORDER BY data_credito DESC LIMIT 7
     `;
@@ -413,6 +418,10 @@ export async function estadoCofrinhos(householdId: string, userId: string | null
       lotes: lotesRows.map((l) => ({ dataAporte: l.data_aporte, valor: toReais(l.valor_cents) })),
       ultimosCreditos: ultimos.map((u) => ({
         data: u.data_credito, valor: toReais(u.valor), provisorio: !!u.provisorio,
+        ajustado: !!u.ajustado,
+        valorCalculado: toReais(u.calculado),
+        valorReal: u.real == null ? null : toReais(u.real),
+        diferenca: u.real == null ? null : toReais(Number(u.real) - Number(u.calculado)),
       })),
     });
   }
@@ -465,5 +474,112 @@ export async function salvarConfigCofrinho(
               ${input.tetoCents ?? null}, ${input.pctCdiAcimaTeto ?? 100},
               ${input.ativo ?? true}, ${hoje}, ${Number(conta.balance)}, ${nowIso()}, ${nowIso()})`;
   }
+  return estadoCofrinhos(householdId, userId);
+}
+
+
+// ---------- Ajuste pelo valor real do banco ----------
+
+/**
+ * Ajusta (ou desfaz) o rendimento de um dia pelo valor que o banco
+ * realmente creditou. O calculado original fica preservado; a
+ * diferenca anda no saldo como ajuste source='cofrinho' na data do
+ * credito. Desfazer volta exatamente ao calculado e restaura o
+ * status anterior (oficial/provisorio/manual).
+ */
+export async function ajustarRendimentoCofrinho(
+  householdId: string,
+  userId: string | null,
+  input: { accountId: string; data: string; valorRealCents?: number | null; desfazer?: boolean }
+): Promise<Row> {
+  const hoje = dataDeHojeSP();
+  const [config] = await sql`
+    SELECT * FROM cofrinho_config
+    WHERE account_id = ${input.accountId} AND household_id = ${householdId}
+  `;
+  if (!config) throw new ApiError("Cofrinho não configurado nesta conta.", 404);
+  // Reconcilia/credita antes: o calculado preservado e' o vigente.
+  await sincronizarConta(householdId, config, userId, hoje);
+
+  await sql.begin(async (tx) => {
+    const [cfg] = await tx`
+      SELECT * FROM cofrinho_config WHERE id = ${config.id} AND household_id = ${householdId} FOR UPDATE
+    `;
+    if (!cfg) throw new ApiError("Cofrinho não configurado nesta conta.", 404);
+    const [conta] = await tx`
+      SELECT id, balance, is_manual, archived, type FROM accounts
+      WHERE id = ${input.accountId} AND household_id = ${householdId} FOR UPDATE
+    `;
+    if (!conta || conta.archived || conta.type !== "INVESTIMENTO") {
+      throw new ApiError("Conta de investimento não encontrada.", 404);
+    }
+    if (!conta.is_manual) {
+      throw new ApiError("Conta conectada ao banco: o saldo e o rendimento vêm do banco.", 400, "VALIDACAO");
+    }
+    const creditos = await tx`
+      SELECT * FROM cofrinho_creditos
+      WHERE account_id = ${input.accountId} AND household_id = ${householdId}
+        AND data_credito = ${input.data}
+      ORDER BY lote_chave ASC
+      FOR UPDATE
+    `;
+    if (creditos.length === 0) {
+      throw new ApiError("Não há rendimento creditado neste dia para ajustar.", 404);
+    }
+    const calculados = creditos.map((c) =>
+      Number(c.valor_calculado_cents ?? c.valor_cents)
+    );
+    const totalCalculado = calculados.reduce((s, v) => s + v, 0);
+    const totalAtual = creditos.reduce((s, c) => s + Number(c.valor_cents), 0);
+
+    if (input.desfazer) {
+      if (!creditos.some((c) => c.status === "ajustado")) {
+        throw new ApiError("Este rendimento não está ajustado.", 400, "VALIDACAO");
+      }
+      const delta = totalCalculado - totalAtual;
+      for (let i = 0; i < creditos.length; i++) {
+        await tx`UPDATE cofrinho_creditos
+          SET valor_cents = ${calculados[i]},
+              valor_calculado_cents = null,
+              valor_real_cents = null,
+              status = ${creditos[i].status_antes_ajuste ?? "oficial"},
+              status_antes_ajuste = null,
+              ajustado_em = null
+          WHERE id = ${creditos[i].id}`;
+      }
+      if (delta !== 0) {
+        await lancarAjusteCofrinho(
+          tx as unknown as typeof sql, input.accountId, delta, input.data,
+          "Desfazer ajuste do rendimento do cofrinho (volta ao calculado)", userId
+        );
+      }
+      return;
+    }
+
+    const totalReal = input.valorRealCents;
+    if (totalReal == null || !Number.isInteger(totalReal) || totalReal < 0) {
+      throw new ApiError("Informe o valor real creditado pelo banco.", 400, "VALIDACAO");
+    }
+    const reais = distribuirRendimentoRealCents(calculados, totalReal);
+    const delta = totalReal - totalAtual;
+    for (let i = 0; i < creditos.length; i++) {
+      await tx`UPDATE cofrinho_creditos
+        SET valor_cents = ${reais[i]},
+            valor_calculado_cents = ${calculados[i]},
+            valor_real_cents = ${reais[i]},
+            status_antes_ajuste = ${creditos[i].status === "ajustado"
+              ? creditos[i].status_antes_ajuste
+              : creditos[i].status},
+            status = 'ajustado',
+            ajustado_em = ${nowIso()}
+        WHERE id = ${creditos[i].id}`;
+    }
+    if (delta !== 0) {
+      await lancarAjusteCofrinho(
+        tx as unknown as typeof sql, input.accountId, delta, input.data,
+        "Ajuste do rendimento do cofrinho pelo valor real do banco", userId
+      );
+    }
+  });
   return estadoCofrinhos(householdId, userId);
 }

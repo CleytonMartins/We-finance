@@ -468,7 +468,7 @@ describe("planejarRestauracao - dedup e conflitos", () => {
       { id: "cl1", household_id: "casa-origem", account_id: "a1", chave: "inicial", valor_cents: "500000", data_aporte: "2026-12-01", updated_at: AGORA },
     ];
     bruto.cofrinhoCreditos = [
-      { id: "cr1", household_id: "casa-origem", account_id: "a1", lote_chave: "inicial", data_credito: "2026-12-02", base_cents: "500000", valor_cents: "755", taxa_dia: "0.00050788", pct_cdi: "130", status: "oficial", transaction_id: null, created_at: AGORA, reconciliado_em: null },
+      { id: "cr1", household_id: "casa-origem", account_id: "a1", lote_chave: "inicial", data_credito: "2026-12-02", base_cents: "500000", valor_cents: "755", taxa_dia: "0.00050788", pct_cdi: "130", status: "ajustado", valor_calculado_cents: "252", valor_real_cents: "254", status_antes_ajuste: "oficial", ajustado_em: AGORA, transaction_id: null, created_at: AGORA, reconciliado_em: null },
     ];
     // Lancamento de rendimento do cofrinho tambem valida (source novo).
     bruto.transacoes.push({

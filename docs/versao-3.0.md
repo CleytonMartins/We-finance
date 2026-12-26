@@ -100,3 +100,5 @@ Massa de dados para testar todas as simulações: divisões Casa/Pessoal/PJ; con
 4. Sininho: A pagar primeiro, A receber (salário/receita fixa) separado com Recebi, novidades 3.0 depois; pagar uma conta e marcar um recebimento pelo sininho.
 5. Extrato agrupado por dia, editar em folha sobreposta, gerar PDF e importar CSV/OFX.
 6. Acerto: cobrar no WhatsApp, marcar acertado, excluir lançamento/acerto com Desfazer.
+
+- Cofrinho: cada crédito de rendimento pode ser ajustado pelo valor real creditado pelo banco, preservando calculado, diferença e Desfazer.

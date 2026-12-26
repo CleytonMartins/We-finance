@@ -48,7 +48,10 @@ type ContaCofrinho = {
   projecao12Meses?: number | null;
   iofRetiradaTotal?: number;
   lotes?: { dataAporte: string; valor: number }[];
-  ultimosCreditos?: { data: string; valor: number; provisorio: boolean }[];
+  ultimosCreditos?: {
+    data: string; valor: number; provisorio: boolean; ajustado?: boolean;
+    valorCalculado?: number; valorReal?: number | null; diferenca?: number | null;
+  }[];
 };
 
 type Estado = { contas: ContaCofrinho[]; hoje: string };
@@ -85,6 +88,9 @@ function DetalheCofrinho({
   const [pctAcima, setPctAcima] = useState(String(conta.pctCdiAcimaTeto).replace(".", ","));
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
+  const [ajustando, setAjustando] = useState<NonNullable<ContaCofrinho["ultimosCreditos"]>[number] | null>(null);
+  const [valorReal, setValorReal] = useState("");
+  const [ultimoAjuste, setUltimoAjuste] = useState<{ data: string; texto: string } | null>(null);
 
   // Depois de salvar, os campos acompanham o que o servidor devolveu
   // (ex.: pausar/reativar sem fechar a folha).
@@ -129,6 +135,42 @@ function DetalheCofrinho({
         ativo,
       });
       aoSalvar(estado);
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function enviarAjuste(data: string, desfazer: boolean) {
+    const real = desfazer ? null : lerValorDecimal(valorReal);
+    if (!desfazer && (real == null || real < 0)) {
+      setErro("Informe o valor real creditado pelo banco.");
+      return;
+    }
+    setSalvando(true);
+    setErro("");
+    try {
+      const res = await fetch("/api/cofrinho", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          accountId: conta.accountId,
+          data,
+          valorRealCents: real == null ? null : Math.round(real * 100),
+          desfazer,
+        }),
+      });
+      const estado = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(estado?.message || "Não consegui ajustar o rendimento.");
+      aoSalvar(estado as Estado);
+      setAjustando(null);
+      setUltimoAjuste({
+        data,
+        texto: desfazer
+          ? "Ajuste desfeito: voltou ao rendimento calculado."
+          : "Rendimento ajustado pelo valor real do banco.",
+      });
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {
@@ -196,19 +238,131 @@ function DetalheCofrinho({
           {(conta.ultimosCreditos?.length ?? 0) > 0 && (
             <>
               <h3 className="mt-5 font-medium text-ink">Últimos créditos de rendimento</h3>
+              {ultimoAjuste && (
+                <p className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-pine/[0.06] px-3 py-2 text-sm">
+                  <span>{ultimoAjuste.texto}</span>
+                  <button
+                    type="button"
+                    className="font-semibold underline"
+                    disabled={salvando}
+                    onClick={() => enviarAjuste(ultimoAjuste.data, true)}
+                  >
+                    Desfazer
+                  </button>
+                </p>
+              )}
               <ul className="card mt-2 divide-y divide-pine/8 overflow-hidden">
                 {conta.ultimosCreditos!.map((c) => (
-                  <li key={c.data} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                    <span className="text-sage">
-                      {formatDateBR(c.data)}
-                      {c.provisorio && (
-                        <span className="ml-2 chip bg-honey/15 text-honey-deep">provisório</span>
-                      )}
-                    </span>
-                    <Money valor={c.valor} fluxo="entrada" />
+                  <li key={c.data} className="px-4 py-2.5 text-sm">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sage">
+                        {formatDateBR(c.data)}
+                        {c.provisorio && (
+                          <span className="ml-2 chip bg-honey/15 text-honey-deep">provisório</span>
+                        )}
+                        {c.ajustado && (
+                          <span className="ml-2 chip bg-pine/10 text-pine">valor do banco</span>
+                        )}
+                      </span>
+                      <Money valor={c.valor} fluxo="entrada" />
+                    </div>
+                    {c.ajustado && c.valorCalculado != null && c.diferenca != null && (
+                      <p className="mt-1 text-xs text-sage">
+                        Calculado <Money valor={c.valorCalculado} fluxo="neutro" semCor /> · banco{" "}
+                        <Money valor={c.valorReal ?? c.valor} fluxo="neutro" semCor /> · diferença{" "}
+                        <Money valor={c.diferenca} fluxo="auto" />
+                      </p>
+                    )}
+                    {conta.isManual && (
+                      <div className="mt-1.5 flex flex-wrap gap-3 text-xs font-semibold">
+                        <button
+                          type="button"
+                          className="underline"
+                          disabled={salvando}
+                          onClick={() => {
+                            setValorReal(String(c.valorReal ?? c.valor));
+                            setAjustando(c);
+                          }}
+                        >
+                          Ajustar pelo valor do banco
+                        </button>
+                        {c.ajustado && (
+                          <button
+                            type="button"
+                            className="text-sage underline"
+                            disabled={salvando}
+                            onClick={() => enviarAjuste(c.data, true)}
+                          >
+                            Desfazer ajuste
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
+              {ajustando && (
+                <FolhaDetalhe
+                  eyebrow="Cofrinho"
+                  titulo="Ajustar rendimento"
+                  subtitulo={formatDateBR(ajustando.data)}
+                  aoFechar={() => setAjustando(null)}
+                >
+                  <div className="space-y-3 text-sm">
+                    <p className="text-sage">
+                      Calculado pelo app:{" "}
+                      <strong className="text-ink">
+                        <Money valor={ajustando.valorCalculado ?? ajustando.valor} fluxo="neutro" semCor />
+                      </strong>
+                      . Informe quanto o banco creditou de verdade neste dia; a diferença
+                      entra (ou sai) do saldo e o calculado fica guardado para desfazer.
+                    </p>
+                    <label className="block">
+                      <span className="mb-1 block text-sage">Valor real do banco</span>
+                      <CampoMoeda
+                        className="input w-full"
+                        aria-label="Valor real creditado pelo banco"
+                        valor={valorReal}
+                        aoMudar={setValorReal}
+                      />
+                    </label>
+                    {lerValorDecimal(valorReal) != null && (
+                      <p className="rounded-xl bg-pine/[0.06] px-3 py-2">
+                        Diferença:{" "}
+                        <Money
+                          valor={(lerValorDecimal(valorReal) ?? 0) - (ajustando.valorCalculado ?? ajustando.valor)}
+                          fluxo="auto"
+                        />{" "}
+                        · saldo ficará{" "}
+                        <Money
+                          valor={conta.saldo + ((lerValorDecimal(valorReal) ?? 0) - ajustando.valor)}
+                          fluxo="neutro"
+                          semCor
+                        />
+                      </p>
+                    )}
+                    {erro && <p className="text-clay">{erro}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        disabled={salvando}
+                        onClick={() => enviarAjuste(ajustando.data, false)}
+                      >
+                        {salvando ? "Salvando…" : "Salvar ajuste"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={salvando}
+                        onClick={() => setAjustando(null)}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                </FolhaDetalhe>
+              )}
             </>
           )}
 

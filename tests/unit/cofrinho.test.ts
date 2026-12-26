@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aliquotaIOF, aliquotaIR, iofRetiradaCents, projetarCofrinhoCents, rendimentoDiaCents, taxaDiaEfetiva } from "@/lib/cofrinho";
+import { aliquotaIOF, aliquotaIR, iofRetiradaCents, projetarCofrinhoCents, rendimentoDiaCents, taxaDiaEfetiva, distribuirRendimentoRealCents } from "@/lib/cofrinho";
 
 describe("cofrinho CDI (paridade Meu Controle)", () => {
   it("IR regressivo por idade do aporte", () => {
@@ -272,5 +272,18 @@ describe("cofrinho: projecao por lote", () => {
     const comTeto = projetarLotesCents({ ...base, tetoCents: 500000 });
     expect(comTeto).toBeLessThan(projetarLotesCents(base));
     expect(comTeto).toBeGreaterThan(projetarLotesCents({ ...base, pctCDI: 100 }));
+  });
+});
+
+
+describe("cofrinho: ajuste pelo valor real do banco", () => {
+  it("distribui o total real entre lotes fechando no centavo", () => {
+    // Calculado 2,52 no dia; banco creditou 2,54.
+    expect(distribuirRendimentoRealCents([252], 254)).toEqual([254]);
+    const lotes = distribuirRendimentoRealCents([200, 52], 254);
+    expect(lotes.reduce((a, b) => a + b, 0)).toBe(254);
+    expect(lotes[0]).toBeGreaterThan(lotes[1]);
+    expect(distribuirRendimentoRealCents([0, 0], 254)).toEqual([254, 0]);
+    expect(distribuirRendimentoRealCents([252], 0)).toEqual([0]);
   });
 });
