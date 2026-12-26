@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import CampoMoeda from "./CampoMoeda";
 import Link from "next/link";
 import { postJson, mensagemDeErro } from "@/lib/http";
@@ -109,6 +109,7 @@ export default function CartaoVisual({
 }) {
   const [virado, setVirado] = useState(false);
   const [hover, setHover] = useState(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mostrandoVerso = virado || hover;
   const [erro, setErro] = useState("");
   const [pagandoFatura, setPagandoFatura] = useState<string | null>(null);
@@ -147,7 +148,7 @@ export default function CartaoVisual({
       <ErroBanner mensagem={erro} />
 
       {/* O cartao em si: tocar/clicar vira. */}
-      <div className="[perspective:1200px]" onMouseEnter={() => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) setHover(true); }} onMouseLeave={() => setHover(false)}>
+      <div className="[perspective:1200px]" onMouseEnter={(e) => { if (e.buttons === 0 && window.matchMedia("(hover: hover) and (pointer: fine)").matches) hoverTimer.current = setTimeout(() => setHover(true), 140); }} onMouseLeave={() => { if (hoverTimer.current) clearTimeout(hoverTimer.current); setHover(false); }}>
         <button
           type="button"
           onClick={() => setVirado((v) => !v)}
@@ -157,7 +158,7 @@ export default function CartaoVisual({
           style={{ transform: mostrandoVerso ? "rotateY(180deg)" : "rotateY(0deg)" }}
         >
           {/* Frente */}
-          <div className="relative overflow-hidden rounded-2xl bg-pine p-4 text-cream shadow-hero [backface-visibility:hidden]">
+          <div className={`relative min-h-[248px] overflow-hidden rounded-2xl bg-pine p-4 text-cream shadow-hero [backface-visibility:hidden] ${mostrandoVerso ? "pointer-events-none" : ""}`}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="font-serif text-lg leading-tight">{cartao.name}</p>
@@ -219,11 +220,11 @@ export default function CartaoVisual({
 
           {/* Verso */}
           <div
-            className="absolute inset-0 overflow-hidden rounded-2xl bg-pine-deep p-4 text-cream shadow-hero [backface-visibility:hidden] [transform:rotateY(180deg)]"
+            className={`absolute inset-0 flex flex-col overflow-hidden rounded-2xl bg-pine-deep p-4 text-cream shadow-hero [backface-visibility:hidden] [transform:rotateY(180deg)] ${mostrandoVerso ? "" : "pointer-events-none"}`}
             aria-hidden={!mostrandoVerso}
           >
-            <p className="font-serif text-lg leading-tight">{cartao.name}</p>
-            <dl className="mt-4 space-y-2 text-sm">
+            <p className="truncate font-serif text-lg leading-tight">{cartao.name}</p>
+            <dl className="mt-3 space-y-1.5 text-sm leading-5">
               <div className="flex justify-between gap-3">
                 <dt className="text-cream/60">Fecha todo dia</dt>
                 <dd className="font-medium">{cartao.closingDay}</dd>
@@ -255,7 +256,7 @@ export default function CartaoVisual({
                 </dd>
               </div>
             </dl>
-            <p className="mt-3 text-xs text-cream/60">Toque para voltar</p>
+            <p className="mt-auto pt-3 text-xs text-cream/60">Toque para voltar</p>
           </div>
         </button>
       </div>
