@@ -225,10 +225,10 @@ export default function NavBar() {
         onClick={aoNavegar("/inicio")}
         aria-label="We Finance — início"
         className={`fixed left-0 top-0 z-50 hidden h-[calc(3.25rem+env(safe-area-inset-top))] items-center border-b border-pine/10 bg-ivory pt-[env(safe-area-inset-top)] leading-none transition-[width] lg:flex ${
-          sidebarAberta ? "w-56 justify-start px-6" : "w-[4.25rem] justify-center"
+          sidebarAberta ? "w-56 justify-center" : "w-[4.25rem] justify-center"
         }`}
       >
-        <LogoWe variante="fundo-claro" simbolo semFundo className="h-7 w-auto" />
+        <LogoWe variante="fundo-claro" simbolo semFundo className="h-10 w-auto" />
       </Link>
       <header className="sticky top-0 z-40 bg-pine pt-[env(safe-area-inset-top)] text-cream shadow-hero">
         <Link
