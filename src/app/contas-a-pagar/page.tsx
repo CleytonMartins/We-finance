@@ -945,6 +945,8 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
     ativa: boolean;
     estado: "ativa" | "pausada" | "encerrada";
     parcelasGeradas: number;
+    parcelasPagas: number;
+    parcelasPagasAntes: number;
     parcelasTotal: number | null;
     parcelasFaltam: number | null;
   };
@@ -969,6 +971,7 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
     dueDay: "10",
     inicio: "",
     fim: "",
+    parcelasPagasAntes: "0",
   };
   const [form, setForm] = useState(formVazio);
   const [editando, setEditando] = useState<Bill | null>(null);
@@ -1037,6 +1040,7 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
       dueDay: parseInt(f.dueDay, 10),
       inicio: f.inicio || null,
       fim: f.fim || null,
+      parcelasPagasAntes: Math.max(0, parseInt(f.parcelasPagasAntes, 10) || 0),
       recurring: true,
     };
   }
@@ -1092,6 +1096,7 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
       dueDay: String(b.dueDay),
       inicio: b.inicio ?? "",
       fim: b.fim ?? "",
+      parcelasPagasAntes: String(b.parcelasPagasAntes ?? 0),
     });
   }
 
@@ -1158,6 +1163,13 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
         Termina em (opcional)
         <input type="month" value={form.fim} onChange={(e) => setForm({ ...form, fim: e.target.value })} className="input mt-1 w-full" />
       </label>
+      <label className="text-xs text-sage">
+        {form.tipo === "receita" ? "Já recebidas antes do início" : "Já pagas antes do início"}
+        <input type="number" min="0" max="600" inputMode="numeric" value={form.parcelasPagasAntes}
+          onChange={(e) => setForm({ ...form, parcelasPagasAntes: e.target.value })} className="input mt-1 w-full"
+          aria-label="Parcelas já pagas antes do mês de início" />
+        <span className="mt-1 block">Financiamento já em andamento? Informe quantas já foram {form.tipo === "receita" ? "recebidas" : "pagas"} antes do mês de início — o contador fica certo sem lançar o passado.</span>
+      </label>
     </>
   );
 
@@ -1220,9 +1232,11 @@ function Recorrencias({ aoMudar, abrirInicial = false }: { aoMudar: () => void; 
                       : " · sem conta para cair"}
                     {b.categoria ? ` · ${b.categoria.name}` : ""}
                     {b.parcelasTotal !== null
-                      ? ` · ${b.parcelasGeradas} de ${b.parcelasTotal} meses (faltam ${b.parcelasFaltam})`
-                      : ` · ${b.parcelasGeradas} ${b.parcelasGeradas === 1 ? "mês gerado" : "meses gerados"}`}
-                    {b.fim ? ` · até ${b.fim}` : ""}
+                      ? ` · ${b.parcelasPagas} de ${b.parcelasTotal} parcelas ${b.tipo === "receita" ? "recebidas" : "pagas"} (faltam ${b.parcelasFaltam})`
+                      : b.parcelasPagas > 0
+                      ? ` · ${b.parcelasPagas} ${b.parcelasPagas === 1 ? "parcela" : "parcelas"} ${b.tipo === "receita" ? "recebidas" : "pagas"}`
+                      : ""}
+                    {b.fim ? ` · até ${b.fim.split("-").reverse().join("/")}` : ""}
                   </span>
                 </span>
                 <Money valor={b.amount} fluxo={b.tipo === "receita" ? "entrada" : "saida"} />

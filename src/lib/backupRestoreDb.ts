@@ -462,7 +462,8 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
       UPDATE bills b SET fim = v.fim, gerar_a_partir_de = v.gerar,
         consumir_limite = v.consumir, amount = abs(v.amount),
         tipo = v.tipo, inicio = v.inicio, due_day = v.due_day,
-        ativa = v.ativa
+        ativa = v.ativa,
+        parcelas_pagas_antes = greatest(b.parcelas_pagas_antes, v.pagas_antes)
       FROM unnest(${lote.map((b) => idFinal("contasAPagar", String(b.id)))}::text[],
                   ${lote.map((b) => (b.fim as string | null) ?? null)}::text[],
                   ${lote.map((b) => (b.gerar_a_partir_de as string | null) ?? null)}::text[],
@@ -471,8 +472,9 @@ async function reconciliarImportacaoMeuControle(tx: Tx, householdId: string, bac
                   ${lote.map((b) => String(b.tipo ?? "despesa"))}::text[],
                   ${lote.map((b) => (b.inicio as string | null) ?? null)}::text[],
                   ${lote.map((b) => Number(b.due_day))}::int[],
-                  ${tx.array(lote.map((b) => b.ativa !== false))}::boolean[])
-        AS v(id, fim, gerar, consumir, amount, tipo, inicio, due_day, ativa)
+                  ${tx.array(lote.map((b) => b.ativa !== false))}::boolean[],
+                  ${lote.map((b) => Number(b.parcelas_pagas_antes ?? 0))}::int[])
+        AS v(id, fim, gerar, consumir, amount, tipo, inicio, due_day, ativa, pagas_antes)
       WHERE b.id = v.id AND b.household_id = ${householdId}`;
   }
   for (let i = 0; i < txs.length; i += LOTE) {

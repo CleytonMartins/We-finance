@@ -293,6 +293,7 @@ const COLUNAS: Record<SecaoBackup, Record<string, Coluna>> = {
     ativa: { tipo: "bool" },
     tipo: { tipo: "texto", enum: ["despesa", "receita"] },
     gerar_a_partir_de: { tipo: "mes" },
+    parcelas_pagas_antes: { tipo: "inteiro", min: 0, max: 600 },
     consumir_limite: { tipo: "bool" },
     created_at: { tipo: "timestamp" },
   },
@@ -1138,6 +1139,7 @@ export function planejarRestauracao(
             ativa: bool(linha, "ativa", true),
             tipo: texto(linha, "tipo") ?? "despesa",
             gerar_a_partir_de: texto(linha, "gerar_a_partir_de"),
+            parcelas_pagas_antes: linha.parcelas_pagas_antes ?? 0,
             consumir_limite: bool(linha, "consumir_limite", true),
             created_at: carimbo(linha, "created_at"),
           });
