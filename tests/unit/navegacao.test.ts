@@ -7,6 +7,7 @@ import {
   ITENS_MAIS,
   ROTAS_PREFETCH_IDLE,
   filtrarGruposNav,
+  itemNavAtivo,
   normalizarBusca,
 } from "@/lib/navegacao";
 import { traduzir } from "@/lib/i18n";
@@ -30,8 +31,10 @@ describe("navegacao - abas do celular", () => {
     expect(hrefs).toContain("/dividir");
     expect(hrefs).toContain("/casa-e-pessoas");
     expect(hrefs).toContain("/minha-casa");
-    expect(hrefs).toContain("/a-pagar");
-    expect(hrefs).toContain("/recorrencias");
+    // Um item so para vencimentos + recorrencias.
+    expect(hrefs).toContain("/vencimentos");
+    expect(hrefs).not.toContain("/a-pagar");
+    expect(hrefs).not.toContain("/recorrencias");
   });
 
   it("sidebar tem todas as telas do Mais mais as abas, sem duplicar", () => {
@@ -67,11 +70,20 @@ describe("navegacao - busca do Mais", () => {
     expect(filtrarGruposNav(GRUPOS_MAIS, "xyzzy", pt)).toEqual([]);
   });
 
-  it("acha recorrencias por sinonimo (fixa, salario, assinatura)", () => {
-    for (const termo of ["recorrencia", "fixa", "salario", "assinatura"]) {
+  it("acha vencimentos e recorrencias por sinonimo (fixa, salario, assinatura)", () => {
+    for (const termo of ["vencimento", "a pagar", "recorrencia", "fixa", "salario", "assinatura"]) {
       const achados = filtrarGruposNav(GRUPOS_MAIS, termo, pt);
-      expect(achados.flatMap((g) => g.itens.map((i) => i.href))).toContain("/recorrencias");
+      expect(achados.flatMap((g) => g.itens.map((i) => i.href))).toContain("/vencimentos");
     }
+  });
+
+  it("rotas antigas acendem o item unico", () => {
+    const item = ITENS_MAIS.find((i) => i.href === "/vencimentos")!;
+    expect(pt(item.label)).toBe("A pagar / Fixos e Recorrentes");
+    for (const rota of ["/vencimentos", "/a-pagar", "/recorrencias"]) {
+      expect(itemNavAtivo(item, rota)).toBe(true);
+    }
+    expect(itemNavAtivo(item, "/extrato")).toBe(false);
   });
 
   it("busca vazia devolve todos os grupos", () => {

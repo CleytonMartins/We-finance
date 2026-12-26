@@ -19,6 +19,7 @@ import {
   ITENS_MAIS,
   ROTAS_PREFETCH_IDLE,
   filtrarGruposNav,
+  itemNavAtivo,
   type GrupoNav,
   type ItemNav,
 } from "@/lib/navegacao";
@@ -151,7 +152,7 @@ export default function NavBar() {
 
   const primeiroNome = session?.user?.name?.split(" ")[0];
   const caminhoAtivo = pendente ?? pathname;
-  const maisAtivo = ITENS_MAIS.some((item) => item.href === caminhoAtivo);
+  const maisAtivo = ITENS_MAIS.some((item) => itemNavAtivo(item, caminhoAtivo));
   const gruposMaisVisiveis = filtrarGruposNav(GRUPOS_MAIS, busca, t);
 
   const aoNavegar = (href: string) => () => {
@@ -167,7 +168,7 @@ export default function NavBar() {
   });
 
   function itemMenu(item: ItemNav, compacto=false, soIcone=false) {
-    const ativo = caminhoAtivo === item.href;
+    const ativo = itemNavAtivo(item, caminhoAtivo);
     return (
       <Link
         key={item.href}
@@ -208,7 +209,7 @@ export default function NavBar() {
   }
 
   function aba(item: ItemNav) {
-    const ativo = caminhoAtivo === item.href;
+    const ativo = itemNavAtivo(item, caminhoAtivo);
     return (
       <Link
         key={item.href}

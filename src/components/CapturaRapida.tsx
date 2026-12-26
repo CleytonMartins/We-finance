@@ -273,7 +273,7 @@ export default function CapturaRapida({
           dueDay: dia,
           recurring: true,
         });
-        aoSalvar("Recorrência criada. Ela fica em Recorrências / fixas e entra no A pagar todo mês. ✓");
+        aoSalvar("Recorrência criada. Ela fica em A pagar / Fixos e Recorrentes e entra nos vencimentos todo mês. ✓");
       } else {
         if (!form.accountId) {
           setErro("Escolha a conta do lançamento.");
