@@ -30,6 +30,9 @@ import { addMonthKey, dataDeHojeSP, mesDeHojeSP } from "@/lib/rules";
 import { idiomaAtual } from "@/lib/dinheiro";
 import { FolhaLancamento, type LancamentoDetalheDados } from "@/components/DetalheLancamento";
 import { apagarLancamento } from "@/lib/apagarLancamento";
+import BotaoEstorno from "@/components/BotaoEstorno";
+import { motivoNaoEstornar, podeEstornar } from "@/lib/estorno";
+import { estornarLancamentoCliente } from "@/lib/estornarLancamento";
 import EditarLancamentoFolha from "@/components/EditarLancamento";
 import {
   cacheFresco,
@@ -104,6 +107,7 @@ type Lancamento = {
   transferGroupId?: string | null;
   transferDirection?: string | null;
   estornoOfId?: string | null;
+  temEstorno?: boolean;
   installmentNumber?: number | null;
   installmentTotal?: number | null;
   category?: { icon?: string | null; name?: string | null } | null;
@@ -803,6 +807,11 @@ export default function DashboardPage() {
   const ultimos = dados?.ultimosLancamentos ?? [];
   const ultimosPorDia = agruparLancamentosPorDia(ultimos, dataDeHojeSP(), idiomaAtual());
 
+  function recarregar() {
+    cache.current.delete(mes);
+    setRevalidacao((n) => n + 1);
+  }
+
   function paraDetalhe(l: Lancamento): LancamentoDetalheDados {
     return {
       id: l.id,
@@ -813,6 +822,7 @@ export default function DashboardPage() {
       transferGroupId: l.transferGroupId,
       transferDirection: l.transferDirection,
       estornoOfId: l.estornoOfId,
+      temEstorno: l.temEstorno,
       installmentNumber: l.installmentNumber,
       installmentTotal: l.installmentTotal,
       accountName: l.account?.name,
@@ -1026,13 +1036,16 @@ export default function DashboardPage() {
                       <h3 className="eyebrow px-4 pb-1 pt-3">{grupo.rotulo}</h3>
                       <div className="divide-y divide-pine/8">
                         {grupo.itens.map((l) => (
-                    <button
+                    <div
                       key={l.id}
-                      type="button"
-                      onClick={() => setDetalhe(l)}
-                      aria-label={`Ver detalhe de ${l.description}`}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left lg:py-2 transition-colors hover:bg-pine/[0.03] active:bg-pine/[0.05]"
+                      className="flex w-full items-center gap-1 px-4 py-2.5 lg:py-2 transition-colors hover:bg-pine/[0.03]"
                     >
+                      <button
+                        type="button"
+                        onClick={() => setDetalhe(l)}
+                        aria-label={`Ver detalhe de ${l.description}`}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left active:bg-pine/[0.05]"
+                      >
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pine/6 text-base">
                         {l.category?.icon ?? "*"}
                       </div>
@@ -1057,7 +1070,16 @@ export default function DashboardPage() {
                           <span className="shrink-0 text-sm font-semibold">
                             <Money valor={l.amount} fluxo="auto" />
                           </span>
-                    </button>
+                      </button>
+                      {podeEstornar({ type: l.type, temEstorno: l.temEstorno }) && (
+                        <BotaoEstorno
+                          id={l.id}
+                          descricao={l.description}
+                          aoEstornou={recarregar}
+                          aoErro={setErro}
+                        />
+                      )}
+                    </div>
                         ))}
                       </div>
                     </div>
@@ -1080,10 +1102,20 @@ export default function DashboardPage() {
           lancamento={paraDetalhe(detalhe)}
           aoFechar={() => setDetalhe(null)}
           aoEditar={() => setEditando(detalhe)}
-          motivoEstornar={
-            detalhe.type === "estorno"
-              ? "Isso já é o estorno — o dinheiro já voltou para a fatura. Para desfazer, apague esta linha."
+          aoEstornar={
+            podeEstornar({ type: detalhe.type, temEstorno: detalhe.temEstorno })
+              ? async () => {
+                  try {
+                    await estornarLancamentoCliente(detalhe.id);
+                    recarregar();
+                  } catch (e) {
+                    setErro(mensagemDeErro(e));
+                  }
+                }
               : undefined
+          }
+          motivoEstornar={
+            motivoNaoEstornar({ type: detalhe.type, temEstorno: detalhe.temEstorno }) ?? undefined
           }
           aoApagar={async () => {
             const exclusaoId = await apagarLancamento(paraDetalhe(detalhe));
