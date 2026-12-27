@@ -42,7 +42,7 @@ export default function TrocarSenhaPage() {
         <h1 className="mt-2 font-serif text-2xl text-ink">Crie a sua senha</h1>
         <p className="mt-1 text-sm text-sage">
           Você entrou com a senha temporária. Escolha a definitiva: 8+ caracteres,
-          com maiuscula, minuscula e numero. Ao salvar, você entra de novo com a
+          com maiúscula, minúscula e número. Ao salvar, você entra de novo com a
           senha nova — trocar a senha encerra as sessões abertas.
         </p>
 
