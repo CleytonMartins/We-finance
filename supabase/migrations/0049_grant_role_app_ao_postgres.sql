@@ -13,8 +13,17 @@
 -- Esta migration concede a membership ao `postgres`. Sem ela, o merge
 -- da PR #56 quebra o login em producao do mesmo jeito.
 --
--- Idempotente: GRANT repetido e' no-op.
+-- Idempotente: GRANT repetido e' no-op; o DO block pula o GRANT se a
+-- role `postgres` nao existir no ambiente (ex.: Postgres descartavel
+-- do CI, cujo superuser tem outro nome - la o SET ROLE passa por ser
+-- superuser e a membership nao e' necessaria).
 -- Rollback: revoke wefinance_app from postgres; (so junto da reversao
 -- do SET LOCAL ROLE no codigo - sem o codigo, o grant e' inofensivo).
 
-grant wefinance_app to postgres;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'postgres') then
+    grant wefinance_app to postgres;
+  end if;
+end
+$$;
