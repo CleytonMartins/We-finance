@@ -6699,12 +6699,43 @@ export async function extratoParaExportacao(
            c.name AS categoria_nome
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
+    JOIN households h ON h.id = a.household_id
     LEFT JOIN entities e ON e.id = a.entity_id
     LEFT JOIN categories c ON c.id = t.category_id
     WHERE a.household_id = ${householdId}
+      -- NOVO-05: mesmo recorte do Inicio/Dashboard (v_transaction_scope):
+      -- nada de antes do inicio do controle (D0) entra no extrato.
+      AND (h.inicio_controle IS NULL OR substr(t.date, 1, 7) >= h.inicio_controle)
     ORDER BY t.date ASC, t.id ASC
     LIMIT 20000
   `;
+
+  // Divisao com outra pessoa e ajuste de estorno dividido, por
+  // lancamento: alimentam o resultado canonico (resultadoMes.ts) sem
+  // mudar o valor cheio exibido de cada item.
+  const idsExtrato = rows.map((r) => r.id as string);
+  const [divisoesRows, ajustesEstornoRows] = idsExtrato.length
+    ? await Promise.all([
+        sql`
+          SELECT transaction_id, sum(share_cents)::bigint AS cents
+          FROM transaction_splits
+          WHERE household_id = ${householdId} AND transaction_id = ANY(${idsExtrato})
+          GROUP BY transaction_id
+        `,
+        sql`
+          SELECT estorno_id, sum(delta_cents)::bigint AS cents
+          FROM estorno_split_adjustments
+          WHERE household_id = ${householdId} AND estorno_id = ANY(${idsExtrato})
+          GROUP BY estorno_id
+        `,
+      ])
+    : [[], []];
+  const divisaoPorLancamento = new Map(
+    divisoesRows.map((r) => [r.transaction_id as string, Number(r.cents)])
+  );
+  const ajustePorEstorno = new Map(
+    ajustesEstornoRows.map((r) => [r.estorno_id as string, Number(r.cents)])
+  );
 
   const cfgPorConta = new Map<string, ConfigCartao | null>();
   const cfgDaConta = (r: Row): ConfigCartao | null => {
@@ -6724,16 +6755,20 @@ export async function extratoParaExportacao(
   };
 
   const itens: ItemExtrato[] = rows.map((r) => {
+    // NOVO-05: ajuste de saldo e' movimento neutro como a
+    // transferencia (so' muda o saldo da conta) - antes caia no
+    // balde "estorno" e abatia o gasto do periodo no extrato, sem
+    // abater no Inicio/Dashboard.
     const tipo =
       r.type === "expense"
         ? ("gasto" as const)
         : r.type === "income"
           ? ("receita" as const)
-          : r.type === "transfer"
+          : r.type === "transfer" || r.type === "ajuste"
             ? ("transferencia" as const)
             : ("estorno" as const);
     const natureza =
-      r.type === "transfer"
+      r.type === "transfer" || r.type === "ajuste"
         ? ("transferencia" as const)
         : r.type === "estorno"
           ? ("estorno" as const)
@@ -6764,11 +6799,29 @@ export async function extratoParaExportacao(
       parcela: r.installment_number ?? null,
       parcelaTotal: r.installment_total ?? null,
       mesFatura: cfg ? faturaDoLancamento(dataFatura, cfg).mesFatura : null,
+      divisaoCents: divisaoPorLancamento.get(r.id) ?? 0,
+      ajusteDivisaoCents: ajustePorEstorno.get(r.id) ?? 0,
     };
   });
 
   const filtrados = aplicarFiltrosExtrato(itens, filtros);
-  const totais = totalizarExtrato(filtrados);
+  const totaisBrutos = totalizarExtrato(filtrados);
+  // NOVO-05: no escopo GERAL, os totais exibidos (previa, PDF e CSV)
+  // sao os canonicos de resultadoMes.ts - os mesmos do Inicio e do
+  // Dashboard. Nos recortes de conta/cartao/fatura/divisao o extrato
+  // continua sendo extrato: valor cheio dos itens daquele recorte
+  // (na fatura, a soma tem que bater com o total oficial dela).
+  const totais =
+    filtros.escopo === "geral"
+      ? {
+          ...totaisBrutos,
+          receitasCents: totaisBrutos.receitasMesCents,
+          gastosCents: totaisBrutos.despesasBrutasMesCents,
+          gastosLiquidosCents: totaisBrutos.despesasMesCents,
+          estornosCents: totaisBrutos.estornosMesCents,
+          saldoPeriodoCents: totaisBrutos.resultadoMesCents,
+        }
+      : totaisBrutos;
 
   let escopoRotulo = "Geral do período";
   if (filtros.escopo === "conta") escopoRotulo = `Conta ${contaEscopo?.name ?? ""}`;
