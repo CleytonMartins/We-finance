@@ -29,6 +29,7 @@ import { avisarSemAcao } from "@/components/AvisoSemAcao";
 import Money from "@/components/Money";
 import OpcoesContasAgrupadas from "@/components/OpcoesContas";
 import { agruparLancamentosPorDia } from "@/lib/inicio";
+import { unificarTransferencias } from "@/lib/transferenciasLista";
 import { idiomaAtual, moedaAtual } from "@/lib/dinheiro";
 import { BotaoPreviaPdf } from "@/components/PreviaPdf";
 import { FolhaLancamento, type LancamentoDetalheDados } from "@/components/DetalheLancamento";
@@ -70,6 +71,8 @@ type Transaction = {
   paidAt?: string | null;
   transferGroupId?: string | null;
   transferDirection?: string | null;
+  /** NOVO-15: linha do par unificado (saida+entrada numa linha so). */
+  transferenciaUnificada?: boolean;
   estornoOfId?: string | null;
   temEstorno?: boolean;
   account: Account;
@@ -411,7 +414,10 @@ function TransacoesLista() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editarId, editarAberto, carregando, transactions]);
 
-  const transacoesPorDia = agruparLancamentosPorDia(transactions, dataDeHojeSP(), idiomaAtual());
+  // NOVO-15: na lista, o par da transferencia vira uma linha so
+  // ("Origem → Destino"); os dados brutos seguem intactos para
+  // detalhe/edicao/resumo, que usam `transactions` direto.
+  const transacoesPorDia = agruparLancamentosPorDia(unificarTransferencias(transactions), dataDeHojeSP(), idiomaAtual());
   const contaFiltrada = accounts.find((a) => a.id === filtros.accountId);
   const recorteTemCartao =
     contaFiltrada?.type === "CARTAO" ||
@@ -941,7 +947,9 @@ function TransacoesLista() {
                             )}
                             {t.type === "transfer" && (
                               <span className="chip bg-honey/15 text-honey-deep">
-                                {t.transferDirection === "saida"
+                                {t.transferenciaUnificada
+                                  ? tr("lancar.transferencia")
+                                  : t.transferDirection === "saida"
                                   ? tr("extrato.transferenciaSaiu")
                                   : tr("extrato.transferenciaEntrou")}
                               </span>
