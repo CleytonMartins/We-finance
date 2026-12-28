@@ -1,4 +1,4 @@
--- 0050: NOVO-12 - escolha POR CONTA de entrar (ou nao) no saldo
+-- 0051: NOVO-12 - escolha POR CONTA de entrar (ou nao) no saldo
 -- disponivel.
 --
 -- Reclamacao original: "Saldo disponivel soma vale e poupanca" - o
