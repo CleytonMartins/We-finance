@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  alertaLimiteCartao,
   estornoMaximoCents,
   faturaDoLancamento,
   montarFaturas,
@@ -47,6 +48,38 @@ describe("faturaDoLancamento", () => {
   it("fechamento dia 31 em fevereiro cai no ultimo dia", () => {
     const c: ConfigCartao = { limiteCents: null, diaFechamento: 31, diaVencimento: 31 };
     expect(faturaDoLancamento("2027-02-10", c).fechamento).toBe("2027-02-28");
+  });
+});
+
+describe("resumirCartao · Futuras (NOVO-16)", () => {
+  it("soma tambem a proxima fatura (a em aberto atual), nao so as seguintes", () => {
+    // So' a fatura atual em aberto, sem parcelamento futuro: o total
+    // "Futuras" era R$ 0,00; agora e' o restante da fatura aberta.
+    const faturas = montarFaturas(
+      [compra("a", "2026-12-12", 7000), compra("b", "2026-12-14", 3000)],
+      [],
+      cfg,
+      "2026-12-15"
+    );
+    const resumo = resumirCartao(faturas, cfg, "2026-12-15");
+    expect(resumo.faturaAberta?.mesFatura).toBe("2027-01");
+    expect(resumo.futurasCents).toBe(10000);
+  });
+
+  it("com parcelas futuras, soma aberta + futuras uma vez so", () => {
+    const faturas = montarFaturas(
+      [
+        compra("a", "2026-11-20", 10000), // fatura 2026-12 (fechada)
+        compra("c", "2026-12-12", 7000), // fatura 2027-01 (aberta)
+        compra("d", "2027-01-15", 9000), // fatura 2027-02 (futura)
+      ],
+      [],
+      cfg,
+      "2026-12-15"
+    );
+    const resumo = resumirCartao(faturas, cfg, "2026-12-15");
+    expect(resumo.futurasCents).toBe(7000 + 9000);
+    expect(resumo.devidoCents).toBe(10000 + 7000 + 9000);
   });
 });
 
@@ -274,5 +307,29 @@ describe("paridade fatura/limite", () => {
     const r = resumirCartao(fats, cfg, "2026-12-22");
     expect(r.devidoCents).toBe(10000 + 3000 + 14162);
     expect(r.limiteDisponivelCents).toBe(100000 - (10000 + 14162));
+  });
+});
+
+describe("alertaLimiteCartao (NOVO-11)", () => {
+  it("compra acima do disponível avisa, com o excesso", () => {
+    expect(alertaLimiteCartao({ limiteDisponivelCents: 50000, valorCompraCents: 80000 })).toEqual({
+      disponivelCents: 50000,
+      valorCompraCents: 80000,
+      excessoCents: 30000,
+    });
+  });
+  it("compra dentro do limite (ou igual) não avisa", () => {
+    expect(alertaLimiteCartao({ limiteDisponivelCents: 50000, valorCompraCents: 49999 })).toBeNull();
+    expect(alertaLimiteCartao({ limiteDisponivelCents: 50000, valorCompraCents: 50000 })).toBeNull();
+  });
+  it("sem limite/disponível calculado, não avisa", () => {
+    expect(alertaLimiteCartao({ limiteDisponivelCents: null, valorCompraCents: 80000 })).toBeNull();
+    expect(alertaLimiteCartao({ limiteDisponivelCents: undefined, valorCompraCents: 80000 })).toBeNull();
+  });
+  it("cartão já estourado (disponível negativo) avisa qualquer compra", () => {
+    expect(alertaLimiteCartao({ limiteDisponivelCents: -1000, valorCompraCents: 5000 })?.excessoCents).toBe(6000);
+  });
+  it("valor zerado não avisa", () => {
+    expect(alertaLimiteCartao({ limiteDisponivelCents: 0, valorCompraCents: 0 })).toBeNull();
   });
 });

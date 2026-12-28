@@ -91,7 +91,9 @@ import {
 } from "./cartao";
 import { iconeCategoria, iconeGenerico, nomeCategoriaPt } from "./categorias";
 import {
+  ehParcelaDeCompra,
   montarEstornoAutomatico,
+  parcelasParaEstornarCompra,
   podeEstornar,
   retratoDaLinha,
 } from "./estorno";
@@ -119,6 +121,7 @@ import {
   valorComSinalDoTipo,
 } from "./inicioControle";
 import { contadorRecorrencia } from "./contadorRecorrencia";
+import { agruparProjecaoPorMes, mesDaFixaNoMes } from "./projecao";
 import { prazoDeMetaValido } from "./metas";
 import {
   detectarParesNoArquivo,
@@ -711,6 +714,16 @@ export type RetratoExclusao = {
     original: Row;
     splits: Row[];
   };
+  /**
+   * NOVO-07: estorno da COMPRA INTEIRA - um item por parcela estornada,
+   * cada um com seu estorno criado e o retrato completo da parcela.
+   * O Desfazer desfaz todos (e restaura todas as parcelas inteiras).
+   */
+  estornos?: {
+    estornoId: string;
+    original: Row;
+    splits: Row[];
+  }[];
 };
 
 async function gravarRetrato(
@@ -818,8 +831,16 @@ export async function restaurarExclusao(
   const retrato = registro.retrato as RetratoExclusao;
   try {
     await inTransaction(async (tx) => {
-      if (registro.tipo === "estorno" && retrato.estorno) {
-        await desfazerEstornoAutomatico(tx, householdId, retrato.estorno);
+      if (registro.tipo === "estorno" && (retrato.estorno || retrato.estornos?.length)) {
+        // NOVO-07: compra inteira guarda um retrato por parcela - o
+        // Desfazer desfaz cada estorno e restaura cada original.
+        if (retrato.estornos?.length) {
+          for (const item of retrato.estornos) {
+            await desfazerEstornoAutomatico(tx, householdId, item);
+          }
+        } else if (retrato.estorno) {
+          await desfazerEstornoAutomatico(tx, householdId, retrato.estorno);
+        }
       } else {
         for (const tabela of ORDEM_RESTAURACAO) {
           for (const linha of retrato.tabelas?.[tabela] ?? []) {
@@ -2054,6 +2075,8 @@ function shapeJoinedTransaction(r: Row): Row {
     installmentNumber: r.installment_number,
     installmentTotal: r.installment_total,
     installmentGroupId: r.installment_group_id ?? null,
+    // NOVO-06: os "Ultimos lancamentos" ordenam por hora de criacao.
+    createdAt: r.created_at ?? null,
     notes: r.notes,
     divisoes: r.divisoes ?? [],
     account: {
@@ -2418,7 +2441,7 @@ export async function createInstallmentPurchase(householdId: string, t: {
   // saldo - antes o flag era descartado e a parcela 1 nascia "Em aberto".
   // Em cartao o flag nao existe na tela (quem paga e' a fatura).
   pago?: boolean;
-}): Promise<{ groupId: string; count: number; installmentCents: number[]; totalCents: number }> {
+}): Promise<{ groupId: string; count: number; installmentCents: number[]; totalCents: number; primeiroId: string }> {
   await assertAccountInHousehold(householdId, t.accountId);
   await assertParticipantesValidos(householdId, t.divisao);
   const n = Math.max(2, Math.min(420, Math.trunc(t.installments)));
@@ -2439,9 +2462,13 @@ export async function createInstallmentPurchase(householdId: string, t: {
   const primeiraPaga =
     Boolean(t.pago) && contaParc?.type !== "CARTAO" && baseDate <= dataDeHojeSP();
 
+  // UX-06: id da parcela 1 - e' por ele que o Desfazer da confirmacao
+  // apaga a compra inteira (escopo "todas" no caminho de exclusao).
+  let primeiroId = "";
   await inTransaction(async (tx) => {
     for (let i = 0; i < n; i++) {
       const txId = newId();
+      if (i === 0) primeiroId = txId;
       const dataParcela = addMonths(baseDate, i);
       const paidAt = primeiraPaga && i === 0 ? baseDate : null;
       await tx`INSERT INTO transactions
@@ -2470,7 +2497,7 @@ export async function createInstallmentPurchase(householdId: string, t: {
               ${categoryId}, ${t.accountId}, ${t.createdById ?? null})`;
   });
 
-  return { groupId, count: n, installmentCents: parts, totalCents };
+  return { groupId, count: n, installmentCents: parts, totalCents, primeiroId };
 }
 
 export async function updateTransaction(householdId: string, id: string, patch: Row): Promise<Row> {
@@ -3561,6 +3588,83 @@ export async function createGoalContribution(householdId: string, c: {
   };
 }
 
+// Ingredientes das projecoes (NOVO-09): lancamentos sem fixa ja'
+// agrupados pelo MES DO COMPROMISSO (projecao.ts - cartao cai no mes
+// do vencimento da fatura, igual a tela A pagar) e os moldes de fixa
+// com a conta de destino, para a fixa de cartao tambem cair pela
+// fatura. A janela de leitura comeca 2 meses antes do mes base
+// porque compra/fixa de cartao datada antes pode vencer dentro da
+// janela; quem corta no mes certo e' o agrupamento.
+async function ingredientesProjecao(
+  householdId: string,
+  mesBase: string,
+  n: number
+): Promise<{
+  porMes: Map<string, number>;
+  fixasPorMes: Map<string, { despesaCents: number; receitaCents: number }>;
+}> {
+  const desde = addMonthKey(mesBase, -2);
+  const ultimo = addMonthKey(mesBase, n);
+  const [lancamentos, bills] = await Promise.all([
+    sql`
+      SELECT t.date,
+             CASE WHEN t.type = 'estorno' THEN -t.amount_cents ELSE t.amount_cents END AS cents,
+             a.type AS conta_tipo, a.closing_day, a.due_day
+      FROM transactions t JOIN accounts a ON a.id = t.account_id
+      WHERE a.household_id = ${householdId} AND t.type IN ('expense', 'estorno')
+        AND t.bill_id IS NULL
+        AND substr(t.date, 1, 7) > ${desde} AND substr(t.date, 1, 7) <= ${ultimo}
+    `,
+    sql`
+      SELECT b.amount, b.tipo, b.inicio, b.fim, b.gerar_a_partir_de, b.due_day,
+             a.type AS conta_tipo, a.closing_day, a.due_day AS cartao_due_day
+      FROM bills b LEFT JOIN accounts a ON a.id = b.account_id
+      WHERE b.household_id = ${householdId} AND b.ativa = true
+    `,
+  ]);
+  const cfgDe = (tipo: unknown, fechamento: unknown, vencimento: unknown): ConfigCartao | null =>
+    tipo === "CARTAO" && fechamento != null && vencimento != null
+      ? { limiteCents: null, diaFechamento: Number(fechamento), diaVencimento: Number(vencimento) }
+      : null;
+
+  const porMes = agruparProjecaoPorMes(
+    lancamentos.map((r) => ({
+      data: String(r.date).slice(0, 10),
+      cents: Number(r.cents),
+      cartao: cfgDe(r.conta_tipo, r.closing_day, r.due_day),
+    })),
+    mesBase,
+    n
+  );
+
+  // Fixas por mes ALVO: a fixa vale no mes de ORIGEM (inicio/fim/
+  // gerar a partir de), mas a de cartao so' e' paga no mes da fatura
+  // da ocorrencia - por isso varre as origens da janela (comecando
+  // um mes antes: a ocorrencia do mes base pode vencer no seguinte).
+  const fixasPorMes = new Map<string, { despesaCents: number; receitaCents: number }>();
+  const valeNaOrigem = (b: Row, m: string) =>
+    (!b.inicio || b.inicio <= m) &&
+    (!b.fim || b.fim >= m) &&
+    (!b.gerar_a_partir_de || b.gerar_a_partir_de <= m);
+  for (let i = -1; i <= n; i++) {
+    const origem = addMonthKey(mesBase, i);
+    for (const b of bills) {
+      if (!valeNaOrigem(b, origem)) continue;
+      const alvo = mesDaFixaNoMes(
+        origem,
+        Number(b.due_day) || 1,
+        cfgDe(b.conta_tipo, b.closing_day, b.cartao_due_day)
+      );
+      if (alvo <= mesBase || alvo > ultimo) continue;
+      const balde = fixasPorMes.get(alvo) ?? { despesaCents: 0, receitaCents: 0 };
+      if (b.tipo === "receita") balde.receitaCents += Math.abs(Number(b.amount));
+      else balde.despesaCents += Math.abs(Number(b.amount));
+      fixasPorMes.set(alvo, balde);
+    }
+  }
+  return { porMes, fixasPorMes };
+}
+
 // Projecao dos meses FUTUROS: so o que ja e' compromisso assumido.
 //
 // Nao ha chute de receita aqui. Projetar entrada exigiria supor que o salario se
@@ -3576,38 +3680,15 @@ export async function projecaoMeses(
   const n = Math.min(Math.max(quantos, 0), 24);
   if (n === 0) return [];
 
-  const ultimo = addMonthKey(mesBase, n);
-  const [parcelas, bills] = await Promise.all([
-    sql`
-      SELECT substr(t.date, 1, 7) AS month,
-             sum(CASE WHEN t.type = 'estorno' THEN -t.amount_cents ELSE t.amount_cents END)::bigint AS saidas
-      FROM transactions t JOIN accounts a ON a.id = t.account_id
-      WHERE a.household_id = ${householdId} AND t.type IN ('expense', 'estorno')
-        AND t.bill_id IS NULL
-        AND substr(t.date, 1, 7) > ${mesBase} AND substr(t.date, 1, 7) <= ${ultimo}
-      GROUP BY 1
-    `,
-    sql`SELECT amount, tipo, inicio, fim, gerar_a_partir_de FROM bills
-        WHERE household_id = ${householdId} AND ativa = true`,
-  ]);
-
-  const porMes = new Map(parcelas.map((r) => [r.month as string, Number(r.saidas ?? 0)]));
-  const valeNoMes = (b: Row, m: string) =>
-    (!b.inicio || b.inicio <= m) &&
-    (!b.fim || b.fim >= m) &&
-    (!b.gerar_a_partir_de || b.gerar_a_partir_de <= m);
+  const { porMes, fixasPorMes } = await ingredientesProjecao(householdId, mesBase, n);
 
   const serie: Row[] = [];
   for (let i = 1; i <= n; i++) {
     const m = addMonthKey(mesBase, i);
-    const fixasCents = bills
-      .filter((b) => b.tipo !== "receita" && valeNoMes(b, m))
-      .reduce((sum, b) => sum + Math.abs(Number(b.amount)), 0);
+    const fixasCents = fixasPorMes.get(m)?.despesaCents ?? 0;
     // Receita conhecida: so a recorrente cadastrada e ativa no mes.
     // A projecao continua sem chutar receita nao cadastrada.
-    const receitasCents = bills
-      .filter((b) => b.tipo === "receita" && valeNoMes(b, m))
-      .reduce((sum, b) => sum + Math.abs(Number(b.amount)), 0);
+    const receitasCents = fixasPorMes.get(m)?.receitaCents ?? 0;
     const saidas = (porMes.get(m) ?? 0) + fixasCents;
     serie.push({
       month: m,
@@ -4338,42 +4419,20 @@ export async function excluirLancamento(
 }
 
 // Projecao dos proximos meses: quando as parcelas acabam e quanto pesa ate la.
+// NOVO-09: cartao entra pelo mes do VENCIMENTO da fatura (ingredientesProjecao),
+// para o total do mes bater com Contas a pagar e com o Inicio.
 export async function projecaoContasAPagar(
   householdId: string,
   mesBase: string,
   meses = 12
 ): Promise<Row[]> {
   const n = Math.min(Math.max(meses, 1), 24);
-  const ultimo = addMonthKey(mesBase, n);
-
-  const [parcelas, bills] = await Promise.all([
-    sql`
-      SELECT substr(t.date, 1, 7) AS mes,
-             sum(CASE WHEN t.type = 'estorno' THEN -t.amount_cents ELSE t.amount_cents END)::bigint AS cents
-      FROM transactions t JOIN accounts a ON a.id = t.account_id
-      WHERE a.household_id = ${householdId} AND t.type IN ('expense', 'estorno')
-        AND t.bill_id IS NULL
-        AND substr(t.date, 1, 7) > ${mesBase} AND substr(t.date, 1, 7) <= ${ultimo}
-      GROUP BY 1
-    `,
-    sql`SELECT name, amount, tipo, inicio, fim, gerar_a_partir_de FROM bills
-        WHERE household_id = ${householdId} AND ativa = true`,
-  ]);
-
-  const porMes = new Map(parcelas.map((r) => [r.mes as string, Number(r.cents)]));
+  const { porMes, fixasPorMes } = await ingredientesProjecao(householdId, mesBase, n);
 
   return Array.from({ length: n }, (_, i) => {
     const m = addMonthKey(mesBase, i + 1);
-    const vale = (b: Row) =>
-      (!b.inicio || b.inicio <= m) &&
-      (!b.fim || b.fim >= m) &&
-      (!b.gerar_a_partir_de || b.gerar_a_partir_de <= m);
-    const fixasCents = bills
-      .filter((b) => b.tipo !== "receita" && vale(b))
-      .reduce((s, b) => s + Math.abs(Number(b.amount)), 0);
-    const receitasCents = bills
-      .filter((b) => b.tipo === "receita" && vale(b))
-      .reduce((s, b) => s + Math.abs(Number(b.amount)), 0);
+    const fixasCents = fixasPorMes.get(m)?.despesaCents ?? 0;
+    const receitasCents = fixasPorMes.get(m)?.receitaCents ?? 0;
     const parcelasCents = porMes.get(m) ?? 0;
     return {
       month: m,
@@ -5864,8 +5923,14 @@ export async function alertasDeFatura(householdId: string): Promise<Row[]> {
 // retrato - ver desfazerEstornoAutomatico.
 export async function estornarLancamento(
   householdId: string,
-  p: { transactionId: string; createdById?: string | null }
-): Promise<{ estorno: Row; exclusaoId: string }> {
+  p: {
+    transactionId: string;
+    createdById?: string | null;
+    // NOVO-07: "compra" (so faz sentido numa parcela) estorna todas as
+    // parcelas ainda nao estornadas da compra, num retrato so.
+    escopo?: "parcela" | "compra";
+  }
+): Promise<{ estorno: Row; exclusaoId: string; estornados: number }> {
   const [original] = await sql`
     SELECT t.*, a.type AS account_type, a.closing_day, a.due_day,
            b.gerar_a_partir_de AS bill_gerar, h.inicio_controle AS d0
@@ -5882,23 +5947,25 @@ export async function estornarLancamento(
   if (original.type !== "expense") {
     throw new ApiError("Estorno só cabe em despesa: receita, transferência, rendimento e pagamento de fatura não se estornam.", 400, "VALIDACAO");
   }
-  const legado = ehLegadoImportado(
-    {
-      data: original.date,
-      parcelaTotal: original.installment_total,
-      fingerprint: original.fingerprint ?? null,
-      criadoEm: original.created_at
-        ? new Date(new Date(original.created_at).getTime() - 3 * 3600_000).toISOString().slice(0, 10)
-        : null,
-      billId: original.bill_id ?? null,
-      occurrenceMonth: original.occurrence_month ?? null,
-      gerarAPartirDe: original.bill_gerar ?? null,
-      installmentGroupId: original.installment_group_id ?? null,
-      diaFechamento: original.closing_day ?? null,
-      diaVencimento: original.due_day ?? null,
-    },
-    original.d0 ?? null
-  );
+  const legadoDe = (linha: Row): boolean =>
+    ehLegadoImportado(
+      {
+        data: linha.date,
+        parcelaTotal: linha.installment_total,
+        fingerprint: linha.fingerprint ?? null,
+        criadoEm: linha.created_at
+          ? new Date(new Date(linha.created_at).getTime() - 3 * 3600_000).toISOString().slice(0, 10)
+          : null,
+        billId: linha.bill_id ?? null,
+        occurrenceMonth: linha.occurrence_month ?? null,
+        gerarAPartirDe: linha.bill_gerar ?? null,
+        installmentGroupId: linha.installment_group_id ?? null,
+        diaFechamento: linha.closing_day ?? null,
+        diaVencimento: linha.due_day ?? null,
+      },
+      linha.d0 ?? null
+    );
+  const legado = legadoDe(original);
   // Duplicar e' bloqueado pela VARREDURA do vinculo (nao por flag).
   const [filho] = await sql`
     SELECT id FROM transactions
@@ -5916,81 +5983,142 @@ export async function estornarLancamento(
 
   // Categoria "Estorno" (a da casa ou a padrao; cria na casa se nao ha).
   const categoria = await upsertCategoryByName("Estorno", "↩️", false, householdId);
+  const categoriaEstornoId = (categoria.id as string) ?? null;
+
+  // Alvos do estorno: normalmente so o lancamento tocado. NOVO-07:
+  // com escopo "compra" numa parcela, os alvos sao TODAS as parcelas
+  // ainda nao estornadas (e nao legadas) da compra - cada uma ganha
+  // seu proprio estorno, mas todos dividem o MESMO retrato de
+  // Desfazer, que restaura a compra inteira de uma vez.
+  type AlvoEstorno = { original: Row; linhaOriginal: Row; splits: Row[] };
   const [linhaOriginal] = await sql`SELECT * FROM transactions WHERE id = ${p.transactionId}`;
   const splits = await sql`
     SELECT * FROM transaction_splits
     WHERE household_id = ${householdId} AND transaction_id = ${p.transactionId}
   `;
-  const campos = montarEstornoAutomatico(
-    {
-      id: original.id,
-      description: original.description,
-      amountCents: Number(original.amount_cents),
-      accountId: original.account_id,
-      contaTipo: original.account_type,
-      paidAt: original.paid_at ?? null,
-      installmentGroupId: original.installment_group_id ?? null,
-      installmentNumber: original.installment_number ?? null,
-      installmentTotal: original.installment_total ?? null,
-    },
-    (categoria.id as string) ?? null,
-    dataDeHojeSP()
-  );
-  const estornoId = newId();
+  const alvos: AlvoEstorno[] = [{ original, linhaOriginal, splits }];
+  if (p.escopo === "compra" && ehParcelaDeCompra(original)) {
+    const parcelas = await sql`
+      SELECT t.*, a.type AS account_type, a.closing_day, a.due_day,
+             b.gerar_a_partir_de AS bill_gerar, h.inicio_controle AS d0,
+             EXISTS (SELECT 1 FROM transactions e
+                     WHERE e.estorno_of_id = t.id AND e.type = 'estorno') AS tem_estorno
+      FROM transactions t
+      JOIN accounts a ON a.id = t.account_id
+      JOIN households h ON h.id = a.household_id
+      LEFT JOIN bills b ON b.id = t.bill_id
+      WHERE t.installment_group_id = ${original.installment_group_id}
+        AND t.type = 'expense' AND a.household_id = ${householdId}
+      ORDER BY t.installment_number ASC NULLS LAST, t.date ASC, t.id ASC
+    `;
+    const elegiveis = parcelasParaEstornarCompra(
+      parcelas.map((parc) => ({
+        linha: parc,
+        id: parc.id as string,
+        temEstorno: parc.tem_estorno === true,
+        legado: legadoDe(parc),
+      }))
+    );
+    alvos.length = 0;
+    for (const { linha } of elegiveis) {
+      if (linha.id === p.transactionId) {
+        alvos.push({ original: linha, linhaOriginal, splits });
+      } else {
+        const [linhaPura] = await sql`SELECT * FROM transactions WHERE id = ${linha.id}`;
+        const splitsParcela = await sql`
+          SELECT * FROM transaction_splits
+          WHERE household_id = ${householdId} AND transaction_id = ${linha.id}
+        `;
+        alvos.push({ original: linha, linhaOriginal: linhaPura, splits: splitsParcela });
+      }
+    }
+    // A parcela tocada ja passou nas validacoes acima (nao legada,
+    // sem estorno): ela esta garantida entre as elegiveis.
+    if (alvos.length === 0) alvos.push({ original, linhaOriginal, splits });
+  }
+
+  const hoje = dataDeHojeSP();
+  const itens = alvos.map((alvo) => ({
+    estornoId: newId(),
+    alvo,
+    campos: montarEstornoAutomatico(
+      {
+        id: alvo.original.id,
+        description: alvo.original.description,
+        amountCents: Number(alvo.original.amount_cents),
+        accountId: alvo.original.account_id,
+        contaTipo: alvo.original.account_type,
+        paidAt: alvo.original.paid_at ?? null,
+        installmentGroupId: alvo.original.installment_group_id ?? null,
+        installmentNumber: alvo.original.installment_number ?? null,
+        installmentTotal: alvo.original.installment_total ?? null,
+      },
+      categoriaEstornoId,
+      hoje
+    ),
+  }));
   let exclusaoId = "";
   await inTransaction(async (tx) => {
     // Retrato ANTES de mexer em qualquer coisa - e' ele que o
-    // Desfazer restaura inteiro (data original inclusa).
+    // Desfazer restaura inteiro (data original inclusa). Compra
+    // inteira: um retrato por parcela, todos no mesmo registro.
+    const retratos = itens.map((item) => ({
+      estornoId: item.estornoId,
+      original: retratoDaLinha(item.alvo.linhaOriginal as Record<string, unknown>) as Row,
+      splits: item.alvo.splits.map((s) => retratoDaLinha(s as Record<string, unknown>) as Row),
+    }));
     exclusaoId = await gravarRetrato(tx, householdId, p.createdById, "estorno", {
       tabelas: {},
       saldos: [],
-      estorno: {
-        estornoId,
-        original: retratoDaLinha(linhaOriginal as Record<string, unknown>) as Row,
-        splits: splits.map((s) => retratoDaLinha(s as Record<string, unknown>) as Row),
-      },
+      ...(retratos.length === 1
+        ? { estorno: retratos[0] }
+        : { estorno: retratos[0], estornos: retratos }),
     });
-    await tx`INSERT INTO transactions
-      (id, account_id, category_id, description, type, amount_cents, date, source,
-       installment_group_id, installment_number, installment_total,
-       estorno_of_id, paid_at, is_manual, created_by_id, created_at)
-      VALUES (${estornoId}, ${campos.accountId}, ${campos.categoryId}, ${campos.description}, 'estorno',
-              ${campos.amountCents}, ${campos.date}, 'manual',
-              ${campos.installmentGroupId}, ${campos.installmentNumber}, ${campos.installmentTotal},
-              ${campos.estornoOfId}, ${campos.paidAt}, true, ${p.createdById ?? null}, ${nowIso()})`;
-    // Saldo: o estorno devolve o que a despesa tirou - so quando ela
-    // de fato moveu o saldo (cartao sem parcela; conta paga). Parcela
-    // e conta pendente nunca moveram, entao tambem nao devolvem.
-    if (
-      lancamentoMoveuSaldo({
-        type: "expense",
-        paidAt: original.paid_at,
-        installmentGroupId: original.installment_group_id,
-        contaTipo: original.account_type,
-      })
-    ) {
-      await applyBalanceDelta(tx, original.account_id, campos.amountCents);
-    }
-    // Acerto recalculado como no estorno manual: cada pessoa passa a
-    // dever proporcionalmente menos; o delta fica registrado para o
-    // Desfazer devolver.
-    if (splits.length > 0) {
-      const ajustes = reduzirSplitsPorEstorno(
-        splits.map((s) => ({ id: s.id, shareCents: Number(s.share_cents) })),
-        Number(original.amount_cents),
-        campos.amountCents
-      );
-      for (const ajuste of ajustes) {
-        if (ajuste.deltaCents === 0) continue;
-        await tx`UPDATE transaction_splits SET share_cents = ${ajuste.novaParteCents} WHERE id = ${ajuste.id}`;
-        await tx`INSERT INTO estorno_split_adjustments
-          (id, household_id, estorno_id, split_id, delta_cents, created_at)
-          VALUES (${newId()}, ${householdId}, ${estornoId}, ${ajuste.id}, ${ajuste.deltaCents}, ${nowIso()})`;
+    for (const item of itens) {
+      const { campos } = item;
+      const alvoOriginal = item.alvo.original;
+      await tx`INSERT INTO transactions
+        (id, account_id, category_id, description, type, amount_cents, date, source,
+         installment_group_id, installment_number, installment_total,
+         estorno_of_id, paid_at, is_manual, created_by_id, created_at)
+        VALUES (${item.estornoId}, ${campos.accountId}, ${campos.categoryId}, ${campos.description}, 'estorno',
+                ${campos.amountCents}, ${campos.date}, 'manual',
+                ${campos.installmentGroupId}, ${campos.installmentNumber}, ${campos.installmentTotal},
+                ${campos.estornoOfId}, ${campos.paidAt}, true, ${p.createdById ?? null}, ${nowIso()})`;
+      // Saldo: o estorno devolve o que a despesa tirou - so quando ela
+      // de fato moveu o saldo (cartao sem parcela; conta paga). Parcela
+      // e conta pendente nunca moveram, entao tambem nao devolvem.
+      if (
+        lancamentoMoveuSaldo({
+          type: "expense",
+          paidAt: alvoOriginal.paid_at,
+          installmentGroupId: alvoOriginal.installment_group_id,
+          contaTipo: alvoOriginal.account_type,
+        })
+      ) {
+        await applyBalanceDelta(tx, alvoOriginal.account_id, campos.amountCents);
+      }
+      // Acerto recalculado como no estorno manual: cada pessoa passa a
+      // dever proporcionalmente menos; o delta fica registrado para o
+      // Desfazer devolver.
+      if (item.alvo.splits.length > 0) {
+        const ajustes = reduzirSplitsPorEstorno(
+          item.alvo.splits.map((s) => ({ id: s.id, shareCents: Number(s.share_cents) })),
+          Number(alvoOriginal.amount_cents),
+          campos.amountCents
+        );
+        for (const ajuste of ajustes) {
+          if (ajuste.deltaCents === 0) continue;
+          await tx`UPDATE transaction_splits SET share_cents = ${ajuste.novaParteCents} WHERE id = ${ajuste.id}`;
+          await tx`INSERT INTO estorno_split_adjustments
+            (id, household_id, estorno_id, split_id, delta_cents, created_at)
+            VALUES (${newId()}, ${householdId}, ${item.estornoId}, ${ajuste.id}, ${ajuste.deltaCents}, ${nowIso()})`;
+        }
       }
     }
   });
-  const [row] = await sql`SELECT * FROM transactions WHERE id = ${estornoId}`;
-  return { estorno: await shapeTransaction(row), exclusaoId };
+  const [row] = await sql`SELECT * FROM transactions WHERE id = ${itens[0].estornoId}`;
+  return { estorno: await shapeTransaction(row), exclusaoId, estornados: itens.length };
 }
 
 // Registra um estorno: credito no cartao ligado a compra original.
@@ -6743,12 +6871,43 @@ export async function extratoParaExportacao(
            c.name AS categoria_nome
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
+    JOIN households h ON h.id = a.household_id
     LEFT JOIN entities e ON e.id = a.entity_id
     LEFT JOIN categories c ON c.id = t.category_id
     WHERE a.household_id = ${householdId}
+      -- NOVO-05: mesmo recorte do Inicio/Dashboard (v_transaction_scope):
+      -- nada de antes do inicio do controle (D0) entra no extrato.
+      AND (h.inicio_controle IS NULL OR substr(t.date, 1, 7) >= h.inicio_controle)
     ORDER BY t.date ASC, t.id ASC
     LIMIT 20000
   `;
+
+  // Divisao com outra pessoa e ajuste de estorno dividido, por
+  // lancamento: alimentam o resultado canonico (resultadoMes.ts) sem
+  // mudar o valor cheio exibido de cada item.
+  const idsExtrato = rows.map((r) => r.id as string);
+  const [divisoesRows, ajustesEstornoRows] = idsExtrato.length
+    ? await Promise.all([
+        sql`
+          SELECT transaction_id, sum(share_cents)::bigint AS cents
+          FROM transaction_splits
+          WHERE household_id = ${householdId} AND transaction_id = ANY(${idsExtrato})
+          GROUP BY transaction_id
+        `,
+        sql`
+          SELECT estorno_id, sum(delta_cents)::bigint AS cents
+          FROM estorno_split_adjustments
+          WHERE household_id = ${householdId} AND estorno_id = ANY(${idsExtrato})
+          GROUP BY estorno_id
+        `,
+      ])
+    : [[], []];
+  const divisaoPorLancamento = new Map(
+    divisoesRows.map((r) => [r.transaction_id as string, Number(r.cents)])
+  );
+  const ajustePorEstorno = new Map(
+    ajustesEstornoRows.map((r) => [r.estorno_id as string, Number(r.cents)])
+  );
 
   const cfgPorConta = new Map<string, ConfigCartao | null>();
   const cfgDaConta = (r: Row): ConfigCartao | null => {
@@ -6768,16 +6927,20 @@ export async function extratoParaExportacao(
   };
 
   const itens: ItemExtrato[] = rows.map((r) => {
+    // NOVO-05: ajuste de saldo e' movimento neutro como a
+    // transferencia (so' muda o saldo da conta) - antes caia no
+    // balde "estorno" e abatia o gasto do periodo no extrato, sem
+    // abater no Inicio/Dashboard.
     const tipo =
       r.type === "expense"
         ? ("gasto" as const)
         : r.type === "income"
           ? ("receita" as const)
-          : r.type === "transfer"
+          : r.type === "transfer" || r.type === "ajuste"
             ? ("transferencia" as const)
             : ("estorno" as const);
     const natureza =
-      r.type === "transfer"
+      r.type === "transfer" || r.type === "ajuste"
         ? ("transferencia" as const)
         : r.type === "estorno"
           ? ("estorno" as const)
@@ -6808,11 +6971,29 @@ export async function extratoParaExportacao(
       parcela: r.installment_number ?? null,
       parcelaTotal: r.installment_total ?? null,
       mesFatura: cfg ? faturaDoLancamento(dataFatura, cfg).mesFatura : null,
+      divisaoCents: divisaoPorLancamento.get(r.id) ?? 0,
+      ajusteDivisaoCents: ajustePorEstorno.get(r.id) ?? 0,
     };
   });
 
   const filtrados = aplicarFiltrosExtrato(itens, filtros);
-  const totais = totalizarExtrato(filtrados);
+  const totaisBrutos = totalizarExtrato(filtrados);
+  // NOVO-05: no escopo GERAL, os totais exibidos (previa, PDF e CSV)
+  // sao os canonicos de resultadoMes.ts - os mesmos do Inicio e do
+  // Dashboard. Nos recortes de conta/cartao/fatura/divisao o extrato
+  // continua sendo extrato: valor cheio dos itens daquele recorte
+  // (na fatura, a soma tem que bater com o total oficial dela).
+  const totais =
+    filtros.escopo === "geral"
+      ? {
+          ...totaisBrutos,
+          receitasCents: totaisBrutos.receitasMesCents,
+          gastosCents: totaisBrutos.despesasBrutasMesCents,
+          gastosLiquidosCents: totaisBrutos.despesasMesCents,
+          estornosCents: totaisBrutos.estornosMesCents,
+          saldoPeriodoCents: totaisBrutos.resultadoMesCents,
+        }
+      : totaisBrutos;
 
   let escopoRotulo = "Geral do período";
   if (filtros.escopo === "conta") escopoRotulo = `Conta ${contaEscopo?.name ?? ""}`;

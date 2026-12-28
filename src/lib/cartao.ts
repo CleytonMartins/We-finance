@@ -281,7 +281,12 @@ export type ResumoCartao = {
   faturaAberta: Fatura | null;
   /** A fatura fechada/vencida mais antiga aguardando pagamento. */
   faturaAPagar: Fatura | null;
-  /** Soma das faturas futuras (parcelas que ainda vem). */
+  /**
+   * Soma das faturas que ainda vem: a PROXIMA (a em aberto atual)
+   * mais as futuras (parcelas que ainda vem) - NOVO-16. Antes somava
+   * so' as futuras e o total ficava R$ 0,00 para quem so' tinha a
+   * fatura atual em aberto.
+   */
   futurasCents: number;
 };
 
@@ -310,10 +315,35 @@ export function resumirCartao(faturas: Fatura[], cfg: ConfigCartao, hoje?: strin
     faturas.find(
       (f) => f.restanteRealCents > 0 && ["vencida", "fechada", "parcial"].includes(f.status)
     ) ?? null;
+  // NOVO-16: "Futuras" = a proxima fatura (a em aberto atual) + as
+  // futuras. So' as seguintes dava R$ 0,00 quando nao ha parcelamento
+  // alem da fatura atual.
   const futurasCents = faturas
-    .filter((f) => f.status === "futura")
+    .filter((f) => f.status === "futura" || f.status === "aberta")
     .reduce((s, f) => s + f.restanteCents, 0);
   return { devidoCents, limiteDisponivelCents, usoLimitePct, faturaAberta, faturaAPagar, futurasCents };
+}
+
+/**
+ * NOVO-11: aviso de compra acima do limite, ANTES de lancar.
+ * A compra (no parcelado, o VALOR TOTAL dela - e' ele que o limite
+ * enxerga) passa do limite disponivel do cartao? Devolve os numeros
+ * para a tela montar o aviso; null = sem aviso (sem limite
+ * cadastrado, sem disponivel calculado ou compra dentro do limite).
+ * Avisar e' tudo que acontece - lancar continua permitido.
+ */
+export function alertaLimiteCartao(p: {
+  limiteDisponivelCents: number | null | undefined;
+  valorCompraCents: number;
+}): { disponivelCents: number; valorCompraCents: number; excessoCents: number } | null {
+  if (p.limiteDisponivelCents == null) return null;
+  if (!(p.valorCompraCents > 0)) return null;
+  if (p.valorCompraCents <= p.limiteDisponivelCents) return null;
+  return {
+    disponivelCents: p.limiteDisponivelCents,
+    valorCompraCents: p.valorCompraCents,
+    excessoCents: p.valorCompraCents - p.limiteDisponivelCents,
+  };
 }
 
 // Previa de parcelamento no cartao: em qual fatura cai a 1a parcela e

@@ -43,6 +43,7 @@ import {
   totalFaturasReservado,
   type VencendoItem,
 } from "@/lib/inicio";
+import { unificarTransferencias } from "@/lib/transferenciasLista";
 
 type Coluna = {
   key: string;
@@ -112,6 +113,7 @@ type Lancamento = {
   temEstorno?: boolean;
   installmentNumber?: number | null;
   installmentTotal?: number | null;
+  installmentGroupId?: string | null;
   category?: { icon?: string | null; name?: string | null } | null;
   account?: { name?: string | null; type?: string | null; entity?: { name?: string | null } | null } | null;
 };
@@ -812,7 +814,9 @@ export default function DashboardPage() {
   const primeiraCarga = carregando && !dados;
   const meses = dados?.mesesDisponiveis?.length ? dados.mesesDisponiveis : [mes];
   const ultimos = dados?.ultimosLancamentos ?? [];
-  const ultimosPorDia = agruparLancamentosPorDia(ultimos, dataDeHojeSP(), idiomaAtual());
+  // NOVO-15: transferencia aparece em UMA linha ("Origem → Destino"),
+  // nao nos dois lados (saida/entrada) como duas linhas.
+  const ultimosPorDia = agruparLancamentosPorDia(unificarTransferencias(ultimos), dataDeHojeSP(), idiomaAtual());
 
   function recarregar() {
     cache.current.delete(mes);
@@ -1082,6 +1086,8 @@ export default function DashboardPage() {
                         <BotaoEstorno
                           id={l.id}
                           descricao={l.description}
+                          parcelado={Boolean(l.installmentGroupId) && (l.installmentTotal ?? 0) > 1}
+                          parcelasTotal={l.installmentTotal}
                           aoEstornou={recarregar}
                           aoErro={setErro}
                         />
@@ -1113,7 +1119,12 @@ export default function DashboardPage() {
             podeEstornar({ type: detalhe.type, temEstorno: detalhe.temEstorno })
               ? async () => {
                   try {
-                    await estornarLancamentoCliente(detalhe.id);
+                    const estornou = await estornarLancamentoCliente(detalhe.id, {
+                      parcelado: Boolean(detalhe.installmentGroupId) && (detalhe.installmentTotal ?? 0) > 1,
+                      descricao: detalhe.description,
+                      parcelasTotal: detalhe.installmentTotal,
+                    });
+                    if (!estornou) return; // cancelou na pergunta do escopo (NOVO-07)
                     recarregar();
                   } catch (e) {
                     setErro(mensagemDeErro(e));
