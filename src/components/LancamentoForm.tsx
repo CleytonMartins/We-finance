@@ -6,7 +6,7 @@ import ErroBanner from "./ErroBanner";
 import { getJson, postJson, mensagemDeErro } from "@/lib/http";
 import { dataDeHojeSP, lerValorBR, resumirParcelamento, installmentPlanCents, modoPadraoDaCategoria, pagoPadraoParaData } from "@/lib/rules";
 import { avisarLancado, textoConfirmacaoLancamento } from "@/lib/confirmacao";
-import { faturaDoLancamento, previaParcelasCartao } from "@/lib/cartao";
+import { alertaLimiteCartao, faturaDoLancamento, previaParcelasCartao } from "@/lib/cartao";
 import { formatDateBR } from "@/lib/formato";
 import { t, mesPorExtenso, type ChaveI18n } from "@/lib/i18n";
 import { formatarDinheiro } from "@/lib/dinheiro";
@@ -40,7 +40,11 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
  const [pagoTocado,setPagoTocado]=useState(false);
  const [form,setForm]=useState({accountId:contaInicialId,categoryId:"",description:"",amount:"",date:dataDeHojeSP(),parcelas:"1",modoParcela:"split" as "split"|"fixed",pago:pagoPadraoParaData(dataDeHojeSP(),dataDeHojeSP())});
  const [dividir,setDividir]=useState(dividirInicial); const [cobranca,setCobranca]=useState<CobrancaDivisao|null>(null); const [participantes,setParticipantes]=useState<ParticipanteForm[]>([]);
- const carregarListas=useCallback(async()=>{setCarregandoListas(true);const [a,c]=await Promise.allSettled([getJson<ContaLancamento[]>("/api/contas"),getJson<Categoria[]>("/api/categorias")]);const falhas:string[]=[];if(a.status==="fulfilled")setContas(a.value);else falhas.push("as contas e cartões");if(c.status==="fulfilled")setCategorias(c.value);else falhas.push("as categorias");setErroCarga(falhas.length?`Não consegui carregar ${falhas.join(", ")}. Isso não quer dizer que esteja vazio.`:"");setCarregandoListas(false);},[]);
+ // NOVO-11: limite disponivel por cartao (id -> reais), do resumo de
+ // faturas. E' so para o aviso de compra acima do limite: se a carga
+ // falhar, o formulario segue sem o aviso (nunca bloqueia o lancar).
+ const [limitesDisponiveis,setLimitesDisponiveis]=useState<Record<string,number|null>>({});
+ const carregarListas=useCallback(async()=>{setCarregandoListas(true);const [a,c,k]=await Promise.allSettled([getJson<ContaLancamento[]>("/api/contas"),getJson<Categoria[]>("/api/categorias"),getJson<{cartoes:{id:string;resumo?:{limiteDisponivel?:number|null}|null}[]}>("/api/cartoes?leve=1")]);const falhas:string[]=[];if(a.status==="fulfilled")setContas(a.value);else falhas.push("as contas e cartões");if(c.status==="fulfilled")setCategorias(c.value);else falhas.push("as categorias");if(k.status==="fulfilled")setLimitesDisponiveis(Object.fromEntries(k.value.cartoes.map(x=>[x.id,x.resumo?.limiteDisponivel??null])));setErroCarga(falhas.length?`Não consegui carregar ${falhas.join(", ")}. Isso não quer dizer que esteja vazio.`:"");setCarregandoListas(false);},[]);
  useEffect(()=>{carregarListas();},[carregarListas]);
  useEffect(()=>{if(contaInicialId)setForm(f=>({...f,accountId:contaInicialId}));},[contaInicialId]);
  // UX-03: Emprestimo/Financiamento/Consorcio ja nascem parcelados com
@@ -58,6 +62,11 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
  const cats=categorias.filter(c=>tipo==="receita"?c.isIncome:!c.isIncome);
  const cfg=conta?.type==="CARTAO"&&conta.closingDay!=null&&conta.dueDay!=null?{limiteCents:null,diaFechamento:conta.closingDay,diaVencimento:conta.dueDay}:null;
  const fatura=cfg&&tipo==="despesa"?faturaDoLancamento(form.date,cfg):null;
+ // NOVO-11: compra acima do limite disponivel do cartao avisa ANTES
+ // de salvar (parcelado: vale o total da compra). Avisar, nao bloquear.
+ const totalCompraCents=parcelasCents?parcelasCents.reduce((a,b)=>a+b,0):cents;
+ const disponivelCartao=conta?limitesDisponiveis[conta.id]:undefined;
+ const alertaLimite=tipo==="despesa"&&conta?.type==="CARTAO"?alertaLimiteCartao({limiteDisponivelCents:disponivelCartao==null?null:Math.round(disponivelCartao*100),valorCompraCents:totalCompraCents}):null;
  const previaFaturas=cfg&&parcelasCents?previaParcelasCartao(form.date,parcelasCents,cfg):null;
  const resumo=useMemo(()=>{if(!valor||!form.description)return"";const cat=categorias.find(c=>c.id===form.categoryId)?.name;return `${t("lancar.resumoDe",{tipo:t(tipo==="despesa"?"lancar.despesa":tipo==="receita"?"lancar.receita":"lancar.transferencia"),valor:brl(Math.abs(valor))})} · ${form.description}${cat?` · ${cat}`:""}${conta?` · ${conta.name}`:""} · ${formatDateBR(form.date)}${parcelas>1?` · ${parcelas}x`:""}${fatura?` · ${t("lancar.resumoFatura",{mes:mesPorExtenso(Number(fatura.mesFatura.slice(5,7))),ano:fatura.mesFatura.slice(0,4)})}`:""}`;},[valor,form,categorias,conta,tipo,parcelas,fatura]);
  async function salvar(e:React.FormEvent){e.preventDefault();if(salvando)return;setErro("");
@@ -119,6 +128,7 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
    {tipo==="despesa"&&<DivisaoForm totalCents={parcelasCents?parcelasCents.reduce((s,x)=>s+x,0):cents} parcelasCents={parcelasCents} ativo={dividir} setAtivo={setDividir} participantes={participantes} setParticipantes={setParticipantes}/>}
    </>
    {fatura&&parcelas===1&&<p className={`rounded-xl bg-pine/[0.05] px-3 py-2 text-sm ${duasColunas?"lg:col-span-2":""}`}>{t("lancar.caiNaFatura")} <strong>{t("lancar.caiNaFaturaMesAno",{mes:mesPorExtenso(Number(fatura.mesFatura.slice(5,7))),ano:fatura.mesFatura.slice(0,4)})}</strong>{t("lancar.caiNaFaturaVence",{data:formatDateBR(fatura.vencimento)})}</p>}
+   {alertaLimite&&<p role="alert" className={`rounded-xl border border-clay/25 bg-clay/8 px-3 py-2 text-sm text-clay ${duasColunas?"lg:col-span-2":""}`}>⚠ <strong>Atenção:</strong> esta compra de {brl(alertaLimite.valorCompraCents/100)} passa do limite disponível {conta?`do cartão ${conta.name}`:"deste cartão"} ({brl(alertaLimite.disponivelCents/100)} disponível). Dá para lançar mesmo assim — o cartão fica estourado em {brl(alertaLimite.excessoCents/100)}.</p>}
    {resumo&&<p className={`rounded-xl border border-honey/30 bg-honey/10 px-3 py-2 text-sm ${duasColunas?"lg:col-span-2":""}`}><strong>{t("lancar.confira")}</strong> {resumo}</p>}
    <button disabled={salvando} className={`btn-accent w-full py-3 disabled:opacity-60 ${duasColunas?"lg:col-span-2":""}`}>{salvando?t("comum.salvando"):t(tipo==="despesa"?"lancar.lancarDespesa":"lancar.lancarReceita")}</button>
   </form>}
