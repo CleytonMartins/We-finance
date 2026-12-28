@@ -2042,6 +2042,8 @@ function shapeJoinedTransaction(r: Row): Row {
     installmentNumber: r.installment_number,
     installmentTotal: r.installment_total,
     installmentGroupId: r.installment_group_id ?? null,
+    // NOVO-06: os "Ultimos lancamentos" ordenam por hora de criacao.
+    createdAt: r.created_at ?? null,
     notes: r.notes,
     divisoes: r.divisoes ?? [],
     account: {
