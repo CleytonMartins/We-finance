@@ -6630,6 +6630,10 @@ export async function saldoComprometidoDaCasa(householdId: string, opcoes: { car
   // BUG-09: proxima receita fixa (salario etc.) DEPOIS de hoje - e' ate
   // ela que o "pode gastar por dia" divide a sobra. Sem receita fixa
   // futura, calcularSaldoComprometido cai no fim do mes.
+  // Decisao do Cleyton (2026-12-27): daqui sai SO A DATA (horizonte de
+  // dias). O VALOR dessa receita nao entra na base do "pode gastar":
+  // enquanto nao for confirmada ("recebi"), nao e' dinheiro na conta;
+  // confirmada, ela ja esta dentro do saldo das contas acima.
   const billsReceita = await sql`
     SELECT due_day, inicio, fim, gerar_a_partir_de FROM bills
     WHERE household_id = ${householdId} AND ativa = true AND tipo = 'receita'
