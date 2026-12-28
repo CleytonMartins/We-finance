@@ -63,11 +63,12 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
   setSalvando(true);
   try{
    const r:any=await postJson("/api/transacoes",{accountId:form.accountId,categoryId:form.categoryId||null,description:form.description,amount:tipo==="despesa"?-cents/100:cents/100,date:form.date,pago:conta?.type==="CARTAO"?undefined:form.pago,divisao:tipo==="despesa"?payloadDivisao(dividir,participantes):null,...(parcelas>1?{installments:parcelas,installmentMode:form.modoParcela}:{})});
-   // Parcelado devolve {groupId,...} sem um id unico: sem Desfazer/Editar.
-   const criadoId=parcelas>1?"":(r?.id??""); const criadoTipoApi=tipo==="despesa"?"expense":"income";
+   // Parcelado devolve {groupId, primeiroId,...}: o Desfazer da
+   // confirmacao apaga a compra inteira pelo id da parcela 1 (UX-06).
+   const criadoId=parcelas>1?(r?.primeiroId??""):(r?.id??""); const criadoTipoApi=tipo==="despesa"?"expense":"income";
    // UX-06: confirmacao com o que foi lancado + Desfazer/Editar na faixa.
    const totalLancado=parcelasCents?parcelasCents.reduce((a,b)=>a+b,0)/100:Math.abs(valor);
-   avisarLancado({texto:textoConfirmacaoLancamento(tipo,brl(totalLancado),parcelas),...(criadoId?{id:criadoId,tipoApi:criadoTipoApi}:{})});
+   avisarLancado({texto:textoConfirmacaoLancamento(tipo,brl(totalLancado),parcelas),...(criadoId?{id:criadoId,tipoApi:criadoTipoApi,...(parcelas>1?{parcelado:true}:{})}:{})});
    const payloadDiv=payloadDivisao(dividir,participantes);
    if(tipo==="despesa"&&payloadDiv){
     const totalCents=parcelasCents?parcelasCents.reduce((a,b)=>a+b,0):cents;
