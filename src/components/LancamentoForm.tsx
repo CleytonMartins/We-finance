@@ -4,7 +4,7 @@ import DivisaoForm, { payloadDivisao, type ParticipanteForm } from "./DivisaoFor
 import TransferirForm from "./TransferirForm";
 import ErroBanner from "./ErroBanner";
 import { getJson, postJson, mensagemDeErro } from "@/lib/http";
-import { dataDeHojeSP, lerValorBR, resumirParcelamento, installmentPlanCents, modoPadraoDaCategoria } from "@/lib/rules";
+import { dataDeHojeSP, lerValorBR, resumirParcelamento, installmentPlanCents, modoPadraoDaCategoria, pagoPadraoParaData } from "@/lib/rules";
 import { avisarLancado, textoConfirmacaoLancamento } from "@/lib/confirmacao";
 import { faturaDoLancamento, previaParcelasCartao } from "@/lib/cartao";
 import { formatDateBR } from "@/lib/formato";
@@ -34,7 +34,11 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
  // que nao ha conta/categoria/compra (Pacote 2).
  const [carregandoListas,setCarregandoListas]=useState(true);
  const [erroCarga,setErroCarga]=useState("");
- const [form,setForm]=useState({accountId:contaInicialId,categoryId:"",description:"",amount:"",date:dataDeHojeSP(),parcelas:"1",modoParcela:"split" as "split"|"fixed",pago:true});
+ // NOVO-13: "Ja pago" nasce pela DATA (hoje ou anterior = marcado;
+ // futura = desmarcado) e volta a esse padrao a cada novo lancamento
+ // - nunca herda o toque do lancamento anterior (pagoTocado).
+ const [pagoTocado,setPagoTocado]=useState(false);
+ const [form,setForm]=useState({accountId:contaInicialId,categoryId:"",description:"",amount:"",date:dataDeHojeSP(),parcelas:"1",modoParcela:"split" as "split"|"fixed",pago:pagoPadraoParaData(dataDeHojeSP(),dataDeHojeSP())});
  const [dividir,setDividir]=useState(dividirInicial); const [cobranca,setCobranca]=useState<CobrancaDivisao|null>(null); const [participantes,setParticipantes]=useState<ParticipanteForm[]>([]);
  const carregarListas=useCallback(async()=>{setCarregandoListas(true);const [a,c]=await Promise.allSettled([getJson<ContaLancamento[]>("/api/contas"),getJson<Categoria[]>("/api/categorias")]);const falhas:string[]=[];if(a.status==="fulfilled")setContas(a.value);else falhas.push("as contas e cartões");if(c.status==="fulfilled")setCategorias(c.value);else falhas.push("as categorias");setErroCarga(falhas.length?`Não consegui carregar ${falhas.join(", ")}. Isso não quer dizer que esteja vazio.`:"");setCarregandoListas(false);},[]);
  useEffect(()=>{carregarListas();},[carregarListas]);
@@ -75,7 +79,8 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
     try{const {partes}=dividirValorCents(totalCents,payloadDiv.participantes.map(x=>({nome:x.nome,valorCents:x.valor==null?null:Math.round(x.valor*100)})));
      setCobranca({descricao:form.description,data:form.date,totalCents,parcelas,partes});}catch{aoSalvar(t("lancar.sucessoDespesa"));}
    }else aoSalvar(t(tipo==="despesa"?"lancar.sucessoDespesa":"lancar.sucessoReceita"));
-   setForm(f=>({...f,categoryId:"",description:"",amount:"",parcelas:"1"}));setDividir(false);setParticipantes([]);
+   // NOVO-13: novo lancamento, "Ja pago" volta ao padrao da data.
+   setForm(f=>({...f,categoryId:"",description:"",amount:"",parcelas:"1",pago:pagoPadraoParaData(f.date,dataDeHojeSP())}));setPagoTocado(false);setDividir(false);setParticipantes([]);
   }catch(err){setErro(mensagemDeErro(err));}finally{setSalvando(false);}
  }
  return <div className="space-y-4">
@@ -97,11 +102,11 @@ export default function LancamentoForm({contaInicialId="",aoSalvar,duasColunas=f
    <>
    <div className={`flex flex-wrap gap-1.5 ${duasColunas?"lg:col-span-2":""}`} aria-label={t("lancar.categoriasRapidasAria")}>{cats.slice(0,10).map(c=><button key={c.id} type="button" onClick={()=>escolherCategoria(c)} className={`chip ${form.categoryId===c.id?"bg-pine text-cream":"bg-pine/[0.06] text-ink/75"}`}>{c.icon} {c.name}</button>)}<NovaCategoriaRapida isIncome={tipo==="receita"} aoCriar={c=>{setCategorias(cs=>cs.some(x=>x.id===c.id)?cs:[...cs,c]);escolherCategoria(c);}}/></div>
    <div className={`grid gap-3 sm:grid-cols-2 ${duasColunas?"lg:col-span-2":""}`}>
-    <div><label className="eyebrow" htmlFor="lf-data">{t("comum.data")}</label><input id="lf-data" type="date" required value={form.date} onChange={e=>setForm({...form,date:e.target.value})} className="input"/></div>
+    <div><label className="eyebrow" htmlFor="lf-data">{t("comum.data")}</label><input id="lf-data" type="date" required value={form.date} onChange={e=>{const novaData=e.target.value;setForm(f=>({...f,date:novaData,...(pagoTocado?{}:{pago:pagoPadraoParaData(novaData,dataDeHojeSP())})}));}} className="input"/></div>
     <div><label className="eyebrow" htmlFor="lf-conta">{t("lancar.contaOuCartao")}</label>
      <select id="lf-conta" required value={form.accountId} onChange={e=>setForm({...form,accountId:e.target.value})} className="input"><option value="" disabled>{t("comum.escolher")}</option><OpcoesContasAgrupadas contas={tipo==="receita"?contas.filter(c=>c.type!=="CARTAO"):contas}/></select></div>
    </div>
-   {conta?.type!=="CARTAO"&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.pago} onChange={e=>setForm({...form,pago:e.target.checked})}/> {tipo==="receita"?t("lancar.jaRecebi"):parcelas>1?t("lancar.primeiraParcelaPaga"):t("lancar.jaPago")}</label>}
+   {conta?.type!=="CARTAO"&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.pago} onChange={e=>{setPagoTocado(true);setForm({...form,pago:e.target.checked});}}/> {tipo==="receita"?t("lancar.jaRecebi"):parcelas>1?t("lancar.primeiraParcelaPaga"):t("lancar.jaPago")}</label>}
    {tipo==="despesa"&&<fieldset><legend className="eyebrow">{t("lancar.aVistaOuParcelado")}</legend>
     <div className="mt-1 flex flex-wrap items-center gap-3 text-sm">
      <label className="flex gap-2"><input type="radio" checked={parcelas===1} onChange={()=>setForm({...form,parcelas:"1"})}/> {t("lancar.aVista")}</label>
