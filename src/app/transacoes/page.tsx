@@ -441,7 +441,10 @@ function TransacoesLista() {
       : []),
   ];
 
-  const campoFiltro = "input w-full";
+  // VIS-15: min-w-0/max-w-full nos campos e nos rotulos da grade -
+  // no celular o select de Categoria (nomes longos com icone) estourava
+  // a largura da grade e quebrava o texto dos vizinhos.
+  const campoFiltro = "input w-full min-w-0 max-w-full";
   const rotuloFiltro = "mb-1 block text-xs font-medium text-sage";
 
   return (
@@ -544,7 +547,7 @@ function TransacoesLista() {
               </div>
             )}
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-              <label className="text-sm">
+              <label className="min-w-0 text-sm">
                 <span className={rotuloFiltro}>Conta ou cartão</span>
                 <select
                   value={filtros.accountId}
@@ -555,7 +558,7 @@ function TransacoesLista() {
                   <OpcoesContasAgrupadas contas={accounts} />
                 </select>
               </label>
-              <label className="text-sm">
+              <label className="min-w-0 text-sm">
                 <span className={rotuloFiltro}>Categoria</span>
                 <select
                   value={filtros.categoryId}
@@ -579,7 +582,7 @@ function TransacoesLista() {
                   )}
                 </select>
               </label>
-              <label className="text-sm">
+              <label className="min-w-0 text-sm">
                 <span className={rotuloFiltro}>Tipo</span>
                 <select
                   value={filtros.tipo}
@@ -594,7 +597,7 @@ function TransacoesLista() {
                   ))}
                 </select>
               </label>
-              <label className="text-sm">
+              <label className="min-w-0 text-sm">
                 <span className={rotuloFiltro}>Pago ou pendente</span>
                 <select
                   value={filtros.status}
@@ -608,7 +611,7 @@ function TransacoesLista() {
                   <option value="pendente">Pendente</option>
                 </select>
               </label>
-              <label className="text-sm">
+              <label className="min-w-0 text-sm">
                 <span className={rotuloFiltro}>Valor de</span>
                 <CampoMoeda
                   valor={valorTexto.min}
@@ -617,7 +620,7 @@ function TransacoesLista() {
                   aria-label="Valor mínimo"
                 />
               </label>
-              <label className="text-sm">
+              <label className="min-w-0 text-sm">
                 <span className={rotuloFiltro}>Valor até</span>
                 <CampoMoeda
                   valor={valorTexto.max}
@@ -702,7 +705,7 @@ function TransacoesLista() {
 
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {modoExportar === "conta" && (
-              <label className="text-sm">
+              <label className="min-w-0 text-sm">
                 <span className={rotuloFiltro}>Conta</span>
                 <select value={contaExportarId} onChange={(e) => setContaExportarId(e.target.value)} className={campoFiltro}>
                   <option value="">Escolha a conta…</option>
@@ -713,7 +716,7 @@ function TransacoesLista() {
               </label>
             )}
             {(modoExportar === "cartao" || modoExportar === "fatura") && (
-              <label className="text-sm">
+              <label className="min-w-0 text-sm">
                 <span className={rotuloFiltro}>Cartão</span>
                 <select value={cartaoExportarId} onChange={(e) => setCartaoExportarId(e.target.value)} className={campoFiltro}>
                   <option value="">Escolha o cartão…</option>
@@ -724,7 +727,7 @@ function TransacoesLista() {
               </label>
             )}
             {modoExportar === "fatura" && (
-              <label className="text-sm">
+              <label className="min-w-0 text-sm">
                 <span className={rotuloFiltro}>Mês da fatura (vencimento)</span>
                 <select value={mesFaturaExportar} onChange={(e) => setMesFaturaExportar(e.target.value)} className={campoFiltro}>
                   {Array.from({ length: 19 }, (_, i) => addMonthKey(mesDeHojeSP(), i - 12)).map((m) => (
