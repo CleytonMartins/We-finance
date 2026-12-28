@@ -113,6 +113,7 @@ type Lancamento = {
   temEstorno?: boolean;
   installmentNumber?: number | null;
   installmentTotal?: number | null;
+  installmentGroupId?: string | null;
   category?: { icon?: string | null; name?: string | null } | null;
   account?: { name?: string | null; type?: string | null; entity?: { name?: string | null } | null } | null;
 };
@@ -1085,6 +1086,8 @@ export default function DashboardPage() {
                         <BotaoEstorno
                           id={l.id}
                           descricao={l.description}
+                          parcelado={Boolean(l.installmentGroupId) && (l.installmentTotal ?? 0) > 1}
+                          parcelasTotal={l.installmentTotal}
                           aoEstornou={recarregar}
                           aoErro={setErro}
                         />
@@ -1116,7 +1119,12 @@ export default function DashboardPage() {
             podeEstornar({ type: detalhe.type, temEstorno: detalhe.temEstorno })
               ? async () => {
                   try {
-                    await estornarLancamentoCliente(detalhe.id);
+                    const estornou = await estornarLancamentoCliente(detalhe.id, {
+                      parcelado: Boolean(detalhe.installmentGroupId) && (detalhe.installmentTotal ?? 0) > 1,
+                      descricao: detalhe.description,
+                      parcelasTotal: detalhe.installmentTotal,
+                    });
+                    if (!estornou) return; // cancelou na pergunta do escopo (NOVO-07)
                     recarregar();
                   } catch (e) {
                     setErro(mensagemDeErro(e));

@@ -79,6 +79,7 @@ type Transaction = {
   category?: Category | null;
   installmentNumber?: number | null;
   installmentTotal?: number | null;
+  installmentGroupId?: string | null;
   divisoes?: Divisao[];
 };
 
@@ -394,7 +395,12 @@ function TransacoesLista() {
   // aparece pelo retrato devolvido.
   async function estornar(t: Transaction) {
     try {
-      await estornarLancamentoCliente(t.id);
+      const estornou = await estornarLancamentoCliente(t.id, {
+        parcelado: Boolean(t.installmentGroupId) && (t.installmentTotal ?? 0) > 1,
+        descricao: t.description,
+        parcelasTotal: t.installmentTotal,
+      });
+      if (!estornou) return; // cancelou na pergunta do escopo (NOVO-07)
       setDetalhe(null);
       await load();
       setErro("");
@@ -1017,6 +1023,8 @@ function TransacoesLista() {
                             <BotaoEstorno
                               id={t.id}
                               descricao={t.description}
+                              parcelado={Boolean(t.installmentGroupId) && (t.installmentTotal ?? 0) > 1}
+                              parcelasTotal={t.installmentTotal}
                               aoEstornou={() => { void load(); }}
                               aoErro={setErro}
                             />
