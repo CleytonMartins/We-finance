@@ -138,6 +138,8 @@ export const accountCreateSchema = z.object({
   cardLimit: valorNaoNegativo.nullish(),
   closingDay: diaDoMes.nullish(),
   dueDay: diaDoMes.nullish(),
+  // NOVO-12: a conta entra no saldo disponivel? Ausente = padrao (entra).
+  entraNoDisponivel: z.boolean().optional(),
 });
 
 export const ajustarSaldoSchema = z.object({
@@ -155,6 +157,8 @@ export const accountUpdateSchema = z.object({
   cardLimit: valorNaoNegativo.nullish(),
   closingDay: diaDoMes.nullish(),
   dueDay: diaDoMes.nullish(),
+  // NOVO-12: idem accountCreateSchema - escolha por conta, salva na conta.
+  entraNoDisponivel: z.boolean().optional(),
 });
 
 // ---------- Transacoes ----------

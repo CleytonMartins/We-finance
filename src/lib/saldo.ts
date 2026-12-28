@@ -40,8 +40,43 @@ export function liquidoProjecaoCents(
   );
 }
 
-export type EntradaSaldo = {
-  /** Soma dos saldos das contas que guardam dinheiro (sem cartoes). */
+/**
+ * NOVO-12 (decisao do Cleyton, 2026-12-27): quem decide se uma conta
+ * entra no saldo disponivel e' a pessoa, conta a conta - vale e
+ * poupanca NAO sao removidos automaticamente. A flag
+ * `entra_no_disponivel` (migration 0050) nasce LIGADA (true), que e' o
+ * comportamento que sempre existiu: nenhuma conta sai do calculo sem
+ * a pessoa desligar. Ausente/null (linha antiga, backup velho) tambem
+ * conta como ligada, pelo mesmo motivo.
+ */
+export type ContaParaDisponivel = {
+  saldoCents: number;
+  /** Tipo da conta (accounts.type). CARTAO nao guarda dinheiro: nunca entra. */
+  tipo?: string | null;
+  entraNoDisponivel?: boolean | null;
+};
+
+export function contaEntraNoDisponivel(c: ContaParaDisponivel): boolean {
+  if (c.tipo === "CARTAO") return false;
+  return c.entraNoDisponivel !== false;
+}
+
+/**
+ * Soma, em centavos, os saldos das contas que entram no saldo
+ * disponivel (a base do "posso gastar?"). Conta desligada pela pessoa
+ * fica fora; conta ligada (ou sem a flag) entra. E' esta soma - menos
+ * pendentes e faturas, em calcularSaldoComprometido - que vira o
+ * saldo disponivel, inclusive para o "pode gastar por dia" (BUG-09).
+ */
+export function somarSaldoNoDisponivelCents(contas: ContaParaDisponivel[]): number {
+  let total = 0;
+  for (const c of contas ?? []) {
+    if (contaEntraNoDisponivel(c)) total += Math.trunc(c.saldoCents);
+  }
+  return total;
+}
+
+export type EntradaSaldo = {  /** Soma dos saldos das contas que guardam dinheiro (sem cartoes). */
   saldoContasCents: number;
   /**
    * Compromissos ainda nao pagos com vencimento ate o fim do mes
